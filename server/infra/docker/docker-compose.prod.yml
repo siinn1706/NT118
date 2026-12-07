@@ -27,9 +27,9 @@
       retries: 10
 
   minio:
-    # Pin to explicit release â€” avoid floating `latest`.
-    # Verify / update tag at: https://hub.docker.com/r/minio/minio/tags
-    image: minio/minio:RELEASE.2025-04-22T22-12-26Z
+    # Official minio/minio images left Docker Hub; pgsty/minio is the
+    # community fork. Pin to an explicit release: https://hub.docker.com/r/pgsty/minio/tags
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
     restart: unless-stopped
     command: server /data --console-address ":9001"
     environment:
@@ -44,8 +44,8 @@
       retries: 10
 
   minio-init:
-    # Pin to explicit release — verify/update at: https://hub.docker.com/r/minio/mc/tags
-    image: minio/mc:RELEASE.2025-04-16T18-13-26Z
+    # The pgsty/minio image ships the mc client, so bucket setup reuses it.
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
     depends_on:
       minio:
         condition: service_healthy
