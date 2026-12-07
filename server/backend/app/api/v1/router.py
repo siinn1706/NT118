@@ -12,6 +12,7 @@ from app.api.v1.endpoints import (
     devices,
     emergency,
     emergency_public,
+    emergency_sos,
     friends,
     goals,
     health,
@@ -74,6 +75,7 @@ router.include_router(visit_briefs.router)
 router.include_router(chat.router)
 router.include_router(emergency.router)
 router.include_router(emergency_public.router)
+router.include_router(emergency_sos.router)
 router.include_router(chat_rest.router)
 router.include_router(chat_ws.router)
 router.include_router(ws_smoke_ticket.router)
