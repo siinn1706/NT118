@@ -63,7 +63,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -346,6 +348,12 @@ private fun SosPill(onClick: () -> Unit, onConfirmSos: () -> Unit) {
     val anchor = rememberGlassMorphAnchor()
     // The platter opens below and towards the start of the capsule, so the landing pushes the capsule up and out.
     val confirm = rememberGlassMorphController(recoilDirection = SosRecoilDirection, recoilDistance = 6.dp)
+    // Whether the confirmation is open outlives a rotation or a recreated process, like the app's other dialogs.
+    var confirmOpen by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(confirm) {
+        if (confirmOpen && !confirm.isOpen) confirm.open()
+        snapshotFlow { confirm.isOpen }.collect { confirmOpen = it }
+    }
     val recoilLayer = remember(confirm) { confirm.triggerRecoilLayer() }
     Row(
         modifier = Modifier
