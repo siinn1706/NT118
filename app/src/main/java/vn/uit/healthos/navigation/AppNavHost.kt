@@ -28,6 +28,9 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import vn.uit.healthos.core.designsystem.motion.rememberChromeCollapseState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -218,6 +221,13 @@ fun AppNavHost(
         glass?.let { GlassBackdrops(it.background, chromeBackdrop ?: it.chrome) }
     }
 
+    // Tab screens report their scrolling here through nested scroll, so none of them tracks direction itself. The bar
+    // expands again whenever the tab changes or a tab screen comes back from a pushed screen.
+    val tabBarCollapse = rememberChromeCollapseState()
+    val selectedTab = TopLevelDestination.entries.firstOrNull { currentDestination.isOn(it) }
+    SideEffect { tabBarCollapse.enabled = showBottomBar }
+    LaunchedEffect(selectedTab) { tabBarCollapse.expand() }
+
     Scaffold(
         modifier = modifier,
         containerColor = Color.Transparent,
@@ -230,7 +240,12 @@ fun AppNavHost(
     ) { padding ->
         Box(Modifier.fillMaxSize()) {
             // Screens are recorded as a layer so the floating tab bar can refract whatever scrolls beneath it.
-            Box(Modifier.fillMaxSize().then(if (glass != null) Modifier.layerBackdrop(screensLayer) else Modifier)) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .then(if (glass != null) Modifier.layerBackdrop(screensLayer) else Modifier)
+                    .nestedScroll(tabBarCollapse.nestedScrollConnection),
+            ) {
                 CompositionLocalProvider(LocalBottomChromeInset provides bottomChromeInset) {
                     NavHost(
                         navController = navController,
@@ -302,6 +317,8 @@ fun AppNavHost(
                             }
                         },
                         modifier = Modifier.align(Alignment.BottomCenter),
+                        collapsed = { tabBarCollapse.collapsed },
+                        onExpand = tabBarCollapse::expand,
                     )
                 }
             }
