@@ -79,7 +79,7 @@ fun NavGraphBuilder.profileGraph(
         }
     }
 
-    composable<SettingsRoute> {
+    composable<SettingsRoute> { entry ->
         val viewModel: ProfileViewModel = hiltViewModel()
         val state by viewModel.state.collectAsStateWithLifecycle()
         val context = LocalContext.current
@@ -89,7 +89,7 @@ fun NavGraphBuilder.profileGraph(
         }
         val canUseBiometrics = remember(context) { appLockManager.canAuthenticate(context) }
 
-        SharedBoundsScreen(SharedScreens.SETTINGS) {
+        SharedBoundsScreen(entry, SharedScreens.SETTINGS) {
             SettingsScreen(
                 state = state,
                 canUseBiometrics = canUseBiometrics,

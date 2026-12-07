@@ -25,7 +25,7 @@ internal data class DirectChatDestination(
 
 /** Friends list ([FriendsRoute], a pushed screen) and the direct chats opened from it. */
 fun NavGraphBuilder.friendsGraph(navController: NavController) {
-    composable<FriendsRoute> {
+    composable<FriendsRoute> { entry ->
         val viewModel: FriendsViewModel = hiltViewModel()
         val state by viewModel.state.collectAsStateWithLifecycle()
         LaunchedEffect(viewModel) {
@@ -37,7 +37,7 @@ fun NavGraphBuilder.friendsGraph(navController: NavController) {
                 }
             }
         }
-        SharedBoundsScreen(SharedScreens.FRIENDS) {
+        SharedBoundsScreen(entry, SharedScreens.FRIENDS) {
             FriendsScreen(
                 state = state,
                 actions = FriendsActions(

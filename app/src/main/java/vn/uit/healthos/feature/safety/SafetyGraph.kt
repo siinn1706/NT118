@@ -18,7 +18,7 @@ fun NavGraphBuilder.safetyGraph(onBack: () -> Unit, onEditContacts: () -> Unit) 
         val context = LocalContext.current
         entry.OnEmergencyContactsSaved(viewModel::refresh)
 
-        SharedBoundsScreen(SharedScreens.SAFETY) {
+        SharedBoundsScreen(entry, SharedScreens.SAFETY) {
             SafetyScreen(
                 state = state,
                 onToggleFallDetection = { enabled -> viewModel.toggleFallDetection(context, enabled) },

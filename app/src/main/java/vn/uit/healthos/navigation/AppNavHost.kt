@@ -248,8 +248,11 @@ fun AppNavHost(
         onPendingRouteHandled()
     }
 
-    val previousRoute: () -> String? = remember(navController) {
-        { navController.previousBackStackEntry?.destination?.route }
+    val backStackTop = remember(navController) {
+        BackStackTop(
+            currentEntryId = { navController.currentBackStackEntry?.id },
+            previousRoute = { navController.previousBackStackEntry?.destination?.route },
+        )
     }
 
     val glass = LocalGlassBackdrops.current
@@ -305,7 +308,7 @@ fun AppNavHost(
                     CompositionLocalProvider(
                         LocalBottomChromeInset provides bottomChromeInset,
                         LocalSharedTransitionScope provides this,
-                        LocalPreviousRoute provides previousRoute,
+                        LocalBackStackTop provides backStackTop,
                     ) {
                         NavHost(
                             navController = navController,
