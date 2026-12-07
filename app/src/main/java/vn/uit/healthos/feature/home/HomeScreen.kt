@@ -1,5 +1,12 @@
 package vn.uit.healthos.feature.home
 
+import androidx.compose.ui.geometry.Offset
+import vn.uit.healthos.core.designsystem.component.GlassMorphPopover
+import vn.uit.healthos.core.designsystem.motion.GlassMorphAnchor
+import vn.uit.healthos.core.designsystem.motion.GlassMorphController
+import vn.uit.healthos.core.designsystem.motion.glassMorphAnchor
+import vn.uit.healthos.core.designsystem.motion.rememberGlassMorphAnchor
+import vn.uit.healthos.core.designsystem.motion.rememberGlassMorphController
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -317,33 +324,45 @@ private fun HomeHeader(
                 )
             }
         }
-        SosPill(onClick = onOpenSafety, onLongClick = onLongPressSos)
+        SosPill(onClick = onOpenSafety, onConfirmSos = onLongPressSos)
     }
 }
 
 /**
- * Always-visible red glass SOS capsule. A tap opens Safety; a long press starts a manual SOS through
- * [SosCountdownActivity], whose countdown can still be cancelled.
+ * Always-visible red glass SOS capsule. A tap opens Safety; a long press grows a confirmation platter out of the
+ * capsule, and confirming there starts a manual SOS through [SosCountdownActivity], whose countdown can still be
+ * cancelled. When the platter closes it is pulled back into the capsule, which recoils slightly.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SosPill(onClick: () -> Unit, onLongClick: () -> Unit) {
+private fun SosPill(onClick: () -> Unit, onConfirmSos: () -> Unit) {
     val haptics = LocalHapticFeedback.current
     val scheme = MaterialTheme.colorScheme
     val description = stringResource(R.string.home_sos_pill_cd)
     val clickLabel = stringResource(R.string.home_sos_click_label)
     val longClickLabel = stringResource(R.string.home_sos_long_click_label)
+    val anchor = rememberGlassMorphAnchor()
+    // The platter opens below and towards the start of the capsule, so the landing pushes the capsule up and out.
+    val confirm = rememberGlassMorphController(recoilDirection = SosRecoilDirection, recoilDistance = 6.dp)
+    val recoilLayer = remember(confirm) { confirm.triggerRecoilLayer() }
     Row(
         modifier = Modifier
             .heightIn(min = 48.dp)
-            .liquidGlass(Capsule(), GlassStyle.Control, tint = scheme.error, tintMode = GlassTintMode.Prominent)
+            .glassMorphAnchor(anchor)
+            .liquidGlass(
+                Capsule(),
+                GlassStyle.Control,
+                tint = scheme.error,
+                tintMode = GlassTintMode.Prominent,
+                layerBlock = recoilLayer,
+            )
             .combinedClickable(
                 onClickLabel = clickLabel,
                 onLongClickLabel = longClickLabel,
                 role = Role.Button,
                 onLongClick = {
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onLongClick()
+                    confirm.open()
                 },
                 onClick = onClick,
             )
@@ -354,6 +373,62 @@ private fun SosPill(onClick: () -> Unit, onLongClick: () -> Unit) {
     ) {
         Icon(Icons.Rounded.Emergency, contentDescription = null, tint = scheme.onError, modifier = Modifier.size(20.dp))
         Text(stringResource(R.string.home_sos_pill), style = MaterialTheme.typography.labelLarge, color = scheme.onError)
+    }
+    SosConfirmPlatter(
+        controller = confirm,
+        anchor = anchor,
+        onConfirm = {
+            confirm.close()
+            onConfirmSos()
+        },
+    )
+}
+
+private val SosRecoilDirection = Offset(0.8f, -0.6f)
+
+/** Confirmation grown out of the SOS capsule: what a manual SOS does, then cancel or send. */
+@Composable
+private fun SosConfirmPlatter(controller: GlassMorphController, anchor: GlassMorphAnchor, onConfirm: () -> Unit) {
+    val title = stringResource(R.string.home_sos_confirm_title)
+    GlassMorphPopover(
+        controller = controller,
+        anchor = anchor,
+        onDismissRequest = { controller.close() },
+        paneTitle = title,
+        dimBehind = true,
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(
+                    Icons.Rounded.Emergency,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(24.dp),
+                )
+                Text(
+                    title,
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f).semantics { heading() },
+                )
+            }
+            Text(
+                stringResource(R.string.safety_manual_sos_desc),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            // Side by side only while both labels fit on one line; otherwise stacked at full width.
+            AdaptiveColumns(modifier = Modifier.fillMaxWidth(), maxColumns = 2, horizontalSpacing = 8.dp) {
+                SecondaryButton(text = stringResource(R.string.action_cancel), onClick = { controller.close() })
+                PrimaryButton(
+                    text = stringResource(R.string.home_sos_confirm_action),
+                    onClick = onConfirm,
+                    destructive = true,
+                )
+            }
+        }
     }
 }
 
