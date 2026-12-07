@@ -81,6 +81,8 @@ data class SosEmailRequestBody(
     @SerialName("accuracy_m") val accuracyM: Float? = null,
     @SerialName("occurred_at") val occurredAt: String,
     @SerialName("client_event_id") val clientEventId: String,
+    /** Cached emergency card share URL; the server quotes it in the email only if it is an active token of the user. */
+    @SerialName("card_url") val cardUrl: String? = null,
 )
 
 @Serializable
