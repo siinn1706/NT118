@@ -28,6 +28,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -55,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import com.kyant.backdrop.Backdrop
 import com.kyant.shapes.Capsule
+import kotlinx.coroutines.flow.first
 import vn.uit.healthos.R
 import vn.uit.healthos.core.designsystem.glass.GlassStyle
 import vn.uit.healthos.core.designsystem.glass.GlassTokens
@@ -239,14 +241,24 @@ internal class GlassToolbarGroup {
         return bodies(travel)?.slotShift(laidOut) ?: 0f
     }
 
-    /** Splits [slot] out, unless another slot already is. */
+    /**
+     * Splits [slot] out. While another slot is split out (or merging back) it waits for the group to be free, so a
+     * menu opened during a refresh still splits once the refresh has merged back; cancelling the call stops waiting.
+     */
     suspend fun detach(slot: GlassToolbarSlot, reducedMotion: Boolean) {
         // A slot that is busy from its first frame is not laid out yet.
         if (slot.coordinates == null) withFrameNanos { }
-        if (owner != null && owner !== slot) return
+        // Checked again after every wake-up: another waiting slot may have taken the group first.
+        while (true) {
+            val current = owner
+            if (current == null || current === slot) break
+            snapshotFlow { owner }.first { it == null || it === slot }
+        }
         if (toolbarSplitBodies(groupRect() ?: return, laidOutSlot(slot) ?: return, 1f, 1f) == null) return
-        if (owner == null) split.snapTo(0f)
+        // Taken before suspending so no other waiting slot can claim the group in between.
+        val fresh = owner == null
         owner = slot
+        if (fresh) split.snapTo(0f)
         moveTo(1f, LiquidSprings.OpenPlatter, reducedMotion)
     }
 
