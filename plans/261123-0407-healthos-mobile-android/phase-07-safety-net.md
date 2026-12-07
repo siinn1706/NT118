@@ -61,6 +61,9 @@ Verified against `siinn1706/NT208_HealthOS` (`backend/app/api/v1/endpoints/emerg
 
 Verified: `./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug` passed (55 tests, including `FallDetectorTest` and `SosSmsFormatterTest`).
 
+Added 2026-12-07:
+
+- Backend endpoint `POST /v1/emergency/sos` now lives in this repo (`server/backend/app/api/v1/endpoints/emergency_sos.py`, tests in `server/backend/tests/api/v1/test_emergency_sos_endpoint.py`, migration `051_emergency_sos_audit_event`). The app also sends its cached card share URL as `card_url`; the server quotes it only when it is an active token of the caller, because tokens are stored hashed.
+
 Still open:
-- Backend companion endpoint `POST /v1/emergency/sos` (`NT208_HealthOS` branch `feature/emergency/sos-email` + `test_emergency_sos_endpoint.py`) is outside this Android workspace and must be added in the backend repo so SOS email alerts complete (client sends to `/v1/emergency/sos` and queues offline in `SosOutboxHandler`).
 - On-device verification on Pixel 8 Pro with SIM (cushion-drop test mode, SMS delivery, lock-screen tile & widget).
