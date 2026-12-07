@@ -164,3 +164,29 @@ Nguyên nhân và cách sửa:
 - Khi bật giảm chuyển động, thanh nhảy thẳng giữa hai dạng.
 - Đã kiểm tra: `assembleDebug`, `testDebugUnitTest` (thêm 14 test trong `CollapsingChromeTest`) và `lintDebug` đều BUILD SUCCESSFUL.
 - Còn chờ: video cuộn Home và đo `dumpsys gfxinfo` trên máy, vì lần này không có máy ảo hay điện thoại.
+
+### Phase 3: menu, bảng và hộp thoại mọc ra từ nút (xong phần code, chưa quay video)
+- Phần dùng chung nằm ở `core/designsystem/motion/OriginMorph.kt`:
+  - `GlassMorphAnchor` ghi nhớ vị trí nút kích hoạt. Vị trí chỉ được tính khi bắt đầu đổi hình, nên nút nằm trong nội dung cuộn không tốn gì khi cuộn.
+  - Các hàm hình học: dịch theo đường cong chữ J, tỉ lệ bảng (dùng chung với `GlassMorphController`), độ hiện của chữ, và chỗ đặt menu cạnh nút. Menu mở xuống dưới nếu đủ chỗ, không thì mở lên trên, và luôn nằm trong màn hình.
+- `core/designsystem/component/GlassMorphPopover.kt` là bảng kính nhỏ mọc từ nút, chạy bằng `GlassMorphController`:
+  - Kính hiện ra bằng `glassMaterialize`, không mờ dần bằng alpha. Khi đóng, bảng thu về nút và nút giật nhẹ.
+  - Bảng được vẽ như overlay của GlassRoot, nên vẫn nằm dưới và bị ẩn sau khóa ứng dụng như GlassDialog.
+  - Hành vi như hộp thoại: nút back, chạm ra ngoài hoặc thao tác dismiss của TalkBack đều đóng bảng. Có pane title, nội dung phía sau bị ẩn khỏi TalkBack, và bảng không nhận chạm khi đang đóng.
+  - Cùng file có thêm `GlassMenuItem` (cao tối thiểu 48 dp, chữ xuống dòng khi cỡ chữ lớn) và `GlassToolbarMenuItem`.
+- Viên SOS trên Home: nhấn giữ thì bảng xác nhận mọc ra từ chính viên, làm tối nền, rồi chọn "Hủy" hoặc "Gửi SOS".
+  - "Gửi SOS" vẫn mở `SosCountdownActivity` như trước, nên vẫn còn đếm ngược 5 giây để hủy.
+  - Nhãn TalkBack của thao tác nhấn giữ đổi thành "mở xác nhận gửi SOS".
+- Nút "+" trên thanh công cụ của Bữa ăn và Thuốc mở menu kính:
+  - Bữa ăn trước đây không có "+" trên thanh công cụ, nên đã thêm một nút. Menu có "Chụp món ăn" và "Nhập thủ công"; hai nút lớn trong trang vẫn giữ nguyên.
+  - Menu của Thuốc có "Thêm lịch thuốc". Khi thông báo đang tắt thì có thêm "Bật thông báo nhắc thuốc", cũng là thao tác đã có sẵn trong thẻ cảnh báo.
+- `GlassDialog` có thêm tham số `origin`:
+  - Khi có `origin`, hộp thoại bay theo đường chữ J từ nút, kính hiện bằng `glassMaterialize`, màn tối nền theo kính, và khi đóng thì thu về nút.
+  - Khi không có `origin`, hộp thoại giữ nguyên cách hiện cũ.
+  - Đã truyền `origin` ở các chỗ có nút rõ ràng: nút Đăng xuất (Tôi), nút Bổ sung thuốc (chi tiết thuốc), dòng Thêm widget (Cài đặt), và hai nút trong Thư viện giao diện.
+- Giảm chuyển động: bảng nằm yên tại chỗ và kính hiện dần trong 150 ms, giống cách `GlassMorphController` đang làm. Nút không giật.
+- Hiệu năng: giá trị animation chỉ được đọc trong layer và draw, và chỉ đổi trạng thái mở hoặc đóng mới recompose. Kính lấy mẫu nền chỉ khi bảng đang hiện. Màn hình đứng yên không có khung vẽ thêm.
+- Từ Android 12 trở xuống, `glassMaterialize` dùng đường dự phòng sẵn có.
+- Chưa làm: cổ SDF nối giữa nút và bảng. Nút nằm trong màn hình còn bảng nằm trong overlay, nên không vẽ chung một vùng SDF được.
+- Đã kiểm tra: `assembleDebug`, `testDebugUnitTest` (thêm 11 test trong `OriginMorphTest`) và `lintDebug` đều BUILD SUCCESSFUL.
+- Còn chờ: video mở và đóng, đo thời lượng theo khung hình và đo `dumpsys gfxinfo` trên máy, vì lần này không có máy ảo hay điện thoại.
