@@ -190,3 +190,22 @@ Nguyên nhân và cách sửa:
 - Chưa làm: cổ SDF nối giữa nút và bảng. Nút nằm trong màn hình còn bảng nằm trong overlay, nên không vẽ chung một vùng SDF được.
 - Đã kiểm tra: `assembleDebug`, `testDebugUnitTest` (thêm 11 test trong `OriginMorphTest`) và `lintDebug` đều BUILD SUCCESSFUL.
 - Còn chờ: video mở và đóng, đo thời lượng theo khung hình và đo `dumpsys gfxinfo` trên máy, vì lần này không có máy ảo hay điện thoại.
+
+
+### Phase 4: nhóm nút trên thanh công cụ và chuyển màn (xong phần code, chưa quay video)
+- Nhóm nút trên thanh công cụ (`core/designsystem/component/GlassToolbar.kt`, hình học ở `core/designsystem/motion/ToolbarSplit.kt`):
+  - Khi đứng yên, cả nhóm vẫn là một viên kính, lấy mẫu backdrop một lần như trước.
+  - Nút ở đầu hoặc cuối nhóm tách ra thành viên tròn riêng khi đang bận (nút làm mới quay trong lúc tải lại) hoặc khi menu của nó đang mở. Trong lúc tách, nhóm và nút được vẽ chung bằng `GlassMorphPair`: nút trượt ra ngoài 10 dp qua cổ SDF, xong việc thì nhập lại. Bán kính nhập bằng 0 khi đứng yên và tối đa 28 dp ở giữa hành trình.
+  - Tách dùng lò xo OpenPlatter, nhập lại dùng ClosePlatter. Mỗi lúc chỉ một nút được tách; nhóm chỉ có một nút (màn Tôi) thì nút chỉ quay, không tách.
+  - Đã gắn vào nút làm mới của Bữa ăn, Thuốc và Tôi (`busy = state.refreshing`) và nút "+" có menu (`GlassToolbarMenuItem`). Nút đang bận có trạng thái TalkBack "Đang làm mới".
+- Chuyển màn bằng shared bounds (`core/designsystem/motion/SharedBounds.kt`, `navigation/SharedBoundsNavigation.kt`):
+  - NavHost nằm trong `SharedTransitionLayout`. Thẻ dùng `SharedBoundsSource`, còn `DetailScaffold` tự gắn shared bounds cho gốc màn con và cho nút quay lại.
+  - Màn con mọc ra từ thẻ được chạm, khi quay lại thì thu về thẻ đó. Nút quay lại hình tròn cũng đổi hình từ chính thẻ. Lò xo: mở dùng OpenPlatter, thu về dùng ClosePlatter.
+  - Đã gắn: Home (thẻ bước chân sang Bảng xếp hạng) và Tôi (các dòng Bạn bè, Bảng xếp hạng, An toàn, Đo nhịp tim, Cài đặt).
+  - Khóa có kèm route của màn gốc, nên khi crossfade giữa hai tab, thẻ của hai tab không đổi hình sang nhau. Đổi tab vẫn là crossfade 150 ms; riêng các màn mọc từ thẻ dùng crossfade 420 ms.
+  - Thẻ nhịp tim trên Home chưa gắn, vì nút "Đo nhịp tim" trong hàng thao tác nhanh mở cùng màn đó và màn con sẽ mọc nhầm từ thẻ.
+- Giảm chuyển động: nút không quay, tách và nhập nhảy thẳng, màn con chỉ crossfade như cũ.
+- Hiệu năng: giá trị animation chỉ đọc trong layer và draw, chỉ đổi giữa dạng gộp và dạng tách mới recompose. Khi đứng yên không có khung vẽ thêm. Shared bounds chỉ vẽ trong overlay trong lúc chuyển màn. `SharedTransitionLayout` bật lookahead cho cây màn hình, nên cần đo lại khi cuộn và chuyển tab trên máy.
+- Từ Android 12 trở xuống, `GlassMorphPair` dùng đường hình học sẵn có.
+- Đã kiểm tra: `assembleDebug`, `testDebugUnitTest` (thêm 7 test trong `ToolbarSplitTest` và 1 test trong `SharedBoundsTest`) và `lintDebug` đều BUILD SUCCESSFUL.
+- Còn chờ: video tách nút và chuyển màn, đo thời lượng theo khung hình và đo `dumpsys gfxinfo` trên máy, vì lần này không có máy ảo hay điện thoại.
