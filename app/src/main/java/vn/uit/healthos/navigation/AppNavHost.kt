@@ -33,6 +33,13 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import vn.uit.healthos.core.designsystem.motion.LocalSharedTransitionScope
 import vn.uit.healthos.core.designsystem.motion.rememberChromeCollapseState
+import vn.uit.healthos.core.designsystem.motion.rememberBackdropToneState
+import vn.uit.healthos.core.designsystem.motion.GlassTone
+import vn.uit.healthos.core.designsystem.motion.GlassMorphController
+import vn.uit.healthos.core.designsystem.glass.LocalGlassColors
+import vn.uit.healthos.core.designsystem.theme.LocalReducedMotion
+import androidx.compose.ui.graphics.luminance
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -83,6 +90,9 @@ private const val TAB_SWITCH_FADE_MS = 150
  */
 private const val SHARED_SCREEN_FADE_MS = 420
 
+/** Wait after a screen change before the tab bar samples the content behind it (the longest crossfade is 700 ms). */
+private const val SCREEN_SETTLE_MS = 750L
+
 /** Every other screen change keeps Navigation's default fade. */
 private const val DEFAULT_FADE_MS = 700
 
@@ -95,14 +105,18 @@ private val SharedScreenRoutes = listOf(
     SettingsRoute::class,
 )
 
-private fun AnimatedContentTransitionScope<NavBackStackEntry>.fadeMillis(): Int {
+/**
+ * Crossfade length for this screen change. With reduced motion the screens that grow out of a card do not morph, so
+ * they take the same short fade as a reduced-motion morph instead of the longer one that accompanies the morph.
+ */
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.fadeMillis(reducedMotion: Boolean): Int {
     val fromTab = TopLevelDestination.entries.any { initialState.destination.isOn(it) }
     val toTab = TopLevelDestination.entries.any { targetState.destination.isOn(it) }
     val sharedPush = fromTab && SharedScreenRoutes.any { targetState.destination.hasRoute(it) }
     val sharedPop = toTab && SharedScreenRoutes.any { initialState.destination.hasRoute(it) }
     return when {
         fromTab && toTab -> TAB_SWITCH_FADE_MS
-        sharedPush || sharedPop -> SHARED_SCREEN_FADE_MS
+        sharedPush || sharedPop -> if (reducedMotion) GlassMorphController.ReducedMotionFadeMs else SHARED_SCREEN_FADE_MS
         else -> DEFAULT_FADE_MS
     }
 }
@@ -255,6 +269,18 @@ fun AppNavHost(
     SideEffect { tabBarCollapse.enabled = showBottomBar }
     LaunchedEffect(selectedTab) { tabBarCollapse.expand() }
 
+    // The tab bar turns light or dark with what scrolls beneath it. Scrolling asks for samples through nested scroll;
+    // a screen change asks once the crossfade has settled, since the content changed without moving.
+    val reducedMotion = LocalReducedMotion.current
+    val glassColors = LocalGlassColors.current
+    val tabBarTone = rememberBackdropToneState(
+        themeTone = if (glassColors.base.luminance() < 0.5f) GlassTone.Dark else GlassTone.Light,
+    )
+    LaunchedEffect(backStackEntry) {
+        delay(SCREEN_SETTLE_MS)
+        tabBarTone.requestSample()
+    }
+
     Scaffold(
         modifier = modifier,
         containerColor = Color.Transparent,
@@ -271,7 +297,8 @@ fun AppNavHost(
                 Modifier
                     .fillMaxSize()
                     .then(if (glass != null) Modifier.layerBackdrop(screensLayer) else Modifier)
-                    .nestedScroll(tabBarCollapse.nestedScrollConnection),
+                    .nestedScroll(tabBarCollapse.nestedScrollConnection)
+                    .nestedScroll(tabBarTone.nestedScrollConnection),
             ) {
                 // Cards on the tabs grow into the screens they open through shared bounds with the NavHost's scopes.
                 SharedTransitionLayout {
@@ -283,8 +310,8 @@ fun AppNavHost(
                         NavHost(
                             navController = navController,
                             startDestination = initialDestination,
-                            enterTransition = { fadeIn(tween(fadeMillis())) },
-                            exitTransition = { fadeOut(tween(fadeMillis())) },
+                            enterTransition = { fadeIn(tween(fadeMillis(reducedMotion))) },
+                            exitTransition = { fadeOut(tween(fadeMillis(reducedMotion))) },
                             modifier = Modifier
                                 .padding(
                                     top = padding.calculateTopPadding(),
@@ -353,6 +380,7 @@ fun AppNavHost(
                         modifier = Modifier.align(Alignment.BottomCenter),
                         collapsed = { tabBarCollapse.collapsed },
                         onExpand = tabBarCollapse::expand,
+                        tone = tabBarTone,
                     )
                 }
             }

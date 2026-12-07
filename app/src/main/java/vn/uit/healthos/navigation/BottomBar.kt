@@ -125,6 +125,22 @@ import vn.uit.healthos.core.designsystem.glass.LocalGlassLight
 import vn.uit.healthos.core.designsystem.glass.glassRendering
 import vn.uit.healthos.core.designsystem.glass.liquidGlass
 import vn.uit.healthos.core.designsystem.theme.LocalReducedMotion
+import vn.uit.healthos.core.designsystem.theme.DarkColors
+import vn.uit.healthos.core.designsystem.theme.LightColors
+import vn.uit.healthos.core.designsystem.theme.VbMotion
+import vn.uit.healthos.core.designsystem.glass.lerp
+import vn.uit.healthos.core.designsystem.glass.withAppearance
+import vn.uit.healthos.core.designsystem.motion.BackdropToneState
+import vn.uit.healthos.core.designsystem.motion.GlassTone
+import vn.uit.healthos.core.designsystem.motion.ReducedMotionFade
+import vn.uit.healthos.core.designsystem.motion.sampleBackdropLightness
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
 import kotlin.math.abs
 import kotlin.math.sign
 
@@ -156,7 +172,12 @@ private val LocalTabGlyphScale = staticCompositionLocalOf<() -> Float> { { 1f } 
  * on the wide trigger collapse spring while the selected tab travels as a drop on the slower platter spring, so the
  * drop pulls away from the bar through an SDF neck and merges with it in the capsule. Expanding plays the reverse on
  * the splash and close springs, with the drop leading. Only the bodies and glyphs move, read in draw and layer lambdas;
- * the bar's layout box never changes size. Reduced motion jumps between the two forms.
+ * the bar's layout box never changes size. Reduced motion jumps between the two forms and fades the new one in.
+ *
+ * With a [tone] state the glass follows the brightness of the content behind it: over dark content in a light theme
+ * (or light content in a dark theme) it takes the other appearance's glass and glyph colours, crossfading in a quarter
+ * of a second. The tone is sampled only while content moves under the bar (see [BackdropToneState]), never while the
+ * screen is still. Opaque glass (reduced transparency, Android 10 and 11) keeps the theme colours.
  */
 @Composable
 fun BottomBar(
@@ -165,6 +186,7 @@ fun BottomBar(
     modifier: Modifier = Modifier,
     collapsed: () -> Boolean = { false },
     onExpand: () -> Unit = {},
+    tone: BackdropToneState? = null,
 ) {
     val destinations = TopLevelDestination.entries
     val count = destinations.size
@@ -173,10 +195,33 @@ fun BottomBar(
     val chromeBackdrop = LocalGlassBackdrops.current?.chrome
     val backdrop: Backdrop = chromeBackdrop ?: emptyBackdrop()
     val rendering = glassRendering(chromeBackdrop)
-    val colors = LocalGlassColors.current
-    val accent = MaterialTheme.colorScheme.primary
+    val themeColors = LocalGlassColors.current
+    val scheme = MaterialTheme.colorScheme
     val light = LocalGlassLight.current ?: FixedGlassLight
     val reduced = rememberUpdatedState(LocalReducedMotion.current)
+
+    // Light or dark glass after the content behind the bar; recomposes only when the tone flips and while it fades.
+    val themeTone = if (themeColors.base.luminance() < 0.5f) GlassTone.Dark else GlassTone.Light
+    val adapts = tone != null && chromeBackdrop != null && rendering != GlassRendering.Solid
+    SideEffect { tone?.syncTheme(themeTone) }
+    val otherTone = adapts && tone.tone != themeTone
+    val toneProgress by animateFloatAsState(
+        targetValue = if (otherTone) 1f else 0f,
+        animationSpec = tween(
+            if (reduced.value) GlassMorphController.ReducedMotionFadeMs else VbMotion.MEDIUM_MS,
+            easing = LinearEasing,
+        ),
+        label = "tabBarTone",
+    )
+    val otherColors = remember(themeColors, themeTone) { themeColors.withAppearance(dark = themeTone == GlassTone.Light) }
+    val colors = when (toneProgress) {
+        0f -> themeColors
+        1f -> otherColors
+        else -> lerp(themeColors, otherColors, toneProgress)
+    }
+    val otherGlyph = if (themeTone == GlassTone.Dark) LightColors.onSurface else DarkColors.onSurface
+    val glyphColor = lerp(scheme.onSurface, otherGlyph, toneProgress)
+    val accent = lerp(scheme.primary, scheme.inversePrimary, toneProgress)
     val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
     val tabsLayer = rememberLayerBackdrop()
     val lensBackdrop = rememberCombinedBackdrop(backdrop, tabsLayer)
@@ -242,6 +287,7 @@ fun BottomBar(
     val isCollapsed = collapsed()
     val barT = remember { Animatable(if (isCollapsed) 1f else 0f, CollapseVisibilityThreshold) }
     val dropT = remember { Animatable(if (isCollapsed) 1f else 0f, CollapseVisibilityThreshold) }
+    val reducedFade = remember { ReducedMotionFade() }
     LaunchedEffect(isCollapsed) {
         val target = if (isCollapsed) 1f else 0f
         // Already there (first composition): starting a no-op spring would flash the morphing form for a frame.
@@ -249,6 +295,8 @@ fun BottomBar(
         if (reduced.value) {
             barT.snapTo(target)
             dropT.snapTo(target)
+            // The new form fades in instead of morphing.
+            reducedFade.restart()
         } else {
             val barSpring = if (isCollapsed) LiquidSprings.WideTriggerCollapse else LiquidSprings.WideTriggerSplash
             val dropSpring = if (isCollapsed) LiquidSprings.OpenPlatter else LiquidSprings.ClosePlatter
@@ -268,56 +316,93 @@ fun BottomBar(
     }
     val barSize = remember { mutableStateOf(IntSize.Zero) }
 
+    // Plain holder, not state: the coordinates are only read when a sample runs.
+    val barCoordinates = remember { BarCoordinates() }
+    if (adapts) {
+        LaunchedEffect(tone, chromeBackdrop, density, themeColors, isLtr) {
+            tone.runSampling {
+                val coordinates = barCoordinates.value ?: return@runSampling null
+                val size = coordinates.size
+                val capsule = with(density) { CollapsedTabBarWidth.toPx() }.coerceAtMost(size.width.toFloat())
+                // Only the glass that is actually there: the whole bar, or the capsule at its start edge.
+                val region = when {
+                    form != BarForm.Collapsed -> Rect(0f, 0f, size.width.toFloat(), size.height.toFloat())
+                    isLtr -> Rect(0f, 0f, capsule, size.height.toFloat())
+                    else -> Rect(size.width - capsule, 0f, size.width.toFloat(), size.height.toFloat())
+                }
+                sampleBackdropLightness(chromeBackdrop, coordinates, region, density, themeColors.base)
+            }
+        }
+        LaunchedEffect(tone, form) {
+            if (form != BarForm.Morphing) tone.requestSample()
+        }
+    }
+
     Box(
         modifier = modifier
             .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.navigationBars)
             .padding(horizontal = GlassTokens.TabBarMargin, vertical = 8.dp)
             .height(GlassTokens.TabBarHeight)
-            .onSizeChanged { barSize.value = it },
+            .onSizeChanged { barSize.value = it }
+            .onPlaced {
+                val first = barCoordinates.value == null
+                barCoordinates.value = it
+                if (first) tone?.requestSample()
+            }
+            .graphicsLayer { alpha = reducedFade.alpha },
         contentAlignment = Alignment.CenterStart,
     ) {
-        when (form) {
-            BarForm.Morphing -> MorphingBar(
-                destinations = destinations,
-                selectedIndex = selectedIndex,
-                barSize = barSize,
-                barT = barT,
-                dropT = dropT,
-                isLtr = isLtr,
-                backdrop = chromeBackdrop,
-                accent = accent,
-                restFill = lensRestFill(colors),
-            )
-            BarForm.Collapsed -> CollapsedTabCapsule(
-                destination = destinations[selectedIndex],
-                accent = accent,
-                backdrop = chromeBackdrop,
-                onExpand = onExpand,
-            )
-            BarForm.Expanded -> ExpandedBarLayers(
-                destinations = destinations,
-                selectedIndex = selectedIndex,
-                accent = accent,
-                chromeBackdrop = chromeBackdrop,
-                animation = animation,
-                highlight = highlight,
-                panelDrag = panelDrag,
-                panelLayer = panelLayer,
-                barPressLayer = barPressLayer,
-                copySurface = copySurface,
-                lens = lens,
-                tabsLayer = tabsLayer,
-                isLtr = isLtr,
-                reduced = reduced,
-                scope = scope,
-                onSelect = onSelect,
-            )
+        CompositionLocalProvider(LocalGlassColors provides colors) {
+            when (form) {
+                BarForm.Morphing -> MorphingBar(
+                    destinations = destinations,
+                    selectedIndex = selectedIndex,
+                    barSize = barSize,
+                    barT = barT,
+                    dropT = dropT,
+                    isLtr = isLtr,
+                    backdrop = chromeBackdrop,
+                    accent = accent,
+                    glyphColor = glyphColor,
+                    restFill = lensRestFill(colors),
+                )
+                BarForm.Collapsed -> CollapsedTabCapsule(
+                    destination = destinations[selectedIndex],
+                    accent = accent,
+                    backdrop = chromeBackdrop,
+                    onExpand = onExpand,
+                )
+                BarForm.Expanded -> ExpandedBarLayers(
+                    destinations = destinations,
+                    selectedIndex = selectedIndex,
+                    accent = accent,
+                    glyphColor = glyphColor,
+                    chromeBackdrop = chromeBackdrop,
+                    animation = animation,
+                    highlight = highlight,
+                    panelDrag = panelDrag,
+                    panelLayer = panelLayer,
+                    barPressLayer = barPressLayer,
+                    copySurface = copySurface,
+                    lens = lens,
+                    tabsLayer = tabsLayer,
+                    isLtr = isLtr,
+                    reduced = reduced,
+                    scope = scope,
+                    onSelect = onSelect,
+                )
+            }
         }
     }
 }
 
 private enum class BarForm { Expanded, Morphing, Collapsed }
+
+/** Last placement of the bar box, kept outside snapshot state. */
+private class BarCoordinates {
+    var value: LayoutCoordinates? = null
+}
 
 /** The interactive, expanded bar: glass with the real tabs, the accent copy for the lens, and the lens itself. */
 @Composable
@@ -325,6 +410,7 @@ private fun ExpandedBarLayers(
     destinations: List<TopLevelDestination>,
     selectedIndex: Int,
     accent: Color,
+    glyphColor: Color,
     chromeBackdrop: Backdrop?,
     animation: DampedDragAnimation,
     highlight: InteractiveHighlight,
@@ -416,7 +502,7 @@ private fun ExpandedBarLayers(
                 TabItem(
                     destination = destination,
                     selected = index == selectedIndex,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = glyphColor,
                     onClick = { onSelect(destination) },
                 )
             }
@@ -585,6 +671,7 @@ private fun MorphingBar(
     isLtr: Boolean,
     backdrop: Backdrop?,
     accent: Color,
+    glyphColor: Color,
     restFill: Color,
 ) {
     val density = LocalDensity.current
@@ -615,8 +702,6 @@ private fun MorphingBar(
     val slotWidth = with(density) {
         ((barSize.value.width - BarInnerPadding.toPx() * 2f) / count).coerceAtLeast(0f).toDp()
     }
-    val onSurface = MaterialTheme.colorScheme.onSurface
-
     GlassMorphPair(
         first = bar,
         second = drop,
@@ -657,7 +742,7 @@ private fun MorphingBar(
                 if (index == selectedIndex) {
                     Spacer(Modifier.weight(1f))
                 } else {
-                    TabItem(destination = destination, selected = false, color = onSurface, onClick = null)
+                    TabItem(destination = destination, selected = false, color = glyphColor, onClick = null)
                 }
             }
         }
