@@ -67,6 +67,7 @@ import vn.uit.healthos.core.designsystem.motion.GlassMorphController
 import vn.uit.healthos.core.designsystem.motion.GlassMorphPair
 import vn.uit.healthos.core.designsystem.motion.LiquidSpring
 import vn.uit.healthos.core.designsystem.motion.LiquidSprings
+import vn.uit.healthos.core.designsystem.motion.ReducedMotionFade
 import vn.uit.healthos.core.designsystem.motion.ToolbarSplitBodies
 import vn.uit.healthos.core.designsystem.motion.toolbarSplitBlend
 import vn.uit.healthos.core.designsystem.motion.toolbarSplitBodies
@@ -155,14 +156,12 @@ fun GlassToolbar(
         LocalGlassToolbarGroup provides group,
     ) {
         Box(modifier.onPlaced { group.groupCoordinates = it }) {
+            // With reduced motion the glass jumps to its new form and fades in; the icons stay put and legible.
+            val glassFade = Modifier.matchParentSize().graphicsLayer { alpha = group.reducedFade.alpha }
             if (split) {
-                SplitToolbarGlass(group = group, backdrop = backdrop, modifier = Modifier.matchParentSize())
+                SplitToolbarGlass(group = group, backdrop = backdrop, modifier = glassFade)
             } else {
-                Box(
-                    Modifier
-                        .matchParentSize()
-                        .liquidGlass(shape = shape, style = GlassStyle.Chrome, backdrop = backdrop),
-                )
+                Box(glassFade.liquidGlass(shape = shape, style = GlassStyle.Chrome, backdrop = backdrop))
             }
             Row(
                 modifier = Modifier.padding(2.dp),
@@ -217,6 +216,9 @@ internal class GlassToolbarGroup {
     private var owner: GlassToolbarSlot? by mutableStateOf(null)
     private val split = Animatable(0f, SplitVisibilityThreshold)
 
+    /** Fade that replaces the split and merge morph when reduced motion is on. */
+    val reducedFade = ReducedMotionFade()
+
     /** 0 merged, 1 split; overshoots slightly. */
     val progress: Float get() = split.value
 
@@ -261,7 +263,13 @@ internal class GlassToolbarGroup {
     }
 
     private suspend fun moveTo(target: Float, spring: LiquidSpring, reducedMotion: Boolean) {
-        if (reducedMotion) split.snapTo(target) else split.animateTo(target, spring.spec(SplitVisibilityThreshold))
+        if (reducedMotion) {
+            if (split.value == target) return
+            split.snapTo(target)
+            reducedFade.restart()
+        } else {
+            split.animateTo(target, spring.spec(SplitVisibilityThreshold))
+        }
     }
 
     private fun groupRect(): Rect? = groupCoordinates?.let { Rect(Offset.Zero, it.size.toSize()) }
@@ -287,7 +295,7 @@ internal val LocalGlassToolbarGroup = staticCompositionLocalOf<GlassToolbarGroup
  * While [busy] the icon spins (for a refresh in progress) and, at either end of a group with other slots, the slot
  * splits out of the group as its own glass circle; it merges back when the work is done. [split] splits it out
  * without spinning, for a slot whose menu is open. With reduced motion the icon does not spin and the split is
- * immediate.
+ * immediate, its glass fading in over 150 ms instead of morphing.
  */
 @Composable
 fun GlassToolbarItem(
