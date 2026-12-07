@@ -1,5 +1,8 @@
 package vn.uit.healthos.feature.profile
 
+import vn.uit.healthos.core.designsystem.motion.glassMorphAnchor
+import vn.uit.healthos.core.designsystem.motion.rememberGlassMorphAnchor
+import vn.uit.healthos.core.designsystem.motion.GlassMorphAnchor
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -76,6 +79,7 @@ fun MeScreen(
     modifier: Modifier = Modifier,
 ) {
     var showLogoutConfirm by rememberSaveable { mutableStateOf(false) }
+    val signOutAnchor = rememberGlassMorphAnchor()
 
     if (showLogoutConfirm) {
         GlassDialog(
@@ -90,6 +94,7 @@ fun MeScreen(
             dismissLabel = stringResource(R.string.action_cancel),
             destructive = true,
             icon = Icons.AutoMirrored.Rounded.Logout,
+            origin = signOutAnchor,
         )
     }
 
@@ -130,6 +135,7 @@ fun MeScreen(
                 onEditContacts = onEditContacts,
                 onOpenDesignGallery = onOpenDesignGallery,
                 onAskSignOut = { showLogoutConfirm = true },
+                signOutAnchor = signOutAnchor,
             )
         }
     }
@@ -147,6 +153,7 @@ private fun MeContent(
     onEditContacts: () -> Unit,
     onOpenDesignGallery: () -> Unit,
     onAskSignOut: () -> Unit,
+    signOutAnchor: GlassMorphAnchor,
 ) {
     val profile = state.profile
     if (state.showSkeleton) {
@@ -295,7 +302,7 @@ private fun MeContent(
         enabled = !state.loggingOut,
         leadingIcon = Icons.AutoMirrored.Rounded.Logout,
         destructive = true,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().glassMorphAnchor(signOutAnchor),
     )
 }
 

@@ -1,5 +1,7 @@
 package vn.uit.healthos.feature.dev
 
+import vn.uit.healthos.core.designsystem.motion.glassMorphAnchor
+import vn.uit.healthos.core.designsystem.motion.rememberGlassMorphAnchor
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -408,8 +410,19 @@ private fun OverlaysSection(snackbarHostState: SnackbarHostState) {
     var showDestructive by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
-    SecondaryButton("Mở hộp thoại", onClick = { showDialog = true }, modifier = Modifier.fillMaxWidth())
-    SecondaryButton("Hộp thoại xóa", onClick = { showDestructive = true }, destructive = true, modifier = Modifier.fillMaxWidth())
+    val dialogAnchor = rememberGlassMorphAnchor()
+    val destructiveAnchor = rememberGlassMorphAnchor()
+    SecondaryButton(
+        "Mở hộp thoại",
+        onClick = { showDialog = true },
+        modifier = Modifier.fillMaxWidth().glassMorphAnchor(dialogAnchor),
+    )
+    SecondaryButton(
+        "Hộp thoại xóa",
+        onClick = { showDestructive = true },
+        destructive = true,
+        modifier = Modifier.fillMaxWidth().glassMorphAnchor(destructiveAnchor),
+    )
     SecondaryButton(
         "Hiện snackbar",
         onClick = { scope.launch { snackbarHostState.showSnackbar("Đã lưu bữa ăn", actionLabel = "Hoàn tác", withDismissAction = true) } },
@@ -424,6 +437,7 @@ private fun OverlaysSection(snackbarHostState: SnackbarHostState) {
             onConfirm = { showDialog = false },
             dismissLabel = "Hủy",
             confirmEnabled = note.isNotBlank(),
+            origin = dialogAnchor,
         ) {
             GlassTextField(value = note, onValueChange = { note = it }, label = "Ghi chú")
         }
@@ -438,6 +452,7 @@ private fun OverlaysSection(snackbarHostState: SnackbarHostState) {
             dismissLabel = "Hủy",
             destructive = true,
             icon = Icons.Rounded.Delete,
+            origin = destructiveAnchor,
         )
     }
 }

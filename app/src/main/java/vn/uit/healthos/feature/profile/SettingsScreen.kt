@@ -1,5 +1,8 @@
 package vn.uit.healthos.feature.profile
 
+import vn.uit.healthos.core.designsystem.motion.glassMorphAnchor
+import vn.uit.healthos.core.designsystem.motion.rememberGlassMorphAnchor
+import vn.uit.healthos.core.designsystem.motion.GlassMorphAnchor
 import android.appwidget.AppWidgetManager
 import android.os.Build
 import androidx.annotation.StringRes
@@ -89,9 +92,10 @@ fun SettingsScreen(
     val dynamicAvailable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val dynamicOn = dynamicAvailable && prefs.dynamicColor
     var showWidgetPicker by rememberSaveable { mutableStateOf(false) }
+    val widgetPickerAnchor = rememberGlassMorphAnchor()
 
     if (showWidgetPicker) {
-        AddWidgetDialog(onDismiss = { showWidgetPicker = false })
+        AddWidgetDialog(onDismiss = { showWidgetPicker = false }, origin = widgetPickerAnchor)
     }
 
     DetailScaffold(
@@ -207,6 +211,7 @@ fun SettingsScreen(
                     leadingIcon = Icons.Rounded.Widgets,
                     iconBackground = MaterialTheme.colorScheme.primary,
                     onClick = { showWidgetPicker = true },
+                    modifier = Modifier.glassMorphAnchor(widgetPickerAnchor),
                 )
             }
 
@@ -298,7 +303,7 @@ private val PinnableWidgets = listOf(
 
 /** Lists the home-screen widgets; tapping one asks the launcher to pin it (the launcher shows its own confirmation). */
 @Composable
-private fun AddWidgetDialog(onDismiss: () -> Unit) {
+private fun AddWidgetDialog(onDismiss: () -> Unit, origin: GlassMorphAnchor) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val supported = remember(context) { AppWidgetManager.getInstance(context).isRequestPinAppWidgetSupported }
@@ -313,6 +318,7 @@ private fun AddWidgetDialog(onDismiss: () -> Unit) {
         confirmLabel = stringResource(R.string.action_close),
         onConfirm = onDismiss,
         icon = Icons.Rounded.Widgets,
+        origin = origin,
     ) {
         if (supported) {
             PinnableWidgets.forEachIndexed { index, widget ->
