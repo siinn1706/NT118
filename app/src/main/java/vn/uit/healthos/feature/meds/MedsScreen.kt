@@ -90,6 +90,7 @@ fun MedsScreen(
                     icon = Icons.Rounded.Refresh,
                     contentDescription = stringResource(R.string.action_refresh),
                     onClick = onRefresh,
+                    busy = state.refreshing,
                 )
                 GlassToolbarMenuItem(
                     icon = Icons.Rounded.Add,

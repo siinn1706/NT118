@@ -159,7 +159,7 @@ fun collapsingBarBlend(barT: Float, dropT: Float, maxBlend: Float): Float {
     return maxBlend * 4f * m * (1f - m)
 }
 
-private fun lerpRect(from: Rect, to: Rect, t: Float): Rect {
+internal fun lerpRect(from: Rect, to: Rect, t: Float): Rect {
     val left = lerp(from.left, to.left, t)
     val right = lerp(from.right, to.right, t)
     val top = lerp(from.top, to.top, t)
