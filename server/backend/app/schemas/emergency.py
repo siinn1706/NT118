@@ -291,3 +291,38 @@ class EmergencyShareTokenWithSecretResponse(
 
 class EmergencyAccessLogListResponse(DataResponse[list[EmergencyAccessLogDTO]]):
     ...
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# SOS alert email (POST /v1/emergency/sos)
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+class SosAlertRequest(BaseModel):
+    """An SOS raised on the phone (fall detected or manual button).
+
+    `client_event_id` is the phone's id for the event; retries of the same
+    event (offline outbox, flaky network) return the first result and never
+    email the contacts twice. `card_url` is the share URL the phone cached for
+    the owner's emergency card; it is only quoted in the email when it points
+    at an active token of the caller.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    trigger: Literal["fall", "manual"]
+    lat: Optional[float] = Field(None, ge=-90, le=90)
+    lng: Optional[float] = Field(None, ge=-180, le=180)
+    accuracy_m: Optional[float] = Field(None, ge=0, le=100_000)
+    occurred_at: datetime.datetime
+    client_event_id: str = Field(min_length=8, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+    card_url: Optional[str] = Field(None, max_length=512)
+
+
+class SosAlertResult(BaseModel):
+    emailed: int = 0
+    skipped_no_email: int = 0
+
+
+class SosAlertResponse(DataResponse[SosAlertResult]):
+    ...

@@ -6759,6 +6759,89 @@ components:
       - data
       title: SignedAssetUrlResponse
       type: object
+    SosAlertRequest:
+      description: 'An SOS raised on the phone (fall detected or manual button).
+
+
+        `client_event_id` is the phone''s id for the event; retries of the same
+
+        event (offline outbox, flaky network) return the first result and never
+
+        email the contacts twice. `card_url` is the share URL the phone cached for
+
+        the owner''s emergency card; it is only quoted in the email when it points
+
+        at an active token of the caller.'
+      properties:
+        accuracy_m:
+          anyOf:
+          - maximum: 100000.0
+            minimum: 0.0
+            type: number
+          - type: 'null'
+          title: Accuracy M
+        card_url:
+          anyOf:
+          - maxLength: 512
+            type: string
+          - type: 'null'
+          title: Card Url
+        client_event_id:
+          maxLength: 64
+          minLength: 8
+          pattern: ^[A-Za-z0-9_-]+$
+          title: Client Event Id
+          type: string
+        lat:
+          anyOf:
+          - maximum: 90.0
+            minimum: -90.0
+            type: number
+          - type: 'null'
+          title: Lat
+        lng:
+          anyOf:
+          - maximum: 180.0
+            minimum: -180.0
+            type: number
+          - type: 'null'
+          title: Lng
+        occurred_at:
+          format: date-time
+          title: Occurred At
+          type: string
+        trigger:
+          enum:
+          - fall
+          - manual
+          title: Trigger
+          type: string
+      required:
+      - trigger
+      - occurred_at
+      - client_event_id
+      title: SosAlertRequest
+      type: object
+    SosAlertResponse:
+      properties:
+        data:
+          $ref: '#/components/schemas/SosAlertResult'
+      required:
+      - data
+      title: SosAlertResponse
+      type: object
+    SosAlertResult:
+      properties:
+        emailed:
+          default: 0
+          title: Emailed
+          type: integer
+        skipped_no_email:
+          default: 0
+          title: Skipped No Email
+          type: integer
+      title: SosAlertResult
+      type: object
     SubscriptionPlanCreateBody:
       properties:
         billing_period:
@@ -15044,6 +15127,45 @@ paths:
       summary: Replace sync-state tokens for a device
       tags:
       - Devices
+  /v1/emergency/sos:
+    post:
+      operationId: send_sos_alert_v1_emergency_sos_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SosAlertRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SosAlertResponse'
+          description: Successful Response
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unprocessable Entity
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Too Many Requests
+      security:
+      - HTTPBearer: []
+      summary: Email the caller's emergency contacts about an SOS raised on the phone.
+      tags:
+      - Emergency SOS
   /v1/friends:
     get:
       operationId: list_friends_v1_friends_get
