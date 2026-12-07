@@ -28,7 +28,7 @@ Mode: **parallel**, two developers (Dev A: data/API-heavy features, Dev B: devic
 | 4 | [Meals Snap](./phase-04-meals-snap.md) | A | 11-29 → 12-02 | Done |
 | 5 | [AI Doctor Chat](./phase-05-ai-doctor-chat.md) | A | 12-03 → 12-06 | Done |
 | 6 | [Medications & Alarms](./phase-06-medications-alarms.md) | A | 12-07 → 12-09 | Done |
-| 7 | [Safety Net](./phase-07-safety-net.md) | B | 12-01 → 12-05 | Done (backend SOS email pending) |
+| 7 | [Safety Net](./phase-07-safety-net.md) | B | 12-01 → 12-05 | Done (on-device check pending) |
 | 8 | [Camera Heart Rate](./phase-08-camera-heart-rate.md) | B | 12-06 → 12-09 | Done |
 | 9 | [Integration & Demo](./phase-09-integration-demo.md) | A + B | 12-10 → 12-12 | Done (device rehearsal & release signing pending) |
 
