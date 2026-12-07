@@ -48,7 +48,6 @@ Completed all code, freeze, polish, accessibility, and documentation deliverable
 
 Verified: `./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug` passed with zero errors.
 
-Still open (require physical Pixel 8 Pro, live laptop tunnel, local signing keystore, and backend branch):
+Still open (require physical Pixel 8 Pro, live laptop tunnel, and local signing keystore):
 - Signed release APK (`assembleRelease` with team's local keystore kept out of git).
-- Backend companion endpoint `POST /v1/emergency/sos` + `pytest backend/tests/api/v1/test_emergency_sos_endpoint.py` in `siinn1706/NT208_HealthOS`.
 - Full on-device regression, airplane-mode sync verification, 20-reading pulse-oximeter PPG validation, and venue morning rehearsal.
