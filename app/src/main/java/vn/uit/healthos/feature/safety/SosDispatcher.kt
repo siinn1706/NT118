@@ -53,6 +53,7 @@ class SosDispatcher @Inject constructor(
                     accuracyM = event.location?.accuracyM,
                     occurredAt = Instant.ofEpochMilli(event.armedAtMs).toString(),
                     clientEventId = event.id,
+                    cardUrl = local.shareUrl,
                 ),
                 serializer = SosEmailRequestBody.serializer(),
             )
