@@ -209,3 +209,19 @@ Nguyên nhân và cách sửa:
 - Từ Android 12 trở xuống, `GlassMorphPair` dùng đường hình học sẵn có.
 - Đã kiểm tra: `assembleDebug`, `testDebugUnitTest` (thêm 7 test trong `ToolbarSplitTest` và 1 test trong `SharedBoundsTest`) và `lintDebug` đều BUILD SUCCESSFUL.
 - Còn chờ: video tách nút và chuyển màn, đo thời lượng theo khung hình và đo `dumpsys gfxinfo` trên máy, vì lần này không có máy ảo hay điện thoại.
+
+### Phase 5: kính thích nghi và hoàn thiện giảm chuyển động / giảm trong suốt (xong phần code, chưa quay video)
+- Kính thanh tab tự đổi sáng hoặc tối theo nội dung phía sau (`core/designsystem/motion/AdaptiveGlassTone.kt`, gắn ở `navigation/BottomBar.kt` và `navigation/AppNavHost.kt`):
+  - Chỉ lấy mẫu khi có yêu cầu: mỗi bước cuộn làm nội dung dưới thanh di chuyển (một `nestedScroll` quan sát quanh khối màn hình, không tiêu thụ cuộn), khi thanh đổi dạng, khi thanh hiện lại, và một lần sau khi chuyển màn 750 ms. Nhiều nhất 4 lần mỗi giây, cộng một lần cuối khi nội dung dừng. Màn hình đứng yên không lấy mẫu và không có khung vẽ thêm.
+  - Mỗi lần lấy mẫu chỉ vẽ vùng backdrop nằm ngay sau thanh (cả thanh, hoặc riêng viên thu gọn) vào một bitmap phần cứng 16×4 rồi đọc lại. Không invalidate gì trên màn hình.
+  - Độ sáng tính theo L* trung bình trong không gian tuyến tính. Có hysteresis: dưới 40 thì chuyển sang kính tối, trên 60 thì sang kính sáng, ở giữa thì giữ nguyên, nên nội dung xám trung tính không làm thanh nhấp nháy.
+  - Khi đổi tone, kính, icon và màu nhấn của thanh chuyển dần sang bộ màu của giao diện ngược lại trong 250 ms (150 ms khi bật giảm chuyển động). Chỉ lúc đổi tone mới recompose.
+  - Kính đục (giảm trong suốt, Android 10 và 11) giữ màu theo theme và không lấy mẫu.
+- Giảm chuyển động cho các phần đã thêm ở phase 2 đến 4 (`core/designsystem/motion/ReducedMotionFade.kt`):
+  - Thanh tab thu gọn và nở lại: nhảy thẳng sang dạng mới rồi hiện dần trong 150 ms, thay cho đổi hình.
+  - Nhóm nút trên thanh công cụ: tách và nhập nhảy thẳng, phần kính hiện dần trong 150 ms, icon giữ nguyên.
+  - Màn con mọc từ thẻ: crossfade 150 ms thay cho 420 ms.
+  - Menu, bảng và hộp thoại vẫn dùng đường giảm chuyển động sẵn có của `GlassMorphController` (đứng yên, kính hiện dần 150 ms, nút không giật).
+- Giảm trong suốt: đã rà lại, mọi bề mặt mới của phase 2 đến 4 đều đi qua `glassRendering`, nên tự dùng chất liệu đục.
+- Đã kiểm tra: `assembleDebug`, `testDebugUnitTest` (thêm 14 test trong `AdaptiveGlassToneTest`: hysteresis, tính L*, giãn cách lấy mẫu, không lấy mẫu khi không có yêu cầu) và `lintDebug` đều BUILD SUCCESSFUL.
+- Còn chờ: video nền sáng/tối và video bật giảm chuyển động, đo `dumpsys gfxinfo` khi cuộn (đặc biệt chi phí mỗi lần lấy mẫu trên luồng chính), vì lần này không có máy ảo hay điện thoại.
