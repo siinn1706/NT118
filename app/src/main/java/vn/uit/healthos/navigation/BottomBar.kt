@@ -15,6 +15,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -173,6 +176,7 @@ private val LocalTabGlyphScale = staticCompositionLocalOf<() -> Float> { { 1f } 
  * drop pulls away from the bar through an SDF neck and merges with it in the capsule. Expanding plays the reverse on
  * the splash and close springs, with the drop leading. Only the bodies and glyphs move, read in draw and layer lambdas;
  * the bar's layout box never changes size. Reduced motion jumps between the two forms and fades the new one in.
+ * Keyboard or switch focus inside the bar follows it into the new form (the selected tab or the capsule).
  *
  * With a [tone] state the glass follows the brightness of the content behind it: over dark content in a light theme
  * (or light content in a dark theme) it takes the other appearance's glass and glyph colours, crossfading in a quarter
@@ -288,7 +292,14 @@ fun BottomBar(
     val barT = remember { Animatable(if (isCollapsed) 1f else 0f, CollapseVisibilityThreshold) }
     val dropT = remember { Animatable(if (isCollapsed) 1f else 0f, CollapseVisibilityThreshold) }
     val reducedFade = remember { ReducedMotionFade() }
+    // Input focus (keyboard, switch access) inside the bar when its form starts to change is handed to the same place
+    // in the new form once it has settled: the selected tab, or the capsule.
+    val barFocus = remember { BarFocus() }
+    val selectedTabFocus = remember { FocusRequester() }
+    val capsuleFocus = remember { FocusRequester() }
     LaunchedEffect(isCollapsed) {
+        // The old form is still composed here; the change of form only starts with the animation below.
+        barFocus.restore = barFocus.restore || barFocus.inside
         val target = if (isCollapsed) 1f else 0f
         // Already there (first composition): starting a no-op spring would flash the morphing form for a frame.
         if (barT.value == target && dropT.value == target) return@LaunchedEffect
@@ -315,6 +326,11 @@ fun BottomBar(
         }
     }
     val barSize = remember { mutableStateOf(IntSize.Zero) }
+    LaunchedEffect(form) {
+        if (form == BarForm.Morphing || !barFocus.restore) return@LaunchedEffect
+        barFocus.restore = false
+        (if (form == BarForm.Expanded) selectedTabFocus else capsuleFocus).requestFocus()
+    }
 
     // Plain holder, not state: the coordinates are only read when a sample runs.
     val barCoordinates = remember { BarCoordinates() }
@@ -350,7 +366,8 @@ fun BottomBar(
                 barCoordinates.value = it
                 if (first) tone?.requestSample()
             }
-            .graphicsLayer { alpha = reducedFade.alpha },
+            .graphicsLayer { alpha = reducedFade.alpha }
+            .onFocusChanged { barFocus.inside = it.hasFocus },
         contentAlignment = Alignment.CenterStart,
     ) {
         CompositionLocalProvider(LocalGlassColors provides colors) {
@@ -372,6 +389,7 @@ fun BottomBar(
                     accent = accent,
                     backdrop = chromeBackdrop,
                     onExpand = onExpand,
+                    focusRequester = capsuleFocus,
                 )
                 BarForm.Expanded -> ExpandedBarLayers(
                     destinations = destinations,
@@ -391,6 +409,7 @@ fun BottomBar(
                     reduced = reduced,
                     scope = scope,
                     onSelect = onSelect,
+                    selectedTabFocus = selectedTabFocus,
                 )
             }
         }
@@ -402,6 +421,12 @@ private enum class BarForm { Expanded, Morphing, Collapsed }
 /** Last placement of the bar box, kept outside snapshot state. */
 private class BarCoordinates {
     var value: LayoutCoordinates? = null
+}
+
+/** Whether input focus is inside the bar, and whether the next settled form should take it back. Not state. */
+private class BarFocus {
+    var inside: Boolean = false
+    var restore: Boolean = false
 }
 
 /** The interactive, expanded bar: glass with the real tabs, the accent copy for the lens, and the lens itself. */
@@ -424,6 +449,7 @@ private fun ExpandedBarLayers(
     reduced: State<Boolean>,
     scope: CoroutineScope,
     onSelect: (TopLevelDestination) -> Unit,
+    selectedTabFocus: FocusRequester,
 ) {
     val count = destinations.size
     val currentSelected by rememberUpdatedState(selectedIndex)
@@ -504,6 +530,7 @@ private fun ExpandedBarLayers(
                     selected = index == selectedIndex,
                     color = glyphColor,
                     onClick = { onSelect(destination) },
+                    focusRequester = if (index == selectedIndex) selectedTabFocus else null,
                 )
             }
         }
@@ -800,6 +827,7 @@ private fun CollapsedTabCapsule(
     accent: Color,
     backdrop: Backdrop?,
     onExpand: () -> Unit,
+    focusRequester: FocusRequester,
 ) {
     val highlight = rememberInteractiveHighlight()
     val pressLayer = remember(highlight) { highlight.pressLayerBlock(bulge = 6.dp) }
@@ -811,6 +839,7 @@ private fun CollapsedTabCapsule(
             .fillMaxHeight()
             .liquidGlass(shape = Capsule(), style = GlassStyle.Chrome, backdrop = backdrop, layerBlock = pressLayer)
             .then(highlight.modifier)
+            .focusRequester(focusRequester)
             .clickable(
                 interactionSource = null,
                 indication = null,
@@ -837,12 +866,14 @@ private fun RowScope.TabItem(
     selected: Boolean,
     color: Color,
     onClick: (() -> Unit)?,
+    focusRequester: FocusRequester? = null,
 ) {
     val glyphScale = LocalTabGlyphScale.current
     Column(
         modifier = Modifier
             .weight(1f)
             .fillMaxHeight()
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .then(
                 if (onClick != null) {
                     Modifier.selectable(

@@ -41,6 +41,7 @@ import vn.uit.healthos.core.designsystem.theme.LocalReducedMotion
 import androidx.compose.ui.graphics.luminance
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.getValue
+import vn.uit.healthos.core.designsystem.theme.observeTouchExploration
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -267,10 +268,13 @@ fun AppNavHost(
 
     // Tab screens report their scrolling here through nested scroll, so none of them tracks direction itself. The bar
     // expands again whenever the tab changes or a tab screen comes back from a pushed screen.
+    // With TalkBack exploring by touch the bar never collapses: swapping the tabs for the capsule mid-scroll would
+    // take away the node holding accessibility focus.
     val tabBarCollapse = rememberChromeCollapseState()
     val selectedTab = TopLevelDestination.entries.firstOrNull { currentDestination.isOn(it) }
-    SideEffect { tabBarCollapse.enabled = showBottomBar }
-    LaunchedEffect(selectedTab) { tabBarCollapse.expand() }
+    val touchExploration by observeTouchExploration()
+    SideEffect { tabBarCollapse.enabled = showBottomBar && !touchExploration }
+    LaunchedEffect(selectedTab, touchExploration) { tabBarCollapse.expand() }
 
     // The tab bar turns light or dark with what scrolls beneath it. Scrolling asks for samples through nested scroll;
     // a screen change asks once the crossfade has settled, since the content changed without moving.
