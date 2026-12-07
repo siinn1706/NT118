@@ -16,4 +16,6 @@
     <string name="meds_form_note_placeholder">Uống sau ăn…</string>
     <string name="meds_action_snooze_short">10 phút</string>
     <string name="meds_remove_time_cd">Xoá giờ uống %1$s</string>
+    <string name="meds_add_menu">Thêm mới</string>
+    <string name="meds_enable_notifications_action">Bật thông báo nhắc thuốc</string>
 </resources>
