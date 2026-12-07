@@ -150,3 +150,17 @@ Nguyên nhân và cách sửa:
   - Kính chỉ nằm trên nền tĩnh và thẻ nội dung không còn lấy mẫu trực tiếp.
 - **Chuyển tab:** NavHost trước đây dùng fade mặc định 700 ms. Giờ là crossfade 150 ms, và các tab hiện dữ liệu đã lưu ngay (snapshot_cache trong Room, dữ liệu được coi là mới trong 60 giây).
 - **R8:** đã thêm keep rule cho constructor của ActionCallback của widget, vì R8 xóa chúng làm nút widget crash. Kho token mã hóa vẫn giữ phiên sau 4 lần đóng hẳn app.
+
+### Phase 2: thanh tab thu gọn và nhập SDF (xong phần code, chưa quay video)
+- Tín hiệu cuộn dùng chung nằm ở `core/designsystem/motion/CollapsingChrome.kt`. AppNavHost gắn một `nestedScroll` quanh toàn bộ màn hình, nên không màn tab nào phải tự theo dõi hướng cuộn.
+- Có hysteresis: cuộn xuống 48 dp thì thu gọn, cuộn lên 32 dp thì nở lại, đổi hướng thì đếm lại từ đầu. Thanh tự nở lại khi màn hình kéo chạm đỉnh, khi đổi tab, khi quay về từ màn con, hoặc khi chạm vào viên thu gọn.
+- `navigation/BottomBar.kt` có ba dạng: thanh đầy đủ (giữ nguyên như cũ), dạng đang đổi hình, và viên kính 72 dp ở mép đầu chỉ còn icon tab đang chọn. Viên này có nhãn TalkBack và vùng chạm lớn hơn 48 dp.
+- Khi đổi hình, thân thanh và "giọt" mang tab đang chọn được vẽ chung bằng `GlassMorphPair`, chạy trên hai lò xo khác nhau:
+  - Thu gọn: WideTriggerCollapse cho thân thanh, OpenPlatter cho giọt.
+  - Nở lại: WideTriggerSplash cho thân thanh, ClosePlatter cho giọt.
+  - Nhờ lệch nhịp, giọt tách khỏi thân thanh qua cổ SDF rồi nhập lại. Từ Android 12 trở xuống dùng phương án hình học sẵn có.
+  - Bán kính nhập bằng 0 khi đứng yên và đạt tối đa 28 dp ở giữa hành trình.
+- Hiệu năng: chỉ đổi dạng mới recompose, giá trị animation chỉ đọc trong draw và layer. Khi đứng yên không có khung vẽ thêm. Dạng đang đổi hình chỉ lấy mẫu backdrop trong lúc lò xo chạy. Layout của thanh không đổi kích thước nên khoảng chừa dưới màn hình giữ nguyên.
+- Khi bật giảm chuyển động, thanh nhảy thẳng giữa hai dạng.
+- Đã kiểm tra: `assembleDebug`, `testDebugUnitTest` (thêm 14 test trong `CollapsingChromeTest`) và `lintDebug` đều BUILD SUCCESSFUL.
+- Còn chờ: video cuộn Home và đo `dumpsys gfxinfo` trên máy, vì lần này không có máy ảo hay điện thoại.
