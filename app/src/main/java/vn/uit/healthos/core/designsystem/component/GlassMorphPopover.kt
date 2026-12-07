@@ -348,8 +348,9 @@ fun GlassMenuItem(
 
 /**
  * A [GlassToolbarItem] that opens a glass menu morphing out of it ([GlassMorphPopover]); closing pulls the menu back
- * into the slot, which recoils slightly. [menu] receives a `close` lambda: call it from each [GlassMenuItem] before
- * running the item's action. [menuTitle] is announced when the menu opens.
+ * into the slot, which recoils slightly. While the menu is open the slot splits out of its [GlassToolbar] group.
+ * [menu] receives a `close` lambda: call it from each [GlassMenuItem] before running the item's action. [menuTitle]
+ * is announced when the menu opens.
  */
 @Composable
 fun GlassToolbarMenuItem(
@@ -371,6 +372,8 @@ fun GlassToolbarMenuItem(
         modifier = modifier
             .glassMorphAnchor(anchor)
             .graphicsLayer(recoilLayer),
+        // The slot splits out of its toolbar group while its menu is open.
+        split = controller.isOpen,
     )
     GlassMorphPopover(
         controller = controller,

@@ -113,6 +113,7 @@ fun MeScreen(
                     contentDescription = stringResource(R.string.action_refresh),
                     onClick = onRefresh,
                     enabled = !state.refreshing,
+                    busy = state.refreshing,
                 )
             },
         )

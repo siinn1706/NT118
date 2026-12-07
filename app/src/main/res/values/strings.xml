@@ -16,6 +16,7 @@
     <string name="feature_design_gallery">Thư viện giao diện</string>
 
     <string name="state_loading">Đang tải…</string>
+    <string name="state_refreshing">Đang làm mới</string>
     <string name="action_retry">Thử lại</string>
     <string name="action_refresh">Làm mới</string>
     <string name="action_back">Quay lại</string>
