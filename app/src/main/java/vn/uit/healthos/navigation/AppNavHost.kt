@@ -1,6 +1,7 @@
 package vn.uit.healthos.navigation
 
 import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -30,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import vn.uit.healthos.core.designsystem.motion.LocalSharedTransitionScope
 import vn.uit.healthos.core.designsystem.motion.rememberChromeCollapseState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -75,13 +77,34 @@ private val BottomEdgeFade = 24.dp
 /** Switching between tabs is a quick crossfade, so a tap on the tab bar shows the tab at once. */
 private const val TAB_SWITCH_FADE_MS = 150
 
+/**
+ * A screen growing out of a card on a tab, or shrinking back into it, crossfades over about the time its bounds take
+ * to settle on the platter springs.
+ */
+private const val SHARED_SCREEN_FADE_MS = 420
+
 /** Every other screen change keeps Navigation's default fade. */
 private const val DEFAULT_FADE_MS = 700
+
+/** Pushed screens that grow out of the card that opened them (see [SharedScreens]). */
+private val SharedScreenRoutes = listOf(
+    LeaderboardRoute::class,
+    PpgRoute::class,
+    SafetyRoute::class,
+    FriendsRoute::class,
+    SettingsRoute::class,
+)
 
 private fun AnimatedContentTransitionScope<NavBackStackEntry>.fadeMillis(): Int {
     val fromTab = TopLevelDestination.entries.any { initialState.destination.isOn(it) }
     val toTab = TopLevelDestination.entries.any { targetState.destination.isOn(it) }
-    return if (fromTab && toTab) TAB_SWITCH_FADE_MS else DEFAULT_FADE_MS
+    val sharedPush = fromTab && SharedScreenRoutes.any { targetState.destination.hasRoute(it) }
+    val sharedPop = toTab && SharedScreenRoutes.any { initialState.destination.hasRoute(it) }
+    return when {
+        fromTab && toTab -> TAB_SWITCH_FADE_MS
+        sharedPush || sharedPop -> SHARED_SCREEN_FADE_MS
+        else -> DEFAULT_FADE_MS
+    }
 }
 
 private enum class SessionBootstrapState { LOADING, SIGNED_OUT, NEEDS_ONBOARDING, READY }
@@ -211,6 +234,10 @@ fun AppNavHost(
         onPendingRouteHandled()
     }
 
+    val previousRoute: () -> String? = remember(navController) {
+        { navController.previousBackStackEntry?.destination?.route }
+    }
+
     val glass = LocalGlassBackdrops.current
     val screensLayer = rememberLayerBackdrop()
     val chromeBackdrop: Backdrop? = glass?.let { rememberCombinedBackdrop(it.background, screensLayer) }
@@ -246,51 +273,58 @@ fun AppNavHost(
                     .then(if (glass != null) Modifier.layerBackdrop(screensLayer) else Modifier)
                     .nestedScroll(tabBarCollapse.nestedScrollConnection),
             ) {
-                CompositionLocalProvider(LocalBottomChromeInset provides bottomChromeInset) {
-                    NavHost(
-                        navController = navController,
-                        startDestination = initialDestination,
-                        enterTransition = { fadeIn(tween(fadeMillis())) },
-                        exitTransition = { fadeOut(tween(fadeMillis())) },
-                        modifier = Modifier
-                            .padding(
-                                top = padding.calculateTopPadding(),
-                                // Tab screens scroll under the floating bar and pad themselves with LocalBottomChromeInset.
-                                bottom = if (showBottomBar) 0.dp else padding.calculateBottomPadding(),
-                            )
-                            .consumeWindowInsets(padding),
+                // Cards on the tabs grow into the screens they open through shared bounds with the NavHost's scopes.
+                SharedTransitionLayout {
+                    CompositionLocalProvider(
+                        LocalBottomChromeInset provides bottomChromeInset,
+                        LocalSharedTransitionScope provides this,
+                        LocalPreviousRoute provides previousRoute,
                     ) {
-                        val back: () -> Unit = { navController.popBackStack() }
-                        authGraph(
+                        NavHost(
                             navController = navController,
-                            onAuthenticatedHome = { navigateRoot(HomeRoute) },
-                            onAuthenticatedOnboarding = { navigateRoot(OnboardingRoute) },
-                        )
-                        onboardingGraph(
-                            onCompleted = { navigateRoot(HomeRoute) },
-                        )
-                        homeGraph(navigation = homeNavigation)
-                        mealsGraph(navController = navController)
-                        chatGraph(onOpenSafety = { navController.navigate(SafetyRoute) })
-                        medsGraph(navController = navController)
-                        profileGraph(
-                            navController = navController,
-                            appLockManager = appLockManager,
-                            onOpenFriends = { navController.navigate(FriendsRoute) },
-                            onOpenLeaderboard = { navController.navigate(LeaderboardRoute) },
-                            onOpenSafety = { navController.navigate(SafetyRoute) },
-                            onOpenPpg = { navController.navigate(PpgRoute) },
-                            onOpenDesignGallery = { navController.navigate(DesignGalleryRoute) },
-                            onSignedOut = { navigateRoot(AuthRoute) },
-                        )
-                        safetyGraph(
-                            onBack = back,
-                            onEditContacts = { navController.navigate(EmergencyContactsRoute) },
-                        )
-                        ppgGraph(onBack = back)
-                        devGraph(onBack = back)
-                        friendsGraph(navController = navController)
-                        leaderboardGraph(onBack = back, onOpenSettings = { navController.navigate(SettingsRoute) })
+                            startDestination = initialDestination,
+                            enterTransition = { fadeIn(tween(fadeMillis())) },
+                            exitTransition = { fadeOut(tween(fadeMillis())) },
+                            modifier = Modifier
+                                .padding(
+                                    top = padding.calculateTopPadding(),
+                                    // Tab screens scroll under the floating bar and pad themselves with LocalBottomChromeInset.
+                                    bottom = if (showBottomBar) 0.dp else padding.calculateBottomPadding(),
+                                )
+                                .consumeWindowInsets(padding),
+                        ) {
+                            val back: () -> Unit = { navController.popBackStack() }
+                            authGraph(
+                                navController = navController,
+                                onAuthenticatedHome = { navigateRoot(HomeRoute) },
+                                onAuthenticatedOnboarding = { navigateRoot(OnboardingRoute) },
+                            )
+                            onboardingGraph(
+                                onCompleted = { navigateRoot(HomeRoute) },
+                            )
+                            homeGraph(navigation = homeNavigation)
+                            mealsGraph(navController = navController)
+                            chatGraph(onOpenSafety = { navController.navigate(SafetyRoute) })
+                            medsGraph(navController = navController)
+                            profileGraph(
+                                navController = navController,
+                                appLockManager = appLockManager,
+                                onOpenFriends = { navController.navigate(FriendsRoute) },
+                                onOpenLeaderboard = { navController.navigate(LeaderboardRoute) },
+                                onOpenSafety = { navController.navigate(SafetyRoute) },
+                                onOpenPpg = { navController.navigate(PpgRoute) },
+                                onOpenDesignGallery = { navController.navigate(DesignGalleryRoute) },
+                                onSignedOut = { navigateRoot(AuthRoute) },
+                            )
+                            safetyGraph(
+                                onBack = back,
+                                onEditContacts = { navController.navigate(EmergencyContactsRoute) },
+                            )
+                            ppgGraph(onBack = back)
+                            devGraph(onBack = back)
+                            friendsGraph(navController = navController)
+                            leaderboardGraph(onBack = back, onOpenSettings = { navController.navigate(SettingsRoute) })
+                        }
                     }
                 }
             }

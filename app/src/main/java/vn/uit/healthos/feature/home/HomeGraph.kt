@@ -8,9 +8,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import vn.uit.healthos.navigation.HomeRoute
+import vn.uit.healthos.navigation.SharedBoundsOrigin
 
 fun NavGraphBuilder.homeGraph(navigation: HomeNavigation) {
-    composable<HomeRoute> {
+    composable<HomeRoute> { entry ->
         val viewModel: HomeViewModel = hiltViewModel()
         val state by viewModel.state.collectAsStateWithLifecycle()
         LifecycleResumeEffect(viewModel) {
@@ -31,6 +32,8 @@ fun NavGraphBuilder.homeGraph(navigation: HomeNavigation) {
                 onResetLayout = viewModel::resetLayout,
             )
         }
-        HomeScreen(state = state, actions = actions, navigation = navigation)
+        SharedBoundsOrigin(entry) {
+            HomeScreen(state = state, actions = actions, navigation = navigation)
+        }
     }
 }

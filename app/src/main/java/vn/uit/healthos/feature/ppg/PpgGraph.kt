@@ -6,20 +6,24 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import vn.uit.healthos.navigation.PpgRoute
+import vn.uit.healthos.navigation.SharedBoundsScreen
+import vn.uit.healthos.navigation.SharedScreens
 
 fun NavGraphBuilder.ppgGraph(onBack: () -> Unit) {
     composable<PpgRoute> {
         val viewModel: PpgViewModel = hiltViewModel()
         val state by viewModel.state.collectAsStateWithLifecycle()
 
-        PpgScreen(
-            state = state,
-            onStart = viewModel::startMeasurement,
-            onCancel = viewModel::cancelMeasurement,
-            onSample = viewModel::onFrameSample,
-            onCameraError = viewModel::onCameraError,
-            onSave = viewModel::saveResult,
-            onBack = onBack,
-        )
+        SharedBoundsScreen(SharedScreens.PPG) {
+            PpgScreen(
+                state = state,
+                onStart = viewModel::startMeasurement,
+                onCancel = viewModel::cancelMeasurement,
+                onSample = viewModel::onFrameSample,
+                onCameraError = viewModel::onCameraError,
+                onSave = viewModel::saveResult,
+                onBack = onBack,
+            )
+        }
     }
 }
