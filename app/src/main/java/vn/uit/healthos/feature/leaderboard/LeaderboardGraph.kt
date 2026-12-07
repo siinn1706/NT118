@@ -15,7 +15,7 @@ import vn.uit.healthos.navigation.SharedScreens
 
 /** Step leaderboard ([LeaderboardRoute], a pushed screen). [onOpenSettings] leads to the visibility setting. */
 fun NavGraphBuilder.leaderboardGraph(onBack: () -> Unit, onOpenSettings: () -> Unit) {
-    composable<LeaderboardRoute> {
+    composable<LeaderboardRoute> { entry ->
         val viewModel: LeaderboardViewModel = hiltViewModel()
         val state by viewModel.state.collectAsStateWithLifecycle()
         // The first resume is the initial load; later ones are returns from Settings, where visibility may change.
@@ -24,7 +24,7 @@ fun NavGraphBuilder.leaderboardGraph(onBack: () -> Unit, onOpenSettings: () -> U
             if (resumedBefore) viewModel.refreshVisibility() else resumedBefore = true
             onPauseOrDispose { }
         }
-        SharedBoundsScreen(SharedScreens.LEADERBOARD) {
+        SharedBoundsScreen(entry, SharedScreens.LEADERBOARD) {
             LeaderboardScreen(
                 state = state,
                 onBack = onBack,

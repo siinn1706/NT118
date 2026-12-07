@@ -20,8 +20,24 @@ object SharedScreens {
     const val SETTINGS = "settings"
 }
 
-/** Route of the destination under the current one on the back stack, provided by AppNavHost. */
-internal val LocalPreviousRoute = staticCompositionLocalOf<() -> String?> { { null } }
+/** The current and previous back stack entries, provided by AppNavHost. */
+internal class BackStackTop(
+    val currentEntryId: () -> String?,
+    val previousRoute: () -> String?,
+)
+
+internal val LocalBackStackTop = staticCompositionLocalOf { BackStackTop({ null }, { null }) }
+
+/**
+ * The card a pushed screen grew out of: the one remembered for its entry ([saved]) if any, otherwise the screen under
+ * it, which is the previous back stack entry only while the screen is on top ([isTop]). A screen revealed under
+ * another one (a predictive back gesture, where the screen being left is still on top) has no way to tell what is
+ * under it, so without a remembered origin it simply has none.
+ */
+internal fun sharedBoundsOrigin(saved: String?, isTop: Boolean, previousRoute: () -> String?): String? =
+    saved ?: if (isTop) previousRoute() else null
+
+private const val SharedBoundsOriginKey = "sharedBoundsOrigin"
 
 /** Content of a destination whose cards can grow into the screens they open ([SharedBoundsSource]). */
 @Composable
@@ -34,16 +50,28 @@ fun AnimatedContentScope.SharedBoundsOrigin(entry: NavBackStackEntry, content: @
 }
 
 /**
- * Content of the pushed screen named [target] (one of [SharedScreens]). It grows out of the card that opened it when
- * that card's screen is the one below it on the back stack; the origin is read once, when the screen first appears,
- * so the return still finds the card after the back stack has changed.
+ * Content of the pushed screen [entry] named [target] (one of [SharedScreens]). It grows out of the card that opened
+ * it when that card's screen is the one below [entry] on the back stack; the origin is read when the screen is first
+ * pushed and kept with [entry], so the return still finds the card after the back stack has changed.
  */
 @Composable
-fun AnimatedContentScope.SharedBoundsScreen(target: String, content: @Composable () -> Unit) {
+fun AnimatedContentScope.SharedBoundsScreen(
+    entry: NavBackStackEntry,
+    target: String,
+    content: @Composable () -> Unit,
+) {
     val scope = this
-    val previousRoute = LocalPreviousRoute.current
-    val value = remember(scope, target) {
-        val origin = previousRoute()
+    val top = LocalBackStackTop.current
+    val value = remember(scope, entry.id, target) {
+        // Kept with the entry, so a screen composed again later (after a predictive back reveals it, or after the
+        // process was recreated) still returns to the card that opened it.
+        val handle = entry.savedStateHandle
+        val origin = sharedBoundsOrigin(
+            saved = handle.get<String>(SharedBoundsOriginKey),
+            isTop = top.currentEntryId() == entry.id,
+            previousRoute = top.previousRoute,
+        )
+        if (origin != null) handle[SharedBoundsOriginKey] = origin
         SharedBoundsEntry(
             visibilityScope = scope,
             route = null,

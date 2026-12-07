@@ -10,11 +10,11 @@ import vn.uit.healthos.navigation.SharedBoundsScreen
 import vn.uit.healthos.navigation.SharedScreens
 
 fun NavGraphBuilder.ppgGraph(onBack: () -> Unit) {
-    composable<PpgRoute> {
+    composable<PpgRoute> { entry ->
         val viewModel: PpgViewModel = hiltViewModel()
         val state by viewModel.state.collectAsStateWithLifecycle()
 
-        SharedBoundsScreen(SharedScreens.PPG) {
+        SharedBoundsScreen(entry, SharedScreens.PPG) {
             PpgScreen(
                 state = state,
                 onStart = viewModel::startMeasurement,
