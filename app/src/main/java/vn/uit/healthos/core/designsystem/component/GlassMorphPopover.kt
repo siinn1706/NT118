@@ -361,7 +361,8 @@ fun GlassToolbarMenuItem(
     menu: @Composable ColumnScope.(close: () -> Unit) -> Unit,
 ) {
     val anchor = rememberGlassMorphAnchor()
-    // Toolbar menus open below and towards the start of the slot, so the landing nudges the slot up and out.
+    // Toolbar menus open below and towards the start of the slot, so the landing nudges the slot up and out (towards
+    // the end edge; the controller mirrors the direction in right to left layouts).
     val controller = rememberGlassMorphController(recoilDirection = ToolbarRecoilDirection, recoilDistance = 4.dp)
     val recoilLayer = remember(controller) { controller.triggerRecoilLayer() }
     val close = remember(controller) { { controller.close(); Unit } }

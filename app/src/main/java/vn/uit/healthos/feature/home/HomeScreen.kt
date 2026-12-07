@@ -346,7 +346,8 @@ private fun SosPill(onClick: () -> Unit, onConfirmSos: () -> Unit) {
     val clickLabel = stringResource(R.string.home_sos_click_label)
     val longClickLabel = stringResource(R.string.home_sos_long_click_label)
     val anchor = rememberGlassMorphAnchor()
-    // The platter opens below and towards the start of the capsule, so the landing pushes the capsule up and out.
+    // The platter opens below and towards the start of the capsule, so the landing pushes the capsule up and out
+    // (towards the end edge; the controller mirrors the direction in right to left layouts).
     val confirm = rememberGlassMorphController(recoilDirection = SosRecoilDirection, recoilDistance = 6.dp)
     // Whether the confirmation is open outlives a rotation or a recreated process, like the app's other dialogs.
     var confirmOpen by rememberSaveable { mutableStateOf(false) }

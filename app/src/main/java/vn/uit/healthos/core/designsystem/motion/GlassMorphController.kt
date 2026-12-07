@@ -14,7 +14,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -215,7 +217,8 @@ class GlassMorphController(
 
 /**
  * Remembers a [GlassMorphController] tied to the composition's coroutine scope; it follows [LocalReducedMotion].
- * [recoilDirection] is the unit direction the trigger is pushed in when the platter lands.
+ * [recoilDirection] is the unit direction the trigger is pushed in when the platter lands, written for a left to right
+ * layout (+x towards the end edge); it is mirrored in a right to left layout, where the platter opens the other way.
  */
 @Composable
 fun rememberGlassMorphController(
@@ -225,6 +228,8 @@ fun rememberGlassMorphController(
     val scope = rememberCoroutineScope()
     val reducedMotion = LocalReducedMotion.current
     val distancePx = with(LocalDensity.current) { recoilDistance.toPx() }
+    @Suppress("NAME_SHADOWING")
+    val recoilDirection = layoutRelativeDirection(recoilDirection, LocalLayoutDirection.current)
     val controller = remember(scope) { GlassMorphController(scope, reducedMotion, distancePx, recoilDirection) }
     SideEffect {
         controller.reducedMotion = reducedMotion
@@ -233,6 +238,10 @@ fun rememberGlassMorphController(
     }
     return controller
 }
+
+/** [direction] written for a left to right layout, mirrored horizontally for a right to left [layoutDirection]. */
+fun layoutRelativeDirection(direction: Offset, layoutDirection: LayoutDirection): Offset =
+    if (layoutDirection == LayoutDirection.Rtl) Offset(-direction.x, direction.y) else direction
 
 /** Phase of a morph heading open ([opening]) or closed at travel [pathT]; [animating] is false once at rest. */
 fun morphPhase(opening: Boolean, pathT: Float, animating: Boolean): GlassMorphPhase {
