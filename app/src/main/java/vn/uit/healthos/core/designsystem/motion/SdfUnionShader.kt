@@ -43,6 +43,7 @@ import vn.uit.healthos.core.designsystem.glass.GlassTintMode
 import vn.uit.healthos.core.designsystem.glass.LocalGlassBackdrops
 import vn.uit.healthos.core.designsystem.glass.LocalGlassColors
 import vn.uit.healthos.core.designsystem.glass.LocalGlassLight
+import vn.uit.healthos.core.designsystem.glass.LiveShape
 import vn.uit.healthos.core.designsystem.glass.glassRendering
 import vn.uit.healthos.core.designsystem.glass.glassSurface
 import kotlin.math.hypot
@@ -59,7 +60,8 @@ import kotlin.math.sqrt
  * catalog SdfShader, with the texture replaced by the analytic union) masks, refracts, tints and lights it. The bounds
  * and blend are read inside the effect and draw lambdas, so moving the capsules redraws without recomposing.
  * On Android 10 to 12, or with reduced transparency, the two capsules and a pinched bridge whose width follows the
- * blend are combined into one path and drawn as ordinary glass; that path is rebuilt in composition.
+ * blend are combined into one path and drawn as ordinary glass; that path is rebuilt while drawing, so the fallback
+ * does not recompose either.
  *
  * [content] is drawn on top, unclipped (icons or labels positioned over each capsule).
  */
@@ -78,7 +80,7 @@ fun GlassMorphPair(
     val glass = if (rendering == GlassRendering.Full && backdrop != null && SdfUnionShaderAvailable) {
         sdfUnionGlass(first, second, blendRadius, style, tint, backdrop)
     } else {
-        val shape = UnionShape(first(), second(), blendRadius())
+        val shape = remember(first, second, blendRadius) { LiveUnionShape(first, second, blendRadius) }
         Modifier.glassSurface(
             shape = shape,
             // The lens shader only understands rounded rectangles, so the merged path is frosted without it.
@@ -184,8 +186,23 @@ fun BackdropEffectScope.sdfUnion(
     }
 }
 
-/** Outline of the union of two capsules joined by a neck, for the pre-Android 13 path and the shadow. */
-private class UnionShape(val first: Rect, val second: Rect, val blendRadius: Float) : Shape {
+/**
+ * Union of two capsules joined by a neck whose bounds and blend are read when the outline is created (in the draw
+ * phase), for the pre-Android 13 path: a running morph redraws the glass instead of recomposing it.
+ */
+internal class LiveUnionShape(
+    private val first: () -> Rect,
+    private val second: () -> Rect,
+    private val blendRadius: () -> Float,
+) : LiveShape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline =
+        Outline.Generic(unionPath(first(), second(), blendRadius()))
+
+    override fun current(): Shape = UnionShape(first(), second(), blendRadius())
+}
+
+/** Outline of the union of two capsules joined by a neck at fixed bounds. */
+internal class UnionShape(val first: Rect, val second: Rect, val blendRadius: Float) : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline =
         Outline.Generic(unionPath(first, second, blendRadius))
 
