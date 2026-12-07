@@ -81,6 +81,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.kyant.shapes.Capsule
 import vn.uit.healthos.R
+import vn.uit.healthos.core.designsystem.motion.SharedBoundsSource
+import vn.uit.healthos.navigation.SharedScreens
 import vn.uit.healthos.core.designsystem.component.AdaptiveColumns
 import vn.uit.healthos.core.designsystem.component.AdaptiveRow
 import vn.uit.healthos.core.designsystem.component.BentoCard
@@ -518,19 +520,22 @@ private fun HomeTile.hasContent(state: HomeUiState): Boolean = when (this) {
 private fun HomeTileContent(tile: HomeTile, state: HomeUiState, actions: HomeActions, navigation: HomeNavigation) {
     when (tile) {
         HomeTile.VITAL -> VitalTile(state.vitalScore)
-        HomeTile.STEPS -> MetricTile(
-            label = stringResource(R.string.home_metric_steps),
-            value = state.stepsToday.toString(),
-            unit = stringResource(R.string.unit_steps),
-            icon = Icons.AutoMirrored.Rounded.DirectionsWalk,
-            caption = stringResource(R.string.home_steps_goal_caption, state.stepGoal),
-            onClick = {
-                // Today's count is pushed first so the leaderboard ranks the latest steps.
-                actions.onTriggerStepSync()
-                navigation.onOpenLeaderboard()
-            },
-            modifier = Modifier.fillMaxWidth(),
-        )
+        // The leaderboard grows out of the steps tile.
+        HomeTile.STEPS -> SharedBoundsSource(target = SharedScreens.LEADERBOARD, modifier = Modifier.fillMaxWidth()) {
+            MetricTile(
+                label = stringResource(R.string.home_metric_steps),
+                value = state.stepsToday.toString(),
+                unit = stringResource(R.string.unit_steps),
+                icon = Icons.AutoMirrored.Rounded.DirectionsWalk,
+                caption = stringResource(R.string.home_steps_goal_caption, state.stepGoal),
+                onClick = {
+                    // Today's count is pushed first so the leaderboard ranks the latest steps.
+                    actions.onTriggerStepSync()
+                    navigation.onOpenLeaderboard()
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
         HomeTile.CALORIES -> MetricTile(
             label = stringResource(R.string.home_metric_calories),
             value = state.caloriesToday?.roundToInt()?.toString() ?: "—",

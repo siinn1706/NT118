@@ -10,6 +10,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import vn.uit.healthos.navigation.LeaderboardRoute
+import vn.uit.healthos.navigation.SharedBoundsScreen
+import vn.uit.healthos.navigation.SharedScreens
 
 /** Step leaderboard ([LeaderboardRoute], a pushed screen). [onOpenSettings] leads to the visibility setting. */
 fun NavGraphBuilder.leaderboardGraph(onBack: () -> Unit, onOpenSettings: () -> Unit) {
@@ -22,14 +24,16 @@ fun NavGraphBuilder.leaderboardGraph(onBack: () -> Unit, onOpenSettings: () -> U
             if (resumedBefore) viewModel.refreshVisibility() else resumedBefore = true
             onPauseOrDispose { }
         }
-        LeaderboardScreen(
-            state = state,
-            onBack = onBack,
-            onSelectPeriod = viewModel::selectPeriod,
-            onSelectScope = viewModel::selectScope,
-            onRefresh = viewModel::refresh,
-            onDismissError = viewModel::dismissError,
-            onOpenSettings = onOpenSettings,
-        )
+        SharedBoundsScreen(SharedScreens.LEADERBOARD) {
+            LeaderboardScreen(
+                state = state,
+                onBack = onBack,
+                onSelectPeriod = viewModel::selectPeriod,
+                onSelectScope = viewModel::selectScope,
+                onRefresh = viewModel::refresh,
+                onDismissError = viewModel::dismissError,
+                onOpenSettings = onOpenSettings,
+            )
+        }
     }
 }
