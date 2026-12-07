@@ -2,6 +2,7 @@ package vn.uit.healthos.core.designsystem.motion
 
 import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
@@ -244,5 +245,12 @@ class GlassMorphControllerTest {
 
     private companion object {
         const val RecoilPx = 12f
+    }
+
+    @Test
+    fun `recoil directions are mirrored horizontally in right to left layouts`() {
+        val upAndTowardsEnd = Offset(0.6f, -0.8f)
+        assertEquals(upAndTowardsEnd, layoutRelativeDirection(upAndTowardsEnd, LayoutDirection.Ltr))
+        assertEquals(Offset(-0.6f, -0.8f), layoutRelativeDirection(upAndTowardsEnd, LayoutDirection.Rtl))
     }
 }
