@@ -12,6 +12,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -81,7 +82,7 @@ class GlassMorphController(
     val sizeT: Float get() = path.value.coerceAtLeast(0f)
 
     /** Uniform scale of the platter body: [ClosedPlatterScale] inside the trigger, 1 when open. */
-    val platterScale: Float get() = ClosedPlatterScale + (1f - ClosedPlatterScale) * sizeT
+    val platterScale: Float get() = morphPlatterScale(path.value)
 
     /**
      * Presence of the platter glass for `glassMaterialize`: follows the platter travel, so the glass stays dense until
@@ -114,6 +115,17 @@ class GlassMorphController(
 
     /** True while any part of the platter should be drawn. */
     val isShowing: Boolean get() = isOpen || glassProgress > 0f
+
+    /**
+     * Layer block for the trigger: the close recoil (push and squash). It reads the recoil when the layer updates, so
+     * the trigger only redraws while the recoil runs. Remember it once per controller.
+     */
+    fun triggerRecoilLayer(): GraphicsLayerScope.() -> Unit = {
+        translationX = triggerPushDx
+        translationY = triggerPushDy
+        scaleX = triggerImpactScale
+        scaleY = triggerImpactScale
+    }
 
     /** Point on the J curve from [from] (trigger centre) to [to] (platter centre) at the current [pathT]. */
     fun platterCenter(from: Offset, to: Offset): Offset = jCurve(from, to, path.value)
