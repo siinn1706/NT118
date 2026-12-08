@@ -389,8 +389,12 @@ private fun SosPill(onClick: () -> Unit, onConfirmSos: () -> Unit) {
         controller = confirm,
         anchor = anchor,
         onConfirm = {
-            confirm.close()
-            onConfirmSos()
+            // A send that arrives while the platter is already closing (a TalkBack double tap, a key press) must not
+            // start a second SOS countdown.
+            if (confirm.isOpen) {
+                confirm.close()
+                onConfirmSos()
+            }
         },
     )
 }
