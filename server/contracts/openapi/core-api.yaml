@@ -15540,14 +15540,16 @@ paths:
     get:
       operationId: search_users_v1_friends_search_get
       parameters:
-      - description: Username or prefix
+      - description: Username or prefix; fewer than 3 characters after trimming returns
+          an empty list
         in: query
         name: q
         required: true
         schema:
-          description: Username or prefix
+          description: Username or prefix; fewer than 3 characters after trimming returns
+            an empty list
           maxLength: 50
-          minLength: 3
+          minLength: 1
           title: Q
           type: string
       - in: query
