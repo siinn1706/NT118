@@ -213,6 +213,7 @@ async def test_sos_emails_contacts_that_have_an_email(client, sent, audits):
     assert len(audits) == 1
     assert audits[0]["details"] == {
         "trigger": "fall",
+        "delivery": "queued",
         "emailed": 2,
         "skipped_no_email": 1,
         "has_location": True,
@@ -391,8 +392,8 @@ def test_line_breaks_in_the_name_stay_out_of_the_subject():
 
 
 @pytest.mark.asyncio
-async def test_sos_returns_unavailable_without_claiming_when_smtp_unconfigured(
-    client, sent, audits, monkeypatch, redis
+async def test_sos_records_unavailable_alert_without_claiming_when_smtp_unconfigured(
+    client, me, sent, audits, monkeypatch, redis
 ):
     monkeypatch.setattr(settings, "smtp_host", None)
     monkeypatch.setattr(settings, "smtp_user", None)
@@ -407,7 +408,16 @@ async def test_sos_returns_unavailable_without_claiming_when_smtp_unconfigured(
         "delivery": "unavailable",
     }
     assert sent == []
-    assert audits == []
+    assert [event["details"] for event in audits] == [
+        {
+            "trigger": "fall",
+            "delivery": "unavailable",
+            "emailed": 0,
+            "skipped_no_email": 1,
+            "has_location": True,
+        }
+    ]
+    assert audits[0]["user_id"] == me.id
     assert redis.values == {}
 
     # Once SMTP is configured, retrying the same event sends normally.
@@ -424,4 +434,4 @@ async def test_sos_returns_unavailable_without_claiming_when_smtp_unconfigured(
         "delivery": "queued",
     }
     assert len(sent) == 2
-    assert len(audits) == 1
+    assert [event["details"]["delivery"] for event in audits] == ["unavailable", "queued"]

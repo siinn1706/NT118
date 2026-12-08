@@ -28,6 +28,29 @@ from app.services.audit import audit
 router = APIRouter(prefix="/emergency", tags=["Emergency SOS"])
 
 
+async def _audit_alert(
+    db: AsyncSession,
+    request: Request,
+    user: User,
+    body: SosAlertRequest,
+    result: SosAlertResult,
+) -> None:
+    """Record that an SOS was raised; counts and flags only, never the location."""
+    await audit(
+        db=db,
+        event_type=AuditEventTypeEnum.EMERGENCY_SOS_SENT,
+        user_id=user.id,
+        request=request,
+        details={
+            "trigger": body.trigger,
+            "delivery": result.delivery,
+            "emailed": result.emailed,
+            "skipped_no_email": result.skipped_no_email,
+            "has_location": body.lat is not None and body.lng is not None,
+        },
+    )
+
+
 @router.post(
     "/sos",
     response_model=SosAlertResponse,
@@ -53,9 +76,11 @@ async def send_sos_alert(
     owner_name, contacts = await sos_svc.load_owner(db, current_user)
     recipients, skipped = sos_svc.split_contacts(contacts)
     if not sos_svc.is_smtp_configured():
-        return SosAlertResponse(
-            data=SosAlertResult(emailed=0, skipped_no_email=skipped, delivery="unavailable")
-        )
+        # Nothing is claimed, so a retry after SMTP is configured still sends;
+        # the attempt itself is still recorded.
+        unavailable = SosAlertResult(emailed=0, skipped_no_email=skipped, delivery="unavailable")
+        await _audit_alert(db, request, current_user, body, unavailable)
+        return SosAlertResponse(data=unavailable)
     result = SosAlertResult(
         emailed=len(recipients), skipped_no_email=skipped, delivery="queued"
     )
@@ -76,18 +101,7 @@ async def send_sos_alert(
         if recipients:
             card_url = await sos_svc.verified_card_url(db, current_user.id, body.card_url)
             email = sos_svc.compose_email(owner_name, body, card_url)
-        await audit(
-            db=db,
-            event_type=AuditEventTypeEnum.EMERGENCY_SOS_SENT,
-            user_id=current_user.id,
-            request=request,
-            details={
-                "trigger": body.trigger,
-                "emailed": result.emailed,
-                "skipped_no_email": result.skipped_no_email,
-                "has_location": body.lat is not None and body.lng is not None,
-            },
-        )
+        await _audit_alert(db, request, current_user, body, result)
     except sos_svc.SosRateLimited as exc:
         await sos_svc.release_event(redis, current_user.id, body.client_event_id)
         raise ApiException(
