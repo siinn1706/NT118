@@ -15,6 +15,7 @@ from sqlalchemy import delete
 from sqlalchemy.dialects import postgresql
 
 from app.adapters.database import AsyncSessionLocal, engine, get_db
+from app.adapters.redis_client import get_redis
 from app.core.config import settings
 from app.core.security import get_current_user
 from app.main import app
@@ -87,6 +88,13 @@ async def test_blank_query_returns_nothing_without_querying():
     assert db.statements == []
 
 
+class _CountingRedis:
+    """Answers the per-user lookup limiter, which counts hits with one atomic script."""
+
+    async def eval(self, *_args):
+        return 1
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("path", ["/v1/users/lookup", "/v1/chat/users/search"])
 async def test_lookup_endpoints_keep_email_field_as_null(monkeypatch, path):
@@ -101,6 +109,7 @@ async def test_lookup_endpoints_keep_email_field_as_null(monkeypatch, path):
     monkeypatch.setattr(chat_svc, "lookup_users", fake_lookup)
     app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(id=uuid.uuid4())
     app.dependency_overrides[get_db] = override_db
+    app.dependency_overrides[get_redis] = lambda: _CountingRedis()
     try:
         transport = ASGITransport(app=app)
         async with AsyncClient(transport=transport, base_url="http://test") as client:

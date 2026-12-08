@@ -267,6 +267,7 @@ async def websocket_endpoint(ws: WebSocket) -> None:
     import logging
 
     from app.adapters.database import AsyncSessionLocal
+    from app.services import chat as chat_svc
     from app.ws.auth_first_frame import authenticate_first_frame
 
     log = logging.getLogger("healthos.ws")
@@ -358,10 +359,10 @@ async def websocket_endpoint(ws: WebSocket) -> None:
                 },
                 "timestamp": ts_now(),
             }
-            # Notify users who were in the same rooms
-            for room in list(manager.room_connections.keys()):
-                if room.startswith("conv:"):
-                    await manager.broadcast(room, offline_event)
+            # Only friends hear that this user went offline, once per socket.
+            async with AsyncSessionLocal() as db:
+                audience = await chat_svc.presence_audience(db, user_id)
+            await manager.broadcast_presence_to_rooms(offline_event, audience)
     except Exception as exc:
         log.exception("WS error for user=%s: %s", user_id_str, exc)
         manager.disconnect(ws)

@@ -112,7 +112,9 @@ async def per_conversation_ws(
         "timestamp": ts_now(),
     })
 
-    # Broadcast online presence to room (excluding this socket)
+    # Online presence goes to friends in the room only; strangers sharing a room never see it.
+    async with AsyncSessionLocal() as db:
+        presence_audience = await chat_svc.presence_audience(db, user_id)
     presence = manager.get_presence(user_id_str)
     await manager.broadcast(conv_room, {
         "event": "user.status",
@@ -122,7 +124,7 @@ async def per_conversation_ws(
             "last_seen_at": presence.get("last_seen_at"),
         },
         "timestamp": ts_now(),
-    }, exclude_ws=ws)
+    }, exclude_ws=ws, audience=presence_audience)
 
     # ── Message loop ──────────────────────────────────────────────────────────
     try:
@@ -208,7 +210,7 @@ async def per_conversation_ws(
                     "last_seen_at": presence.get("last_seen_at"),
                 },
                 "timestamp": ts_now(),
-            })
+            }, audience=presence_audience)
     except Exception as exc:
         _LOGGER.exception(
             "per_conv_ws error user=%s conv=%s: %s", user_id_str, conversation_id, exc

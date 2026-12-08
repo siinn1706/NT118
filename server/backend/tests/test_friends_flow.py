@@ -243,6 +243,10 @@ async def test_declined_request_can_be_resent(pg_db):
     await db.commit()
     assert await friends_svc.list_requests(db, bob.id, "incoming") == []
 
+    # The requester has to wait out the cooldown after a decline.
+    first.responded_at = first.responded_at - friends_svc.RESEND_COOLDOWN
+    await db.commit()
+
     resent, auto = await friends_svc.send_request(db, alice.id, user_id=bob.id)
     await db.commit()
     assert auto is False
