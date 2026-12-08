@@ -1,7 +1,7 @@
 ---
 phase: 6
 title: "App data at rest and lock-screen privacy"
-status: pending
+status: completed
 priority: P1
 effort: "4h"
 dependencies: []

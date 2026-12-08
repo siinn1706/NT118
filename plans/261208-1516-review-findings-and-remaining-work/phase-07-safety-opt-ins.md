@@ -1,7 +1,7 @@
 ---
 phase: 7
 title: "Safety opt-ins"
-status: pending
+status: completed
 priority: P1
 effort: "3h"
 dependencies: [6]
