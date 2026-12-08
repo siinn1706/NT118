@@ -2,10 +2,12 @@ package vn.uit.healthos.feature.chat
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class ChatRequestBodySerializationTest {
@@ -43,5 +45,51 @@ class ChatRequestBodySerializationTest {
         assertEquals("vi", encoded["locale"]?.jsonPrimitive?.content)
         assertEquals("c-1", encoded["client_message_id"]?.jsonPrimitive?.content)
         assertFalse(encoded.containsKey("attachments"))
+        assertFalse(encoded.containsKey("attachment_ids"))
+    }
+
+    @Test
+    fun sendMessageEncodesAttachmentIdsAndAttachmentsWhenPresent() {
+        val attachment = ChatAttachmentDto(
+            id = "chat-images/u-1/conv-1/img-1.jpg",
+            url = "http://storage.local/medical-docs/chat-images/u-1/conv-1/img-1.jpg",
+            name = "meal.jpg",
+            size = 1024L,
+            mimeType = "image/jpeg",
+        )
+        val body = SendMessageBody(
+            content = "Phân tích hình ảnh này giúp tôi.",
+            contentType = "image",
+            clientMessageId = "c-2",
+            attachments = listOf(attachment),
+            attachmentIds = listOf("chat-images/u-1/conv-1/img-1.jpg"),
+            locale = "vi",
+        )
+
+        val encoded = json.parseToJsonElement(json.encodeToString(SendMessageBody.serializer(), body)).jsonObject
+
+        assertEquals("image", encoded["content_type"]?.jsonPrimitive?.content)
+        assertEquals(
+            listOf("chat-images/u-1/conv-1/img-1.jpg"),
+            encoded["attachment_ids"]!!.jsonArray.map { it.jsonPrimitive.content },
+        )
+        val firstAttachment = encoded["attachments"]!!.jsonArray.first().jsonObject
+        assertEquals("chat-images/u-1/conv-1/img-1.jpg", firstAttachment["id"]?.jsonPrimitive?.content)
+        assertEquals("image/jpeg", firstAttachment["mime_type"]?.jsonPrimitive?.content)
+    }
+
+    @Test
+    fun chatAttachmentDecodesWithAndWithoutServerId() {
+        val withId = json.decodeFromString(
+            ChatAttachmentDto.serializer(),
+            """{"id":"att-1","url":"https://example.test/a.png","name":"a.png","size":512,"mime_type":"image/png"}""",
+        )
+        val legacy = json.decodeFromString(
+            ChatAttachmentDto.serializer(),
+            """{"url":"https://example.test/b.png","name":"b.png","size":256,"mime_type":"image/png"}""",
+        )
+
+        assertEquals("att-1", withId.id)
+        assertNull(legacy.id)
     }
 }

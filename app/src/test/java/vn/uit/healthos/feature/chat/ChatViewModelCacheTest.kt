@@ -49,7 +49,8 @@ class ChatViewModelCacheTest {
             return MessageListResponseDto(data = latest.reversed(), hasMore = true, nextCursor = "newest-cursor")
         }
 
-        override suspend fun uploadImage(image: MultipartBody.Part): DataEnvelope<ChatAttachmentDto> = error("unused")
+        override suspend fun uploadImage(image: MultipartBody.Part, conversationId: String?): DataEnvelope<ChatAttachmentDto> =
+            error("unused")
 
         override suspend fun createReminder(body: QuickReminderCreateBody): DataEnvelope<QuickReminderDto> =
             error("unused")
