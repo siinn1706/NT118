@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.core.config import settings
+from app.core.config import Settings, settings
 from app.services import ai_chat_context, ai_chat_orchestrator, ai_chat_stream
 from app.services.medical_safety import MedicalSafetyLevel
 
@@ -348,3 +348,246 @@ async def test_chat_payload_locale_override_drives_rag_and_system_prompt(monkeyp
     assert captured["rag_query"] == "Huyết áp của tôi cao thì sao?"
     assert captured["rag_locale"] == "vi"
     assert captured["context_user"] is user
+
+
+@pytest.mark.asyncio
+async def test_validate_and_resolve_attachments_enforces_owner_conversation_and_limit():
+    user_id = uuid.uuid4()
+    other_user_id = uuid.uuid4()
+    conversation_id = uuid.uuid4()
+    other_conversation_id = uuid.uuid4()
+    own_key = f"chat-images/{user_id}/{conversation_id}/{uuid.uuid4()}.png"
+    foreign_user_key = f"chat-images/{other_user_id}/{conversation_id}/{uuid.uuid4()}.png"
+    foreign_conv_key = f"chat-images/{user_id}/{other_conversation_id}/{uuid.uuid4()}.png"
+
+    class _EmptyResult:
+        def scalars(self):
+            return self
+
+        def all(self):
+            return []
+
+    class _Db:
+        async def execute(self, *_args, **_kwargs):
+            return _EmptyResult()
+
+    authorized = await ai_chat_stream.validate_and_resolve_attachments(
+        _Db(),
+        conversation_id=conversation_id,
+        user_id=user_id,
+        attachment_ids=[own_key, own_key],
+    )
+    assert [a.key for a in authorized] == [own_key]
+
+    with pytest.raises(ai_chat_stream.AttachmentAccessDeniedError):
+        await ai_chat_stream.validate_and_resolve_attachments(
+            _Db(),
+            conversation_id=conversation_id,
+            user_id=user_id,
+            attachment_ids=[foreign_user_key],
+        )
+
+    with pytest.raises(ai_chat_stream.AttachmentAccessDeniedError):
+        await ai_chat_stream.validate_and_resolve_attachments(
+            _Db(),
+            conversation_id=conversation_id,
+            user_id=user_id,
+            attachment_ids=[foreign_conv_key],
+        )
+
+    with pytest.raises(ai_chat_stream.AttachmentAccessDeniedError):
+        await ai_chat_stream.validate_and_resolve_attachments(
+            _Db(),
+            conversation_id=conversation_id,
+            user_id=user_id,
+            attachment_ids=["../etc/passwd"],
+        )
+
+    too_many = [f"chat-images/{user_id}/{conversation_id}/{uuid.uuid4()}.jpg" for _ in range(4)]
+    with pytest.raises(ai_chat_stream.AttachmentValidationError):
+        await ai_chat_stream.validate_and_resolve_attachments(
+            _Db(),
+            conversation_id=conversation_id,
+            user_id=user_id,
+            attachment_ids=too_many,
+        )
+
+
+@pytest.mark.asyncio
+async def test_load_vision_image_parts_formats_data_urls_and_enforces_limits(monkeypatch):
+    png_bytes = b"\x89PNG\r\n\x1a\n" + b"\x01" * 16
+    att = ai_chat_stream.AuthorizedAttachment(
+        attachment_id="chat-images/u/c/img.png",
+        bucket="medical-docs",
+        key="chat-images/u/c/img.png",
+    )
+
+    monkeypatch.setattr(ai_chat_stream, "_read_storage_object_sync", lambda *_args: png_bytes)
+    parts = await ai_chat_stream.load_vision_image_parts([att])
+    assert len(parts) == 1
+    assert parts[0]["type"] == "image_url"
+    assert parts[0]["image_url"]["url"].startswith("data:image/png;base64,")
+
+    monkeypatch.setattr(ai_chat_stream, "_read_storage_object_sync", lambda *_args: b"not-an-image")
+    with pytest.raises(ai_chat_stream.AttachmentUnsupportedMediaError):
+        await ai_chat_stream.load_vision_image_parts([att])
+
+    def _raise_too_large(*_args):
+        raise ai_chat_stream.AttachmentTooLargeError("too large")
+
+    monkeypatch.setattr(ai_chat_stream, "_read_storage_object_sync", _raise_too_large)
+    with pytest.raises(ai_chat_stream.AttachmentTooLargeError):
+        await ai_chat_stream.load_vision_image_parts([att])
+
+
+@pytest.mark.asyncio
+async def test_stream_worker_payload_and_orchestrator_emit_multimodal_user_turn(monkeypatch):
+    conversation_id = uuid.uuid4()
+    user_id = uuid.uuid4()
+    bot_id = uuid.uuid4()
+    image_parts = [{"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,/9j/AA=="}}]
+
+    async def fake_history(*_args, **_kwargs):
+        return [{"role": "user", "content": "Đây là chỉ số gì?"}]
+
+    async def fake_user(*_args, **_kwargs):
+        return None
+
+    async def fake_system_prompt(_locale: str) -> str:
+        return "system"
+
+    monkeypatch.setattr(ai_chat_orchestrator, "_load_recent_history", fake_history)
+    monkeypatch.setattr(ai_chat_orchestrator, "_fetch_user_with_profile", fake_user)
+    monkeypatch.setattr(ai_chat_context, "build_system_prompt", fake_system_prompt)
+    monkeypatch.setattr(ai_chat_stream, "AsyncSessionLocal", lambda: _FakeSession())
+    monkeypatch.setattr(
+        ai_chat_stream,
+        "build_chat_request_payload",
+        ai_chat_orchestrator.build_chat_request_payload,
+    )
+
+    payload = await ai_chat_stream._build_stream_worker_payload(
+        prompt="Đây là chỉ số gì?",
+        user_id=user_id,
+        conversation_id=conversation_id,
+        assistant_sender_id=bot_id,
+        locale="vi",
+        image_parts=image_parts,
+    )
+
+    assert payload["messages"][-1] == {
+        "role": "user",
+        "content": [
+            {"type": "text", "text": "Đây là chỉ số gì?"},
+            {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,/9j/AA=="}},
+        ],
+    }
+
+
+@pytest.mark.asyncio
+async def test_stream_worker_payload_drops_images_and_adds_note_when_vision_disabled(monkeypatch):
+    conversation_id = uuid.uuid4()
+    user_id = uuid.uuid4()
+    bot_id = uuid.uuid4()
+    image_parts = [{"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,/9j/AA=="}}]
+
+    async def fake_history(*_args, **_kwargs):
+        return [{"role": "user", "content": "Xem ảnh giúp tôi"}]
+
+    async def fake_user(*_args, **_kwargs):
+        return None
+
+    async def fake_system_prompt(_locale: str) -> str:
+        return "base-system"
+
+    monkeypatch.setattr(settings, "ai_vision_enabled", False)
+    monkeypatch.setattr(ai_chat_orchestrator, "_load_recent_history", fake_history)
+    monkeypatch.setattr(ai_chat_orchestrator, "_fetch_user_with_profile", fake_user)
+    monkeypatch.setattr(ai_chat_context, "build_system_prompt", fake_system_prompt)
+    monkeypatch.setattr(ai_chat_stream, "AsyncSessionLocal", lambda: _FakeSession())
+    monkeypatch.setattr(
+        ai_chat_stream,
+        "build_chat_request_payload",
+        ai_chat_orchestrator.build_chat_request_payload,
+    )
+
+    payload = await ai_chat_stream._build_stream_worker_payload(
+        prompt="Xem ảnh giúp tôi",
+        user_id=user_id,
+        conversation_id=conversation_id,
+        assistant_sender_id=bot_id,
+        locale="en",
+        image_parts=image_parts,
+    )
+
+    assert payload["messages"][-1] == {"role": "user", "content": "Xem ảnh giúp tôi"}
+    assert "AI_VISION_ENABLED" not in payload["system_prompt"]
+    assert "ai_vision_enabled" not in payload["system_prompt"]
+    assert "cannot view the attached image" in payload["system_prompt"]
+
+
+def test_ai_vision_setting_loads_from_dotenv_and_defaults_to_enabled(monkeypatch, tmp_path):
+    monkeypatch.delenv("AI_VISION_ENABLED", raising=False)
+    assert Settings(_env_file=None).ai_vision_enabled is None
+
+    env_file = tmp_path / ".env"
+    env_file.write_text("AI_VISION_ENABLED=false\n", encoding="utf-8")
+    assert Settings(_env_file=env_file).ai_vision_enabled is False
+
+    monkeypatch.setattr(settings, "ai_vision_enabled", None)
+    assert ai_chat_stream.is_ai_vision_enabled() is True
+    monkeypatch.setattr(settings, "ai_vision_enabled", True)
+    assert ai_chat_stream.is_ai_vision_enabled() is True
+    monkeypatch.setattr(settings, "ai_vision_enabled", False)
+    assert ai_chat_stream.is_ai_vision_enabled() is False
+
+
+@pytest.mark.parametrize("locale", ["en", "vi"])
+def test_vision_disabled_note_does_not_expose_internal_setting_names(locale):
+    note = ai_chat_stream.build_vision_disabled_note(locale, 2)
+
+    assert note
+    assert "AI_VISION" not in note.upper()
+
+
+@pytest.mark.asyncio
+async def test_attachment_resolved_from_message_url_must_live_in_docs_bucket():
+    user_id = uuid.uuid4()
+    conversation_id = uuid.uuid4()
+    key = f"chat-images/{user_id}/{conversation_id}/{uuid.uuid4()}.png"
+    endpoint = settings.storage_endpoint.rstrip("/")
+
+    def db_with_attachment_url(url: str):
+        message = SimpleNamespace(
+            conversation_id=conversation_id,
+            attachments=[{"id": "photo-1", "url": url}],
+        )
+
+        class _Result:
+            def scalars(self):
+                return self
+
+            def all(self):
+                return [message]
+
+        class _Db:
+            async def execute(self, *_args, **_kwargs):
+                return _Result()
+
+        return _Db()
+
+    authorized = await ai_chat_stream.validate_and_resolve_attachments(
+        db_with_attachment_url(f"{endpoint}/{settings.storage_bucket_docs}/{key}"),
+        conversation_id=conversation_id,
+        user_id=user_id,
+        attachment_ids=["photo-1"],
+    )
+    assert [(a.bucket, a.key) for a in authorized] == [(settings.storage_bucket_docs, key)]
+
+    with pytest.raises(ai_chat_stream.AttachmentAccessDeniedError):
+        await ai_chat_stream.validate_and_resolve_attachments(
+            db_with_attachment_url(f"{endpoint}/{settings.storage_bucket_meals}/{key}"),
+            conversation_id=conversation_id,
+            user_id=user_id,
+            attachment_ids=["photo-1"],
+        )

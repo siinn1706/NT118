@@ -45,7 +45,7 @@ fun NavGraphBuilder.chatGraph(
             onRetryLast = viewModel::retryLastFailed,
             onLoadMore = viewModel::loadMoreHistory,
             onAttachImage = { uri -> viewModel.attachPhoto(context, uri) },
-            onClearAttachment = viewModel::clearAttachment,
+            onRemoveAttachment = viewModel::removeAttachment,
             onOpenQuickReminder = viewModel::openQuickReminder,
             onUpdateReminderDraft = viewModel::updateReminderDraft,
             onDismissReminderDraft = viewModel::dismissReminderDraft,

@@ -2,6 +2,7 @@ package vn.uit.healthos.core.designsystem.motion
 
 import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
@@ -118,6 +119,7 @@ class GlassMorphControllerTest {
         var openFaded = -1L
         sampleEachMs(300) { now ->
             if (openFaded < 0 && controller.glassProgress >= 1f) openFaded = now - openStart
+            assertEquals(0f, controller.blendRadius.value, 0f)
         }
         report("reduced open fade", openFaded.toDouble(), "ms")
         assertWithin(150.0, openFaded.toDouble())
@@ -135,6 +137,7 @@ class GlassMorphControllerTest {
             assertEquals(0f, controller.recoil, 0f)
             assertEquals(0f, controller.triggerPushDy, 0f)
             assertEquals(1f, controller.triggerImpactScale, 0f)
+            assertEquals(0f, controller.blendRadius.value, 0f)
         }
         report("reduced close fade", closeFaded.toDouble(), "ms")
         assertWithin(150.0, closeFaded.toDouble())
@@ -244,5 +247,12 @@ class GlassMorphControllerTest {
 
     private companion object {
         const val RecoilPx = 12f
+    }
+
+    @Test
+    fun `recoil directions are mirrored horizontally in right to left layouts`() {
+        val upAndTowardsEnd = Offset(0.6f, -0.8f)
+        assertEquals(upAndTowardsEnd, layoutRelativeDirection(upAndTowardsEnd, LayoutDirection.Ltr))
+        assertEquals(Offset(-0.6f, -0.8f), layoutRelativeDirection(upAndTowardsEnd, LayoutDirection.Rtl))
     }
 }

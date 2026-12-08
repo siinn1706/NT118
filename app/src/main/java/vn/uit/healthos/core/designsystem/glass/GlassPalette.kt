@@ -2,6 +2,7 @@ package vn.uit.healthos.core.designsystem.glass
 
 import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import vn.uit.healthos.core.designsystem.theme.AccentPreset
 import vn.uit.healthos.core.designsystem.theme.BackgroundStyle
 import vn.uit.healthos.core.designsystem.theme.shiftHue
@@ -39,8 +40,29 @@ fun auroraFor(seeds: List<Color>, style: BackgroundStyle, dark: Boolean): List<C
     return seeds.mapIndexed { index, color -> color.copy(alpha = alphas[index % alphas.size] * factor) }
 }
 
-private fun glassColorsFromSeeds(seeds: List<Color>, style: BackgroundStyle, dark: Boolean): GlassColors {
-    val aurora = auroraFor(seeds, style, dark)
+private fun glassColorsFromSeeds(seeds: List<Color>, style: BackgroundStyle, dark: Boolean): GlassColors =
+    neutralGlassColors(dark, auroraFor(seeds, style, dark))
+
+/**
+ * The same glass in the other (or the same) appearance: the neutral fills, rim, shadow and base of the [dark] or light
+ * palette, keeping this aurora. Floating chrome uses it to turn light or dark with the content behind it.
+ */
+fun GlassColors.withAppearance(dark: Boolean): GlassColors = neutralGlassColors(dark, aurora)
+
+/** Colours between [start] and [stop] at [fraction]; the aurora of [start] is kept. */
+fun lerp(start: GlassColors, stop: GlassColors, fraction: Float): GlassColors = GlassColors(
+    chromeFill = lerp(start.chromeFill, stop.chromeFill, fraction),
+    materialFill = lerp(start.materialFill, stop.materialFill, fraction),
+    controlFill = lerp(start.controlFill, stop.controlFill, fraction),
+    solidFill = lerp(start.solidFill, stop.solidFill, fraction),
+    rim = lerp(start.rim, stop.rim, fraction),
+    shadow = lerp(start.shadow, stop.shadow, fraction),
+    base = lerp(start.base, stop.base, fraction),
+    aurora = start.aurora,
+    insetFill = lerp(start.insetFill, stop.insetFill, fraction),
+)
+
+private fun neutralGlassColors(dark: Boolean, aurora: List<Color>): GlassColors {
     return if (dark) {
         GlassColors(
             chromeFill = Color(0xFF1C1C1E).copy(alpha = 0.50f),

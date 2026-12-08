@@ -404,3 +404,72 @@ async def test_generate_report_summary_returns_text(monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr(llm_proxy_service, "_post_completion", fake_post)
 
     assert await llm_proxy_service.generate_report_summary({"period": "week"}) == "Các chỉ số ổn định."
+
+
+async def test_generate_chat_reply_forwards_multimodal_image_parts(monkeypatch: pytest.MonkeyPatch) -> None:
+    captured: dict[str, Any] = {}
+
+    async def fake_post(payload: dict[str, Any]) -> dict[str, Any]:
+        captured["payload"] = payload
+        return {
+            "choices": [{"message": {"content": "Ảnh rõ nét."}, "finish_reason": "stop"}],
+        }
+
+    monkeypatch.setattr(llm_proxy_service, "_post_completion", fake_post)
+    request = ChatRequest(
+        messages=[
+            ChatTurn(
+                role="user",
+                content=[
+                    {"type": "text", "text": "Xem giúp tôi"},
+                    {"type": "image_url", "image_url": {"url": "data:image/png;base64,iVBORw0KGgo="}},
+                ],
+            )
+        ],
+        system_prompt="Trusted instruction.",
+    )
+
+    reply = await llm_proxy_service.generate_chat_reply(request)
+
+    assert reply.reply == "Ảnh rõ nét."
+    assert captured["payload"]["messages"][-1] == {
+        "role": "user",
+        "content": [
+            {"type": "text", "text": "Xem giúp tôi"},
+            {"type": "image_url", "image_url": {"url": "data:image/png;base64,iVBORw0KGgo="}},
+        ],
+    }
+
+
+async def test_generate_chat_reply_strips_images_and_adds_note_when_vision_disabled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict[str, Any] = {}
+
+    async def fake_post(payload: dict[str, Any]) -> dict[str, Any]:
+        captured["payload"] = payload
+        return {
+            "choices": [{"message": {"content": "Tôi chưa xem được ảnh."}, "finish_reason": "stop"}],
+        }
+
+    monkeypatch.setattr(settings, "ai_vision_enabled", False, raising=False)
+    monkeypatch.setattr(llm_proxy_service, "_post_completion", fake_post)
+    request = ChatRequest(
+        messages=[
+            ChatTurn(
+                role="user",
+                content=[
+                    {"type": "text", "text": "Xem giúp tôi"},
+                    {"type": "image_url", "image_url": {"url": "data:image/png;base64,iVBORw0KGgo="}},
+                ],
+            )
+        ],
+        system_prompt="Trusted instruction.",
+        locale="en",
+    )
+
+    reply = await llm_proxy_service.generate_chat_reply(request)
+
+    assert reply.reply == "Tôi chưa xem được ảnh."
+    assert captured["payload"]["messages"][-1] == {"role": "user", "content": "Xem giúp tôi"}
+    assert "image analysis is disabled" in captured["payload"]["messages"][0]["content"]

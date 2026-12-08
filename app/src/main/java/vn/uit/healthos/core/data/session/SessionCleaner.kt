@@ -7,6 +7,7 @@ import dagger.hilt.components.SingletonComponent
 import dagger.multibindings.Multibinds
 import vn.uit.healthos.core.data.db.UserDataDao
 import vn.uit.healthos.core.data.outbox.OutboxRepository
+import vn.uit.healthos.core.data.outbox.OutboxRetention
 import vn.uit.healthos.feature.steps.StepServicePolicy
 import vn.uit.healthos.feature.steps.StepSession
 import vn.uit.healthos.feature.widget.WidgetKind
@@ -27,8 +28,9 @@ fun interface UserDataCleanup {
  * Decides what local state survives a session change:
  * - explicit sign-out wipes the account's local data but keeps its nutrition targets for the next sign-in;
  * - session expiry keeps everything, since the same user usually signs straight back in;
- * - a different account signing in wipes everything left by the previous one, targets included, and restarts the
- *   phone's step count at zero so the previous account's steps are never synced as the new one's.
+ * - a different account signing in wipes everything left by the previous one, targets included, drops kept SOS
+ *   emails it does not own, and restarts the phone's step count at zero so the previous account's steps are never
+ *   synced as the new one's.
  *
  * Widgets are refreshed after each change so they never keep showing the previous session's numbers.
  */
@@ -47,6 +49,9 @@ class SessionCleaner @Inject constructor(
         if (owner != null && owner != userId) {
             clearUserData()
             preferences.clearNutritionTargets()
+        }
+        if (OutboxRetention.dropsUnownedKeptItems(previousOwner = owner, userId = userId)) {
+            userDataDao.clearKeptOutboxNotOwnedBy(userId)
         }
         if (StepServicePolicy.shouldResetStepsOnSignIn(previousOwner = owner, userId = userId)) {
             stepSession.onAccountChanged()

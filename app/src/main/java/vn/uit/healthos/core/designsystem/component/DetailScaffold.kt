@@ -18,6 +18,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -43,6 +44,11 @@ import vn.uit.healthos.R
 import vn.uit.healthos.core.designsystem.glass.LocalGlassBackdrops
 import vn.uit.healthos.core.designsystem.glass.ScrollEdge
 import vn.uit.healthos.core.designsystem.glass.ScrollEdgeEffect
+import vn.uit.healthos.core.designsystem.motion.LocalSharedBoundsEntry
+import vn.uit.healthos.core.designsystem.motion.SharedBoundsSource
+import vn.uit.healthos.core.designsystem.motion.sharedBackButtonBoundsModifier
+import vn.uit.healthos.core.designsystem.motion.sharedBackButtonMorphing
+import vn.uit.healthos.core.designsystem.motion.sharedScreenBoundsModifier
 import vn.uit.healthos.core.designsystem.theme.LocalReducedMotion
 import vn.uit.healthos.core.designsystem.theme.VbMotion
 
@@ -54,6 +60,9 @@ private val EdgeFade = 24.dp
  * directly on the ambient backdrop. The screen content is recorded as a layer so the back button refracts it, and a
  * scroll edge effect (blur and fade) appears under the bar as soon as the content has scrolled, keeping the title
  * legible. Apply the [PaddingValues] as the scroll container's content padding to let content scroll under the bar.
+ *
+ * A screen opened from a card ([SharedBoundsSource]) grows out of that card and shrinks back into it on return, and
+ * its round back button morphs out of the same card.
  */
 @Composable
 fun DetailScaffold(
@@ -83,10 +92,15 @@ fun DetailScaffold(
         label = "scrollEdge",
     )
 
+    val screenBounds = sharedScreenBoundsModifier()
+    val backButtonBounds = sharedBackButtonBoundsModifier()
+
     Scaffold(
-        modifier = modifier,
+        modifier = modifier.then(screenBounds),
         containerColor = Color.Transparent,
-        topBar = { GlassTopBar(title = title, onBack = onBack, backdrop = chrome) },
+        topBar = {
+            GlassTopBar(title = title, onBack = onBack, backdrop = chrome, backButtonModifier = backButtonBounds)
+        },
     ) { padding ->
         Box(Modifier.fillMaxSize()) {
             Box(
@@ -95,7 +109,10 @@ fun DetailScaffold(
                     .then(if (parent != null) Modifier.layerBackdrop(screenLayer) else Modifier)
                     .nestedScroll(scrollTracker),
             ) {
-                content(padding)
+                // The shared bounds belong to this screen only, not to any scaffold nested in its content.
+                CompositionLocalProvider(LocalSharedBoundsEntry provides null) {
+                    content(padding)
+                }
             }
             // The title is plain text, not glass: it needs the full-strength wash, or scrolled content collides with it.
             ScrollEdgeEffect(
@@ -111,7 +128,15 @@ fun DetailScaffold(
 }
 
 @Composable
-private fun GlassTopBar(title: String, onBack: () -> Unit, backdrop: Backdrop?) {
+private fun GlassTopBar(title: String, onBack: () -> Unit, backdrop: Backdrop?, backButtonModifier: Modifier) {
+    // While the button morphs out of its card its size changes every frame, and sampling the screen through blur, lens,
+    // rim and shadow layers made the GPU allocate new offscreen images on every frame. Over only the ambient backdrop the
+    // glass draws as flat material; the full glass returns once the morph settles.
+    val buttonBackdrop = if (backdrop != null && sharedBackButtonMorphing()) {
+        LocalGlassBackdrops.current?.background
+    } else {
+        backdrop
+    }
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -121,8 +146,8 @@ private fun GlassTopBar(title: String, onBack: () -> Unit, backdrop: Backdrop?) 
         GlassIconButton(
             onClick = onBack,
             contentDescription = stringResource(R.string.action_back),
-            backdrop = backdrop,
-            modifier = Modifier.align(Alignment.CenterStart).padding(start = 8.dp),
+            backdrop = buttonBackdrop,
+            modifier = Modifier.align(Alignment.CenterStart).padding(start = 8.dp).then(backButtonModifier),
         ) {
             Icon(
                 Icons.AutoMirrored.Rounded.ArrowBackIos,

@@ -9,6 +9,7 @@ import androidx.work.WorkManager
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.Json
+import vn.uit.healthos.core.data.session.AppPreferencesRepository
 import vn.uit.healthos.core.data.session.TokenStore
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
@@ -20,14 +21,15 @@ class OutboxRepository @Inject constructor(
     private val workManager: WorkManager,
     private val json: Json,
     private val tokenStore: TokenStore,
+    private val preferences: AppPreferencesRepository,
 ) {
     val pendingCount: Flow<Int> = dao.observeCount()
 
     fun pendingCount(type: String): Flow<Int> = dao.observeCountByType(type)
 
     /**
-     * Queues [payload] for the signed-in account; with a [dedupeKey], older pending items carrying the same key are
-     * dropped first.
+     * Queues [payload] for the signed-in account (or, with no session, the last account whose data is on the phone;
+     * see [OutboxRetention.ownerOf]); with a [dedupeKey], older pending items carrying the same key are dropped first.
      */
     suspend fun <T> enqueue(type: String, payload: T, serializer: KSerializer<T>, dedupeKey: String? = null) {
         if (dedupeKey != null) dao.deleteByDedupeKey(dedupeKey)
@@ -37,7 +39,7 @@ class OutboxRepository @Inject constructor(
                 payloadJson = json.encodeToString(serializer, payload),
                 createdAt = System.currentTimeMillis(),
                 dedupeKey = dedupeKey,
-                ownerUserId = tokenStore.current()?.userId,
+                ownerUserId = OutboxRetention.ownerOf(tokenStore.current()?.userId, preferences.localDataOwner()),
             ),
         )
         scheduleSync()

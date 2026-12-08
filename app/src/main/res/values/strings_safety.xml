@@ -19,4 +19,18 @@
     <string name="safety_sos_perm_location_missing">Chưa cấp quyền vị trí: tin nhắn SOS sẽ không kèm vị trí.</string>
     <string name="safety_sos_perm_open_settings">Mở cài đặt</string>
     <string name="safety_fall_needs_notifications">Cần quyền thông báo để bạn có thể hủy cảnh báo té ngã. Hãy cấp quyền rồi bật lại.</string>
+    <string name="safety_card_lock_screen_title">Hiện thẻ trên màn hình khoá</string>
+    <string name="safety_card_lock_screen_desc">Cho phép xem thẻ y tế khẩn cấp từ ô cài đặt nhanh hoặc widget mà không cần mở khoá thiết bị.</string>
+    <string name="safety_incomplete_profile_title">Hồ sơ khẩn cấp chưa đầy đủ</string>
+    <string name="safety_incomplete_profile_message">Thẻ QR sẽ hữu ích hơn khi cấp cứu nếu bạn bổ sung các thông tin quan trọng còn thiếu:</string>
+    <string name="safety_incomplete_profile_message_generic">Hồ sơ y tế khẩn cấp của bạn chưa đầy đủ. Bạn có muốn bổ sung trước khi tạo mã QR không?</string>
+    <string name="safety_incomplete_profile_complete_action">Bổ sung hồ sơ</string>
+    <string name="safety_incomplete_profile_mint_anyway">Vẫn tạo mã</string>
+    <string name="safety_missing_field_emergency_contacts">Liên hệ khẩn cấp</string>
+    <string name="safety_missing_field_blood_type">Nhóm máu</string>
+    <string name="safety_missing_field_allergies">Thông tin dị ứng</string>
+    <string name="safety_missing_field_chronic_conditions">Bệnh nền</string>
+    <string name="safety_missing_field_medications">Thuốc đang dùng</string>
+    <string name="safety_status_email_unavailable">Chưa khả dụng</string>
+    <string name="safety_sos_email_unavailable_notice">Máy chủ chưa cấu hình gửi email cảnh báo; tin nhắn SMS vẫn được gửi trực tiếp từ điện thoại.</string>
 </resources>

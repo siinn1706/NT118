@@ -2,6 +2,7 @@ package vn.uit.healthos.core.network
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
 
 /** Core API success envelope: `{ "data": ... }`. */
 @Serializable
@@ -15,7 +16,7 @@ data class ErrorEnvelope(val error: ErrorDetail)
 data class ErrorDetail(
     val code: String,
     val message: String,
-    val details: String? = null,
+    val details: JsonElement? = null,
     @SerialName("field_errors") val fieldErrors: Map<String, String>? = null,
 )
 

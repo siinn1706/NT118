@@ -16,6 +16,7 @@ class ApiException(HTTPException):
         message: str,
         details: Optional[str] = None,
         field_errors: Optional[dict[str, str]] = None,
+        headers: Optional[dict[str, str]] = None,
     ):
         super().__init__(
             status_code=status_code,
@@ -25,6 +26,7 @@ class ApiException(HTTPException):
                 "details": details,
                 "field_errors": field_errors,
             },
+            headers=headers,
         )
 
 

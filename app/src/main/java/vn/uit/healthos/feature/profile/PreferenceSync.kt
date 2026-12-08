@@ -14,7 +14,8 @@ enum class LeaderboardVisibility(val apiValue: String, @param:StringRes val labe
     ;
 
     companion object {
-        val Default = FRIENDS
+        /** Matches the server default: appearing on a leaderboard is opt-in. */
+        val Default = OFF
 
         fun fromApi(value: String?): LeaderboardVisibility? =
             entries.firstOrNull { it.apiValue.equals(value?.trim(), ignoreCase = true) }

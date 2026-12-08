@@ -1,5 +1,6 @@
 package vn.uit.healthos.feature.meds
 
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -15,9 +16,41 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import vn.uit.healthos.MainActivity
 import vn.uit.healthos.R
+import vn.uit.healthos.core.data.session.AppPreferencesRepository
+import vn.uit.healthos.core.data.session.TokenStore
+import vn.uit.healthos.feature.widget.WidgetContent
 import vn.uit.healthos.feature.widget.WidgetKind
+import vn.uit.healthos.feature.widget.WidgetPrivacy
 import vn.uit.healthos.feature.widget.WidgetUpdater
 import javax.inject.Inject
+
+internal data class DoseNotificationSpec(
+    val visibility: Int,
+    val revealDetails: Boolean,
+    val requireActionAuth: Boolean,
+)
+
+/**
+ * Mirrors [WidgetPrivacy]: medication names and strengths are private to an unlocked, signed-in session, and the
+ * public lock-screen version always uses generic text.
+ */
+internal object DoseNotificationPolicy {
+    fun resolve(signedIn: Boolean, appLockEnabled: Boolean): DoseNotificationSpec {
+        val access = WidgetPrivacy.decide(signedIn = signedIn, appLockEnabled = appLockEnabled)
+        val reveal = WidgetPrivacy.gate(access) { true } is WidgetContent.Visible
+        return DoseNotificationSpec(
+            visibility = NotificationCompat.VISIBILITY_PRIVATE,
+            revealDetails = reveal,
+            requireActionAuth = !reveal,
+        )
+    }
+
+    fun bodyText(
+        spec: DoseNotificationSpec,
+        genericBody: String,
+        detailedBody: () -> String,
+    ): String = if (spec.revealDetails) detailedBody() else genericBody
+}
 
 /**
  * Fires a high-priority medication reminder notification with Taken / Skip / Snooze 10m actions, but only while the
@@ -33,6 +66,12 @@ class DoseAlarmReceiver : BroadcastReceiver() {
     @Inject
     lateinit var widgetUpdater: WidgetUpdater
 
+    @Inject
+    lateinit var preferencesRepository: AppPreferencesRepository
+
+    @Inject
+    lateinit var tokenStore: TokenStore
+
     override fun onReceive(context: Context, intent: Intent) {
         val occurrenceId = intent.getStringExtra(DoseAlarmScheduler.EXTRA_OCCURRENCE_ID) ?: return
         val pendingResult = goAsync()
@@ -40,7 +79,11 @@ class DoseAlarmReceiver : BroadcastReceiver() {
             try {
                 val dose = doseCacheDao.getById(occurrenceId)
                 if (dose != null && DoseStatus.of(dose.status).isOpen) {
-                    showNotification(context, dose)
+                    val spec = DoseNotificationPolicy.resolve(
+                        signedIn = tokenStore.current() != null,
+                        appLockEnabled = preferencesRepository.current().appLockEnabled,
+                    )
+                    showNotification(context, dose, spec)
                     // The dose that is due now becomes (or stays) the widget's "next dose".
                     widgetUpdater.update(WidgetKind.NEXT_DOSE)
                 }
@@ -54,7 +97,7 @@ class DoseAlarmReceiver : BroadcastReceiver() {
         }
     }
 
-    private fun showNotification(context: Context, dose: DoseCacheEntity) {
+    private fun showNotification(context: Context, dose: DoseCacheEntity, spec: DoseNotificationSpec) {
         val occurrenceId = dose.occurrenceId
         val reminderId = dose.reminderId
         val planName = dose.planName.ifBlank { context.getString(R.string.nav_meds) }
@@ -71,39 +114,65 @@ class DoseAlarmReceiver : BroadcastReceiver() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 
-        val contentText = if (!strength.isNullOrBlank()) {
-            context.getString(R.string.meds_alarm_body_with_strength, planName, strength)
-        } else {
-            context.getString(R.string.meds_alarm_body, planName)
+        val genericTitle = context.getString(R.string.meds_alarm_title)
+        val genericBody = context.getString(R.string.meds_alarm_private_body)
+        val publicVersion = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setContentTitle(genericTitle)
+            .setContentText(genericBody)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .build()
+
+        val contentText = DoseNotificationPolicy.bodyText(spec, genericBody) {
+            if (!strength.isNullOrBlank()) {
+                context.getString(R.string.meds_alarm_body_with_strength, planName, strength)
+            } else {
+                context.getString(R.string.meds_alarm_body, planName)
+            }
         }
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle(context.getString(R.string.meds_alarm_title))
+            .setContentTitle(genericTitle)
             .setContentText(contentText)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setVisibility(spec.visibility)
+            .setPublicVersion(publicVersion)
             .setAutoCancel(true)
             .setContentIntent(openAppIntent)
             .addAction(
-                0,
-                context.getString(R.string.meds_action_taken),
-                actionIntent(context, DoseActionReceiver.ACTION_DONE, occurrenceId, reminderId, planName, strength, notifId * 3 + 1),
+                doseAction(
+                    label = context.getString(R.string.meds_action_taken),
+                    intent = actionIntent(context, DoseActionReceiver.ACTION_DONE, occurrenceId, reminderId, planName, strength, notifId * 3 + 1),
+                    requireAuth = spec.requireActionAuth,
+                ),
             )
             .addAction(
-                0,
-                context.getString(R.string.meds_action_skip),
-                actionIntent(context, DoseActionReceiver.ACTION_SKIP, occurrenceId, reminderId, planName, strength, notifId * 3 + 2),
+                doseAction(
+                    label = context.getString(R.string.meds_action_skip),
+                    intent = actionIntent(context, DoseActionReceiver.ACTION_SKIP, occurrenceId, reminderId, planName, strength, notifId * 3 + 2),
+                    requireAuth = spec.requireActionAuth,
+                ),
             )
             .addAction(
-                0,
-                context.getString(R.string.meds_action_snooze),
-                actionIntent(context, DoseActionReceiver.ACTION_SNOOZE, occurrenceId, reminderId, planName, strength, notifId * 3 + 3),
+                doseAction(
+                    label = context.getString(R.string.meds_action_snooze),
+                    intent = actionIntent(context, DoseActionReceiver.ACTION_SNOOZE, occurrenceId, reminderId, planName, strength, notifId * 3 + 3),
+                    requireAuth = spec.requireActionAuth,
+                ),
             )
             .build()
 
         nm.notify(notifId, notification)
     }
+
+    private fun doseAction(label: String, intent: PendingIntent, requireAuth: Boolean): NotificationCompat.Action =
+        NotificationCompat.Action.Builder(0, label, intent)
+            .setAuthenticationRequired(requireAuth)
+            .build()
 
     private fun actionIntent(
         context: Context,
@@ -138,6 +207,7 @@ class DoseAlarmReceiver : BroadcastReceiver() {
         ).apply {
             description = context.getString(R.string.meds_channel_desc)
             enableVibration(true)
+            lockscreenVisibility = Notification.VISIBILITY_PRIVATE
         }
         nm.createNotificationChannel(channel)
     }

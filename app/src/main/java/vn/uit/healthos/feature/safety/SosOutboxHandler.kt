@@ -22,24 +22,60 @@ const val OUTBOX_TYPE_SOS_EMAIL = "sos.email"
  * reported as retryable: the alert stays queued (bounded by the outbox attempt limit) instead of being dropped.
  */
 @Singleton
-class SosOutboxHandler @Inject constructor(
+class SosOutboxHandler internal constructor(
     private val sosApi: SosApi,
     private val json: Json,
+    private val onDeliveryReported: (String, SosEmailDelivery) -> Unit,
 ) : OutboxHandler {
+
+    @Inject
+    constructor(
+        sosApi: SosApi,
+        store: SosEventStore,
+        json: Json,
+    ) : this(
+        sosApi = sosApi,
+        json = json,
+        onDeliveryReported = { eventId, delivery ->
+            store.update { SosEvents.recordEmailDelivery(it, eventId, delivery) }
+        },
+    )
 
     override suspend fun send(payloadJson: String): ApiResult<Unit> {
         val body = try {
-            json.decodeFromString(SosEmailRequestBody.serializer(), payloadJson)
+            decode(payloadJson)
         } catch (e: SerializationException) {
             return ApiResult.Failure(ApiError(ApiError.PARSE, e.message ?: "Invalid SOS payload"))
         } catch (e: IllegalArgumentException) {
             return ApiResult.Failure(ApiError(ApiError.PARSE, e.message ?: "Invalid SOS payload"))
         }
-        return when (val result = apiCall(json) { sosApi.sendSosEmail(body) }) {
-            is ApiResult.Success -> ApiResult.Success(Unit)
+        return when (val result = apiCall(json) { sosApi.sendSosEmail(body).data }) {
+            is ApiResult.Success -> {
+                onDeliveryReported(body.clientEventId, sosEmailDeliveryOf(result.data.delivery))
+                ApiResult.Success(Unit)
+            }
             is ApiResult.Failure -> ApiResult.Failure(retryWhileEndpointMissing(result.error))
         }
     }
+
+    /**
+     * The outbox gave up on this alert (expired or permanently refused), so no email will go out: mark the event's
+     * email as undelivered instead of leaving the countdown screen showing it as pending. An unreadable payload has no
+     * event to update.
+     */
+    override suspend fun onDropped(payloadJson: String) {
+        val body = try {
+            decode(payloadJson)
+        } catch (e: SerializationException) {
+            return
+        } catch (e: IllegalArgumentException) {
+            return
+        }
+        onDeliveryReported(body.clientEventId, SosEmailDelivery.UNAVAILABLE)
+    }
+
+    private fun decode(payloadJson: String): SosEmailRequestBody =
+        json.decodeFromString(SosEmailRequestBody.serializer(), payloadJson)
 }
 
 /** Maps HTTP 404 to a retryable network-class error; every other error passes through unchanged. */

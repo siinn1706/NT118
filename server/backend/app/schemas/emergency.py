@@ -319,9 +319,13 @@ class SosAlertRequest(BaseModel):
     card_url: Optional[str] = Field(None, max_length=512)
 
 
+SosDeliveryStatus = Literal["queued", "unavailable"]
+
+
 class SosAlertResult(BaseModel):
     emailed: int = 0
     skipped_no_email: int = 0
+    delivery: SosDeliveryStatus = "queued"
 
 
 class SosAlertResponse(DataResponse[SosAlertResult]):

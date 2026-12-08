@@ -9,4 +9,5 @@
     <string name="meals_macro_protein">Đạm: %1$dg</string>
     <string name="meals_macro_carbs">Tinh bột: %1$dg</string>
     <string name="meals_macro_fat">Chất béo: %1$dg</string>
+    <string name="meals_add_menu">Ghi bữa ăn</string>
 </resources>

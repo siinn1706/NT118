@@ -9,6 +9,8 @@ import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import kotlinx.serialization.Serializable
 import vn.uit.healthos.navigation.FriendsRoute
+import vn.uit.healthos.navigation.SharedBoundsScreen
+import vn.uit.healthos.navigation.SharedScreens
 
 /**
  * A direct conversation pushed from a friend row. Property names double as the [DirectChatViewModel] saved-state
@@ -23,7 +25,7 @@ internal data class DirectChatDestination(
 
 /** Friends list ([FriendsRoute], a pushed screen) and the direct chats opened from it. */
 fun NavGraphBuilder.friendsGraph(navController: NavController) {
-    composable<FriendsRoute> {
+    composable<FriendsRoute> { entry ->
         val viewModel: FriendsViewModel = hiltViewModel()
         val state by viewModel.state.collectAsStateWithLifecycle()
         LaunchedEffect(viewModel) {
@@ -35,25 +37,27 @@ fun NavGraphBuilder.friendsGraph(navController: NavController) {
                 }
             }
         }
-        FriendsScreen(
-            state = state,
-            actions = FriendsActions(
-                onBack = { navController.navigateUp() },
-                onRefresh = viewModel::refresh,
-                onSelectSegment = viewModel::selectSegment,
-                onOpenChat = viewModel::openChat,
-                onRequestUnfriend = viewModel::requestUnfriend,
-                onConfirmUnfriend = viewModel::confirmUnfriend,
-                onDismissUnfriend = viewModel::dismissUnfriend,
-                onAccept = viewModel::accept,
-                onDecline = viewModel::decline,
-                onCancelRequest = viewModel::cancel,
-                onQueryChange = viewModel::onQueryChange,
-                onSearch = viewModel::searchNow,
-                onSendRequest = viewModel::sendRequest,
-                onDismissNotice = viewModel::dismissNotice,
-            ),
-        )
+        SharedBoundsScreen(entry, SharedScreens.FRIENDS) {
+            FriendsScreen(
+                state = state,
+                actions = FriendsActions(
+                    onBack = { navController.navigateUp() },
+                    onRefresh = viewModel::refresh,
+                    onSelectSegment = viewModel::selectSegment,
+                    onOpenChat = viewModel::openChat,
+                    onRequestUnfriend = viewModel::requestUnfriend,
+                    onConfirmUnfriend = viewModel::confirmUnfriend,
+                    onDismissUnfriend = viewModel::dismissUnfriend,
+                    onAccept = viewModel::accept,
+                    onDecline = viewModel::decline,
+                    onCancelRequest = viewModel::cancel,
+                    onQueryChange = viewModel::onQueryChange,
+                    onSearch = viewModel::searchNow,
+                    onSendRequest = viewModel::sendRequest,
+                    onDismissNotice = viewModel::dismissNotice,
+                ),
+            )
+        }
     }
     composable<DirectChatDestination> {
         val viewModel: DirectChatViewModel = hiltViewModel()

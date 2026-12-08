@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.database import get_db
-from app.core.rate_limit import rate_limit_friend_request
+from app.core.rate_limit import rate_limit_friend_request, rate_limit_friend_search
 from app.core.security import get_current_user
 from app.models.core import User
 from app.schemas.common import ErrorResponse
@@ -158,11 +158,22 @@ async def cancel_request(
 @router.get(
     "/search",
     response_model=FriendSearchResponse,
-    responses={401: {"model": ErrorResponse}},
+    responses={401: {"model": ErrorResponse}, 429: {"model": ErrorResponse}},
     summary="Find people by username (exact or prefix match)",
+    dependencies=[Depends(rate_limit_friend_search)],
 )
 async def search_users(
-    q: Annotated[str, Query(min_length=1, max_length=50, description="Username or prefix")],
+    q: Annotated[
+        str,
+        Query(
+            min_length=1,
+            max_length=50,
+            description=(
+                "Username or prefix; fewer than "
+                f"{friends_svc.SEARCH_MIN_LENGTH} characters after trimming returns an empty list"
+            ),
+        ),
+    ],
     current_user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
     limit: Annotated[int, Query(ge=1, le=friends_svc.SEARCH_LIMIT_MAX)] = 10,

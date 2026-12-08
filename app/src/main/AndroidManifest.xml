@@ -86,9 +86,7 @@
         <activity
             android:name=".feature.safety.card.EmergencyCardActivity"
             android:exported="false"
-            android:showWhenLocked="true"
-            android:theme="@style/Theme.HealthOS"
-            android:turnScreenOn="true" />
+            android:theme="@style/Theme.HealthOS" />
 
         <receiver
             android:name=".feature.safety.SosEventReceiver"

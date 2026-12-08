@@ -1674,7 +1674,7 @@ class UserPreference(Base):
     appearance: Mapped[dict[str, Any] | None] = mapped_column(JSONB, default=dict, nullable=False)
     # Who may see this user on the steps leaderboard: 'off' | 'friends' | 'global'.
     leaderboard_visibility: Mapped[str] = mapped_column(
-        String(10), default="friends", server_default=text("'friends'"), nullable=False,
+        String(10), default="off", server_default=text("'off'"), nullable=False,
     )
     created_at: Mapped[datetime.datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False,

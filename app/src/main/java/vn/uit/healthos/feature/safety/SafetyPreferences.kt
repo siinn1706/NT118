@@ -28,6 +28,7 @@ private val Context.safetyDataStore: DataStore<Preferences> by preferencesDataSt
 data class SafetyLocalState(
     val fallDetectionEnabled: Boolean = false,
     val testModeEnabled: Boolean = false,
+    val showCardOnLockScreen: Boolean = false,
     val shareUrl: String? = null,
     val cardFullName: String = "",
     val cardBloodType: String = "",
@@ -37,11 +38,24 @@ data class SafetyLocalState(
     val cardPrimaryContactPhone: String = "",
 )
 
+interface SafetyStore {
+    val state: Flow<SafetyLocalState>
+    suspend fun cachedContacts(): List<EmergencyContactDto>
+    suspend fun qrToken(): StoredQrToken?
+    suspend fun setFallDetectionEnabled(enabled: Boolean)
+    suspend fun setTestModeEnabled(enabled: Boolean)
+    suspend fun setShowCardOnLockScreen(enabled: Boolean)
+    suspend fun saveQrToken(token: StoredQrToken)
+    suspend fun clearQrToken(rejected: StoredQrToken)
+    suspend fun saveCachedCard(card: PublicEmergencyCardDto)
+    suspend fun clearCachedCard()
+}
+
 @Singleton
 class SafetyPreferences @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val json: Json,
-) {
+) : SafetyStore {
     private val contactsSerializer = ListSerializer(EmergencyContactDto.serializer())
 
     /** An unreadable store must never block an SOS: it reads as empty. */
@@ -54,10 +68,11 @@ class SafetyPreferences @Inject constructor(
         }
     }
 
-    val state: Flow<SafetyLocalState> = prefs.map { values ->
+    override val state: Flow<SafetyLocalState> = prefs.map { values ->
         SafetyLocalState(
             fallDetectionEnabled = values[KEY_FALL_ENABLED] ?: false,
             testModeEnabled = values[KEY_TEST_MODE] ?: false,
+            showCardOnLockScreen = values[KEY_SHOW_CARD_ON_LOCK_SCREEN] ?: false,
             shareUrl = values[KEY_SHARE_URL],
             cardFullName = values[KEY_CARD_NAME].orEmpty(),
             cardBloodType = values[KEY_CARD_BLOOD].orEmpty(),
@@ -71,7 +86,7 @@ class SafetyPreferences @Inject constructor(
     suspend fun current(): SafetyLocalState = state.first()
 
     /** Every emergency contact last fetched from `GET /users/me`, available offline for SOS SMS. */
-    suspend fun cachedContacts(): List<EmergencyContactDto> {
+    override suspend fun cachedContacts(): List<EmergencyContactDto> {
         val raw = prefs.first()[KEY_CONTACTS] ?: return emptyList()
         return try {
             json.decodeFromString(contactsSerializer, raw)
@@ -94,22 +109,26 @@ class SafetyPreferences @Inject constructor(
         }
     }
 
-    suspend fun setFallDetectionEnabled(enabled: Boolean) {
+    override suspend fun setFallDetectionEnabled(enabled: Boolean) {
         context.safetyDataStore.edit { it[KEY_FALL_ENABLED] = enabled }
     }
 
-    suspend fun setTestModeEnabled(enabled: Boolean) {
+    override suspend fun setTestModeEnabled(enabled: Boolean) {
         context.safetyDataStore.edit { it[KEY_TEST_MODE] = enabled }
     }
 
+    override suspend fun setShowCardOnLockScreen(enabled: Boolean) {
+        context.safetyDataStore.edit { it[KEY_SHOW_CARD_ON_LOCK_SCREEN] = enabled }
+    }
+
     /** The QR token this device can show again, or null when none was minted here. */
-    suspend fun qrToken(): StoredQrToken? {
+    override suspend fun qrToken(): StoredQrToken? {
         val values = prefs.first()
         val url = values[KEY_SHARE_URL] ?: return null
         return StoredQrToken(id = values[KEY_QR_TOKEN_ID], shareUrl = url, expiresAtMs = values[KEY_QR_EXPIRES_AT])
     }
 
-    suspend fun saveQrToken(token: StoredQrToken) {
+    override suspend fun saveQrToken(token: StoredQrToken) {
         context.safetyDataStore.edit { values ->
             values[KEY_SHARE_URL] = token.shareUrl
             if (token.id != null) values[KEY_QR_TOKEN_ID] = token.id else values.remove(KEY_QR_TOKEN_ID)
@@ -121,7 +140,7 @@ class SafetyPreferences @Inject constructor(
      * Forgets [rejected] once the server no longer accepts it, so neither the card nor an SOS shows a dead link.
      * A token minted after [rejected] was read is kept.
      */
-    suspend fun clearQrToken(rejected: StoredQrToken) {
+    override suspend fun clearQrToken(rejected: StoredQrToken) {
         context.safetyDataStore.edit { values ->
             if (values[KEY_SHARE_URL] != rejected.shareUrl) return@edit
             values.remove(KEY_SHARE_URL)
@@ -130,7 +149,7 @@ class SafetyPreferences @Inject constructor(
         }
     }
 
-    suspend fun saveCachedCard(card: PublicEmergencyCardDto) {
+    override suspend fun saveCachedCard(card: PublicEmergencyCardDto) {
         val ice = card.emergencyContacts.firstOrNull()
         context.safetyDataStore.edit { values ->
             values[KEY_CARD_NAME] = card.fullName.orEmpty()
@@ -139,6 +158,17 @@ class SafetyPreferences @Inject constructor(
             values[KEY_CARD_CONDITIONS] = card.chronicConditions.joinToString(", ")
             values[KEY_CARD_ICE_NAME] = ice?.name.orEmpty()
             values[KEY_CARD_ICE_PHONE] = ice?.phone.orEmpty()
+        }
+    }
+
+    override suspend fun clearCachedCard() {
+        context.safetyDataStore.edit { values ->
+            values.remove(KEY_CARD_NAME)
+            values.remove(KEY_CARD_BLOOD)
+            values.remove(KEY_CARD_ALLERGIES)
+            values.remove(KEY_CARD_CONDITIONS)
+            values.remove(KEY_CARD_ICE_NAME)
+            values.remove(KEY_CARD_ICE_PHONE)
         }
     }
 
@@ -151,6 +181,7 @@ class SafetyPreferences @Inject constructor(
         const val TAG = "SafetyPreferences"
         val KEY_FALL_ENABLED = booleanPreferencesKey("fall_enabled")
         val KEY_TEST_MODE = booleanPreferencesKey("test_mode")
+        val KEY_SHOW_CARD_ON_LOCK_SCREEN = booleanPreferencesKey("show_card_on_lock_screen")
         val KEY_SHARE_URL = stringPreferencesKey("share_url")
         val KEY_QR_TOKEN_ID = stringPreferencesKey("qr_token_id")
         val KEY_QR_EXPIRES_AT = longPreferencesKey("qr_token_expires_at")

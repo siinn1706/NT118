@@ -15,6 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.database import get_db
+from app.core.rate_limit import rate_limit_user_lookup
 from app.core.security import get_current_user
 from app.models.core import User
 from app.schemas.chat import (
@@ -32,6 +33,7 @@ from app.schemas.chat import (
     SendMessageBody,
     UserLookupResponse,
 )
+from app.schemas.common import ErrorResponse
 from app.services import chat as chat_svc
 from app.ws.handlers import manager as ws_manager
 
@@ -410,7 +412,9 @@ async def update_conversation_settings(
 @router.get(
     "/users/search",
     response_model=UserLookupResponse,
+    responses={401: {"model": ErrorResponse}, 429: {"model": ErrorResponse}},
     summary="Search users by display name or exact email",
+    dependencies=[Depends(rate_limit_user_lookup)],
 )
 async def search_users(
     current_user: Annotated[User, Depends(get_current_user)],

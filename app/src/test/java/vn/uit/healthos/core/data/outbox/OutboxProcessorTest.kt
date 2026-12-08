@@ -39,6 +39,8 @@ class OutboxProcessorTest {
     /** The signed-in account the processor sees; tests switch it to simulate sign-out and account changes. */
     private var session: String? = "user-a"
 
+    private var currentTimeMs: Long = 1_000L
+
     private fun processor(
         store: OutboxStore,
         handlers: Map<String, OutboxHandler>,
@@ -50,6 +52,7 @@ class OutboxProcessorTest {
         sessionUserId = { session },
         maxAttempts = maxAttempts,
         batchSize = batchSize,
+        nowMs = { currentTimeMs },
     )
 
     private val unauthorized = ApiResult.Failure(ApiError("HTTP_401", "expired", httpStatus = 401))
@@ -194,5 +197,83 @@ class OutboxProcessorTest {
     fun `SOS emails are kept when the account data is wiped`() {
         assertTrue(OUTBOX_TYPE_SOS_EMAIL in OutboxRetention.SESSION_INDEPENDENT_TYPES)
         assertFalse("dm.send" in OutboxRetention.SESSION_INDEPENDENT_TYPES)
+    }
+
+    @Test
+    fun `expired sos email item is dropped without sending and notifies onDropped`() = runTest {
+        val createdAt = 10_000L
+        currentTimeMs = createdAt + OutboxRetention.SOS_EMAIL_TTL_MS
+        val store = FakeStore(listOf(OutboxEntity(id = 1, type = OUTBOX_TYPE_SOS_EMAIL, payloadJson = "{}", createdAt = createdAt, ownerUserId = "user-a")))
+        var sent = false
+        var droppedPayload: String? = null
+        val handler = object : OutboxHandler {
+            override suspend fun send(payloadJson: String): ApiResult<Unit> {
+                sent = true
+                return ApiResult.Success(Unit)
+            }
+            override suspend fun onDropped(payloadJson: String) {
+                droppedPayload = payloadJson
+            }
+        }
+        val processor = processor(store, mapOf(OUTBOX_TYPE_SOS_EMAIL to handler))
+
+        assertEquals(OutboxRunResult.SUCCESS, processor.run())
+        assertFalse(sent)
+        assertEquals("{}", droppedPayload)
+        assertTrue(store.items.isEmpty())
+    }
+
+    @Test
+    fun `sos email item within 24 hours is sent normally`() = runTest {
+        val createdAt = 10_000L
+        currentTimeMs = createdAt + OutboxRetention.SOS_EMAIL_TTL_MS - 1L
+        val store = FakeStore(listOf(OutboxEntity(id = 1, type = OUTBOX_TYPE_SOS_EMAIL, payloadJson = "{}", createdAt = createdAt, ownerUserId = "user-a")))
+        var sent = false
+        val processor = processor(store, mapOf(OUTBOX_TYPE_SOS_EMAIL to OutboxHandler {
+            sent = true
+            ApiResult.Success(Unit)
+        }))
+
+        assertEquals(OutboxRunResult.SUCCESS, processor.run())
+        assertTrue(sent)
+        assertTrue(store.items.isEmpty())
+    }
+
+    @Test
+    fun `expired sos email item is dropped even while signed out or held by another account`() = runTest {
+        val createdAt = 10_000L
+        currentTimeMs = createdAt + OutboxRetention.SOS_EMAIL_TTL_MS + 1_000L
+        val store = FakeStore(
+            listOf(
+                OutboxEntity(id = 1, type = OUTBOX_TYPE_SOS_EMAIL, payloadJson = "{\"id\":1}", createdAt = createdAt, ownerUserId = "user-a"),
+                OutboxEntity(id = 2, type = OUTBOX_TYPE_SOS_EMAIL, payloadJson = "{\"id\":2}", createdAt = createdAt, ownerUserId = "user-c"),
+            ),
+        )
+        var sends = 0
+        session = null
+        val processor = processor(store, mapOf(OUTBOX_TYPE_SOS_EMAIL to OutboxHandler {
+            sends++
+            ApiResult.Success(Unit)
+        }))
+
+        assertEquals(OutboxRunResult.SUCCESS, processor.run())
+        assertEquals(0, sends)
+        assertTrue(store.items.isEmpty())
+    }
+
+    @Test
+    fun `non-SOS items older than 24 hours are still sent`() = runTest {
+        val createdAt = 10_000L
+        currentTimeMs = createdAt + OutboxRetention.SOS_EMAIL_TTL_MS * 7
+        val store = FakeStore(listOf(OutboxEntity(id = 1, type = "meal.create", payloadJson = "{}", createdAt = createdAt)))
+        var sent = false
+        val processor = processor(store, mapOf("meal.create" to OutboxHandler {
+            sent = true
+            ApiResult.Success(Unit)
+        }))
+
+        assertEquals(OutboxRunResult.SUCCESS, processor.run())
+        assertTrue(sent)
+        assertTrue(store.items.isEmpty())
     }
 }

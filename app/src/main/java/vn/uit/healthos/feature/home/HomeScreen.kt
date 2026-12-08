@@ -1,5 +1,12 @@
 package vn.uit.healthos.feature.home
 
+import androidx.compose.ui.geometry.Offset
+import vn.uit.healthos.core.designsystem.component.GlassMorphPopover
+import vn.uit.healthos.core.designsystem.motion.GlassMorphAnchor
+import vn.uit.healthos.core.designsystem.motion.GlassMorphController
+import vn.uit.healthos.core.designsystem.motion.glassMorphAnchor
+import vn.uit.healthos.core.designsystem.motion.rememberGlassMorphAnchor
+import vn.uit.healthos.core.designsystem.motion.rememberGlassMorphController
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -56,7 +63,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -74,6 +83,9 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.kyant.shapes.Capsule
 import vn.uit.healthos.R
+import vn.uit.healthos.core.designsystem.motion.SharedBoundsSource
+import vn.uit.healthos.navigation.SharedScreens
+import vn.uit.healthos.navigation.ppgSharedBoundsTarget
 import vn.uit.healthos.core.designsystem.component.AdaptiveColumns
 import vn.uit.healthos.core.designsystem.component.AdaptiveRow
 import vn.uit.healthos.core.designsystem.component.BentoCard
@@ -115,7 +127,8 @@ data class HomeNavigation(
     val onOpenLeaderboard: () -> Unit,
     val onOpenMeals: () -> Unit,
     val onOpenSnap: () -> Unit,
-    val onOpenPpg: () -> Unit,
+    /** Opens PPG; [source] names the shared-bounds card on Home (null for the quick-action chip). */
+    val onOpenPpg: (source: String?) -> Unit,
     val onOpenMeds: () -> Unit,
     /** Opens the AI doctor; a non-null prompt is prefilled in the composer, never sent automatically. */
     val onOpenChat: (prompt: String?) -> Unit,
@@ -218,7 +231,7 @@ fun HomeScreen(
             QuickActionsRow(
                 onSnap = navigation.onOpenSnap,
                 onAddCup = actions.onAddHydrationCup,
-                onMeasureHr = navigation.onOpenPpg,
+                onMeasureHr = { navigation.onOpenPpg(ppgSharedBoundsTarget(fromHeartRateTile = false)) },
                 onAskAi = { navigation.onOpenChat(null) },
                 onEmergencyCard = { context.startActivity(Intent(context, EmergencyCardActivity::class.java)) },
             )
@@ -317,33 +330,52 @@ private fun HomeHeader(
                 )
             }
         }
-        SosPill(onClick = onOpenSafety, onLongClick = onLongPressSos)
+        SosPill(onClick = onOpenSafety, onConfirmSos = onLongPressSos)
     }
 }
 
 /**
- * Always-visible red glass SOS capsule. A tap opens Safety; a long press starts a manual SOS through
- * [SosCountdownActivity], whose countdown can still be cancelled.
+ * Always-visible red glass SOS capsule. A tap opens Safety; a long press grows a confirmation platter out of the
+ * capsule, and confirming there starts a manual SOS through [SosCountdownActivity], whose countdown can still be
+ * cancelled. When the platter closes it is pulled back into the capsule, which recoils slightly.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SosPill(onClick: () -> Unit, onLongClick: () -> Unit) {
+private fun SosPill(onClick: () -> Unit, onConfirmSos: () -> Unit) {
     val haptics = LocalHapticFeedback.current
     val scheme = MaterialTheme.colorScheme
     val description = stringResource(R.string.home_sos_pill_cd)
     val clickLabel = stringResource(R.string.home_sos_click_label)
     val longClickLabel = stringResource(R.string.home_sos_long_click_label)
+    val anchor = rememberGlassMorphAnchor()
+    // The platter opens below and towards the start of the capsule, so the landing pushes the capsule up and out
+    // (towards the end edge; the controller mirrors the direction in right to left layouts).
+    val confirm = rememberGlassMorphController(recoilDirection = SosRecoilDirection, recoilDistance = 6.dp)
+    // Whether the confirmation is open outlives a rotation or a recreated process, like the app's other dialogs.
+    var confirmOpen by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(confirm) {
+        if (confirmOpen && !confirm.isOpen) confirm.open()
+        snapshotFlow { confirm.isOpen }.collect { confirmOpen = it }
+    }
+    val recoilLayer = remember(confirm) { confirm.triggerRecoilLayer() }
     Row(
         modifier = Modifier
             .heightIn(min = 48.dp)
-            .liquidGlass(Capsule(), GlassStyle.Control, tint = scheme.error, tintMode = GlassTintMode.Prominent)
+            .glassMorphAnchor(anchor)
+            .liquidGlass(
+                Capsule(),
+                GlassStyle.Control,
+                tint = scheme.error,
+                tintMode = GlassTintMode.Prominent,
+                layerBlock = recoilLayer,
+            )
             .combinedClickable(
                 onClickLabel = clickLabel,
                 onLongClickLabel = longClickLabel,
                 role = Role.Button,
                 onLongClick = {
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onLongClick()
+                    confirm.open()
                 },
                 onClick = onClick,
             )
@@ -354,6 +386,65 @@ private fun SosPill(onClick: () -> Unit, onLongClick: () -> Unit) {
     ) {
         Icon(Icons.Rounded.Emergency, contentDescription = null, tint = scheme.onError, modifier = Modifier.size(20.dp))
         Text(stringResource(R.string.home_sos_pill), style = MaterialTheme.typography.labelLarge, color = scheme.onError)
+    }
+    SosConfirmPlatter(
+        controller = confirm,
+        anchor = anchor,
+        onConfirm = {
+            // Only the first confirmation counts: a second one while the platter closes must not start SOS again.
+            if (confirm.isOpen) {
+                confirm.close()
+                onConfirmSos()
+            }
+        },
+    )
+}
+
+private val SosRecoilDirection = Offset(0.8f, -0.6f)
+
+/** Confirmation grown out of the SOS capsule: what a manual SOS does, then cancel or send. */
+@Composable
+private fun SosConfirmPlatter(controller: GlassMorphController, anchor: GlassMorphAnchor, onConfirm: () -> Unit) {
+    val title = stringResource(R.string.home_sos_confirm_title)
+    GlassMorphPopover(
+        controller = controller,
+        anchor = anchor,
+        onDismissRequest = { controller.close() },
+        paneTitle = title,
+        dimBehind = true,
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(
+                    Icons.Rounded.Emergency,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(24.dp),
+                )
+                Text(
+                    title,
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f).semantics { heading() },
+                )
+            }
+            Text(
+                stringResource(R.string.safety_manual_sos_desc),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            // Side by side only while both labels fit on one line; otherwise stacked at full width.
+            AdaptiveColumns(modifier = Modifier.fillMaxWidth(), maxColumns = 2, horizontalSpacing = 8.dp) {
+                SecondaryButton(text = stringResource(R.string.action_cancel), onClick = { controller.close() })
+                PrimaryButton(
+                    text = stringResource(R.string.home_sos_confirm_action),
+                    onClick = onConfirm,
+                    destructive = true,
+                )
+            }
+        }
     }
 }
 
@@ -443,19 +534,22 @@ private fun HomeTile.hasContent(state: HomeUiState): Boolean = when (this) {
 private fun HomeTileContent(tile: HomeTile, state: HomeUiState, actions: HomeActions, navigation: HomeNavigation) {
     when (tile) {
         HomeTile.VITAL -> VitalTile(state.vitalScore)
-        HomeTile.STEPS -> MetricTile(
-            label = stringResource(R.string.home_metric_steps),
-            value = state.stepsToday.toString(),
-            unit = stringResource(R.string.unit_steps),
-            icon = Icons.AutoMirrored.Rounded.DirectionsWalk,
-            caption = stringResource(R.string.home_steps_goal_caption, state.stepGoal),
-            onClick = {
-                // Today's count is pushed first so the leaderboard ranks the latest steps.
-                actions.onTriggerStepSync()
-                navigation.onOpenLeaderboard()
-            },
-            modifier = Modifier.fillMaxWidth(),
-        )
+        // The leaderboard grows out of the steps tile.
+        HomeTile.STEPS -> SharedBoundsSource(target = SharedScreens.LEADERBOARD, modifier = Modifier.fillMaxWidth()) {
+            MetricTile(
+                label = stringResource(R.string.home_metric_steps),
+                value = state.stepsToday.toString(),
+                unit = stringResource(R.string.unit_steps),
+                icon = Icons.AutoMirrored.Rounded.DirectionsWalk,
+                caption = stringResource(R.string.home_steps_goal_caption, state.stepGoal),
+                onClick = {
+                    // Today's count is pushed first so the leaderboard ranks the latest steps.
+                    actions.onTriggerStepSync()
+                    navigation.onOpenLeaderboard()
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
         HomeTile.CALORIES -> MetricTile(
             label = stringResource(R.string.home_metric_calories),
             value = state.caloriesToday?.roundToInt()?.toString() ?: "—",
@@ -466,16 +560,21 @@ private fun HomeTileContent(tile: HomeTile, state: HomeUiState, actions: HomeAct
             onClick = navigation.onOpenMeals,
             modifier = Modifier.fillMaxWidth(),
         )
-        HomeTile.HEART_RATE -> MetricTile(
-            label = stringResource(R.string.home_metric_hr),
-            value = state.restingHeartRate?.roundToInt()?.toString() ?: "—",
-            unit = stringResource(R.string.unit_bpm),
-            icon = Icons.Rounded.Favorite,
-            iconTint = MaterialTheme.colorScheme.tertiary,
-            caption = stringResource(R.string.home_hr_measure_caption),
-            onClick = navigation.onOpenPpg,
+        HomeTile.HEART_RATE -> SharedBoundsSource(
+            target = SharedScreens.PPG_HEART_RATE_TILE,
             modifier = Modifier.fillMaxWidth(),
-        )
+        ) {
+            MetricTile(
+                label = stringResource(R.string.home_metric_hr),
+                value = state.restingHeartRate?.roundToInt()?.toString() ?: "—",
+                unit = stringResource(R.string.unit_bpm),
+                icon = Icons.Rounded.Favorite,
+                iconTint = MaterialTheme.colorScheme.tertiary,
+                caption = stringResource(R.string.home_hr_measure_caption),
+                onClick = { navigation.onOpenPpg(ppgSharedBoundsTarget(fromHeartRateTile = true)) },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
         HomeTile.WATER -> HydrationCard(
             currentMl = state.hydrationMl,
             targetMl = state.climateAdvice.totalHydrationTargetMl,

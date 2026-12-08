@@ -27,7 +27,8 @@ import vn.uit.healthos.R
 @Serializable data object MedsRoute
 @Serializable data object MeRoute
 @Serializable data object SafetyRoute
-@Serializable data object PpgRoute
+/** [source] names the shared-bounds card that opened PPG (see [SharedScreens]); null crossfades without morphing. */
+@Serializable data class PpgRoute(val source: String? = SharedScreens.PPG)
 @Serializable data object SettingsRoute
 @Serializable data object DesignGalleryRoute
 @Serializable data object FriendsRoute

@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -43,8 +44,10 @@ import vn.uit.healthos.core.designsystem.glass.GlassTintMode
 import vn.uit.healthos.core.designsystem.glass.LocalGlassBackdrops
 import vn.uit.healthos.core.designsystem.glass.LocalGlassColors
 import vn.uit.healthos.core.designsystem.glass.LocalGlassLight
+import vn.uit.healthos.core.designsystem.glass.LiveShape
 import vn.uit.healthos.core.designsystem.glass.glassRendering
 import vn.uit.healthos.core.designsystem.glass.glassSurface
+import vn.uit.healthos.core.designsystem.theme.LocalReducedMotion
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
@@ -59,7 +62,8 @@ import kotlin.math.sqrt
  * catalog SdfShader, with the texture replaced by the analytic union) masks, refracts, tints and lights it. The bounds
  * and blend are read inside the effect and draw lambdas, so moving the capsules redraws without recomposing.
  * On Android 10 to 12, or with reduced transparency, the two capsules and a pinched bridge whose width follows the
- * blend are combined into one path and drawn as ordinary glass; that path is rebuilt in composition.
+ * blend are combined into one path and drawn as ordinary glass; that path is rebuilt while drawing, so the fallback
+ * does not recompose either.
  *
  * [content] is drawn on top, unclipped (icons or labels positioned over each capsule).
  */
@@ -78,7 +82,7 @@ fun GlassMorphPair(
     val glass = if (rendering == GlassRendering.Full && backdrop != null && SdfUnionShaderAvailable) {
         sdfUnionGlass(first, second, blendRadius, style, tint, backdrop)
     } else {
-        val shape = UnionShape(first(), second(), blendRadius())
+        val shape = remember(first, second, blendRadius) { LiveUnionShape(first, second, blendRadius) }
         Modifier.glassSurface(
             shape = shape,
             // The lens shader only understands rounded rectangles, so the merged path is frosted without it.
@@ -184,8 +188,23 @@ fun BackdropEffectScope.sdfUnion(
     }
 }
 
-/** Outline of the union of two capsules joined by a neck, for the pre-Android 13 path and the shadow. */
-private class UnionShape(val first: Rect, val second: Rect, val blendRadius: Float) : Shape {
+/**
+ * Union of two capsules joined by a neck whose bounds and blend are read when the outline is created (in the draw
+ * phase), for the pre-Android 13 path: a running morph redraws the glass instead of recomposing it.
+ */
+internal class LiveUnionShape(
+    private val first: () -> Rect,
+    private val second: () -> Rect,
+    private val blendRadius: () -> Float,
+) : LiveShape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline =
+        Outline.Generic(unionPath(first(), second(), blendRadius()))
+
+    override fun current(): Shape = UnionShape(first(), second(), blendRadius())
+}
+
+/** Outline of the union of two capsules joined by a neck at fixed bounds. */
+internal class UnionShape(val first: Rect, val second: Rect, val blendRadius: Float) : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline =
         Outline.Generic(unionPath(first, second, blendRadius))
 
@@ -251,6 +270,128 @@ fun sdfNeckHalfWidth(first: Rect, second: Rect, blendRadius: Float): Float {
 
 private fun capsule(rect: Rect): RoundRect = RoundRect(rect, CornerRadius(rect.minDimension / 2f))
 
+/**
+ * Smooth-min SDF neck radius (in px) bridging a trigger and its morphing platter/menu at travel [progress]
+ * (0 = at trigger, 1 = settled at destination). Ramps in briefly as the platter emerges, then shrinks smoothly to 0
+ * as [progress] approaches 1, and returns 0 at rest (`<= 0` or `>= 1`) or when [reducedMotion] is true.
+ */
+fun morphNeckRadiusPx(
+    progress: Float,
+    maxRadiusPx: Float,
+    reducedMotion: Boolean = false,
+): Float {
+    if (reducedMotion || maxRadiusPx <= 0f || progress <= 0f || progress >= 1f) return 0f
+    val rampIn = smoothstep01(progress / NeckRampInEnd)
+    val shrinkOut = 1f - smoothstep01((progress - NeckRampInEnd) / (NeckShrinkEnd - NeckRampInEnd))
+    return maxRadiusPx * rampIn * shrinkOut
+}
+
+private fun smoothstep01(value: Float): Float {
+    val t = value.coerceIn(0f, 1f)
+    return t * t * (3f - 2f * t)
+}
+
+/**
+ * Draws only the liquid SDF neck fillet bridging [trigger] and [platter] on Android 13+ with full glass, leaving
+ * the trigger and platter interiors untouched. No-op below Android 13 or when glass rendering is not [GlassRendering.Full].
+ */
+@Composable
+fun Modifier.sdfMorphNeck(
+    trigger: () -> Rect?,
+    platter: () -> Rect?,
+    platterCornerRadiusPx: () -> Float,
+    blendRadiusPx: () -> Float,
+    density: () -> Float,
+    style: GlassStyle = GlassStyle.Chrome,
+    backdrop: Backdrop? = LocalGlassBackdrops.current?.background,
+): Modifier {
+    if (LocalReducedMotion.current) return this
+    val rendering = glassRendering(backdrop)
+    if (rendering != GlassRendering.Full || backdrop == null || !SdfNeckShaderAvailable) {
+        return this
+    }
+    val colors = LocalGlassColors.current
+    val light = LocalGlassLight.current
+    val fill = colors.fillFor(style.kind)
+    val blurPx = with(LocalDensity.current) { style.blur.toPx() }
+    val refractionHeightPx = with(LocalDensity.current) { max(style.lensHeight.toPx(), MinRefractionHeight.toPx()) }
+    val refractionAmountPx = with(LocalDensity.current) { max(style.lensAmount.toPx(), MinRefractionAmount.toPx()) }
+    val rimWidthPx = with(LocalDensity.current) { RimWidth.toPx() }
+    val rimAlpha = style.highlightAlpha * RimStrength
+    val lightAngle = light?.angle ?: DefaultLightAngle
+
+    val effect = remember(
+        trigger, platter, platterCornerRadiusPx, blendRadiusPx, density,
+        fill, blurPx, refractionHeightPx, refractionAmountPx, rimWidthPx, rimAlpha, lightAngle, backdrop,
+    ) {
+        Modifier.drawBackdrop(
+            backdrop = backdrop,
+            shape = { RectangleShape },
+            effects = {
+                val triggerRect = trigger() ?: Rect.Zero
+                val platterRect = platter() ?: Rect.Zero
+                val blend = blendRadiusPx()
+                val d = density()
+                vibrancy()
+                blur(blurPx * d)
+                sdfMorphNeckEffect(
+                    trigger = triggerRect,
+                    platter = platterRect,
+                    triggerRadius = triggerRect.minDimension / 2f,
+                    platterRadius = platterCornerRadiusPx(),
+                    blendRadius = blend,
+                    density = d,
+                    refractionHeight = refractionHeightPx * d,
+                    refractionAmount = refractionAmountPx * d,
+                    fill = fill,
+                    rimAlpha = rimAlpha,
+                    rimWidth = rimWidthPx,
+                    lightAngle = lightAngle,
+                )
+            },
+            onDrawBackdrop = { drawBackdrop ->
+                if (blendRadiusPx() > 0f && density() > 0f && trigger() != null && platter() != null) {
+                    drawBackdrop()
+                }
+            },
+            highlight = null,
+            shadow = null,
+        )
+    }
+    return this.then(effect)
+}
+
+private fun BackdropEffectScope.sdfMorphNeckEffect(
+    trigger: Rect,
+    platter: Rect,
+    triggerRadius: Float,
+    platterRadius: Float,
+    blendRadius: Float,
+    density: Float,
+    refractionHeight: Float,
+    refractionAmount: Float,
+    fill: Color,
+    rimAlpha: Float,
+    rimWidth: Float,
+    lightAngle: Float,
+) {
+    val offset = -padding
+    runtimeShaderEffect(SdfNeckShaderKey, SdfNeckShaderString, "content") {
+        setFloatUniform("offset", offset, offset)
+        setFloatUniform("rectA", trigger.left, trigger.top, trigger.right, trigger.bottom)
+        setFloatUniform("rectB", platter.left, platter.top, platter.right, platter.bottom)
+        setFloatUniform("radii", triggerRadius.coerceAtLeast(0f), platterRadius.coerceAtLeast(0f))
+        setFloatUniform("blend", blendRadius.coerceAtLeast(0f))
+        setFloatUniform("density", density.coerceIn(0f, 1f))
+        setFloatUniform("refractionHeight", refractionHeight)
+        setFloatUniform("refractionAmount", refractionAmount)
+        setFloatUniform("fill", fill.red, fill.green, fill.blue, fill.alpha)
+        setFloatUniform("rimAlpha", rimAlpha)
+        setFloatUniform("rimWidth", rimWidth)
+        setFloatUniform("lightAngle", lightAngle)
+    }
+}
+
 private fun blendOver(base: Color, top: Color): Color {
     val a = top.alpha + base.alpha * (1f - top.alpha)
     if (a <= 0f) return Color.Transparent
@@ -263,19 +404,28 @@ private fun blendOver(base: Color, top: Color): Color {
  * instead of a crash, and the reason is logged.
  */
 private val SdfUnionShaderAvailable: Boolean by lazy {
-    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && compileSdfUnionShader()
+    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+        compileRuntimeShader("SdfUnionShader", SdfUnionShaderString)
+}
+
+private val SdfNeckShaderAvailable: Boolean by lazy {
+    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+        compileRuntimeShader("SdfNeckShader", SdfNeckShaderString)
 }
 
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-private fun compileSdfUnionShader(): Boolean = try {
-    RuntimeShader(SdfUnionShaderString)
+private fun compileRuntimeShader(tag: String, source: String): Boolean = try {
+    RuntimeShader(source)
     true
 } catch (e: IllegalArgumentException) {
-    Log.e("SdfUnionShader", "SDF union shader rejected, using the path fallback", e)
+    Log.e(tag, "Runtime shader rejected, using fallback", e)
     false
 }
 
 private const val SdfUnionShaderKey = "HealthOsSdfUnion"
+private const val SdfNeckShaderKey = "HealthOsSdfNeck"
+private const val NeckRampInEnd = 0.12f
+private const val NeckShrinkEnd = 0.92f
 private const val BridgeEndFraction = 0.9f
 private const val RimStrength = 0.55f
 private const val DefaultLightAngle = 45f
@@ -361,5 +511,97 @@ half4 main(float2 coord) {
     color.rgb = min(color.rgb, half3(color.a));
 
     return color * coverage;
+}
+"""
+
+@Language("AGSL")
+private const val SdfNeckShaderString = """
+uniform shader content;
+
+uniform float2 offset;
+uniform float4 rectA;
+uniform float4 rectB;
+uniform float2 radii;
+uniform float blend;
+uniform float density;
+uniform float refractionHeight;
+uniform float refractionAmount;
+uniform float4 fill;
+uniform float rimAlpha;
+uniform float rimWidth;
+uniform float lightAngle;
+
+float sdRoundBox(float2 p, float4 r, float radius) {
+    float2 c = (r.xy + r.zw) * 0.5;
+    float2 h = (r.zw - r.xy) * 0.5;
+    float maxR = min(h.x, h.y);
+    float rad = clamp(radius, 0.0, maxR);
+    float2 q = abs(p - c) - h + rad;
+    return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - rad;
+}
+
+float smin(float a, float b, float k) {
+    if (k <= 0.0) {
+        return min(a, b);
+    }
+    float h = max(k - abs(a - b), 0.0) / k;
+    return min(a, b) - h * h * k * 0.25;
+}
+
+float scene(float2 p) {
+    return smin(sdRoundBox(p, rectA, radii.x), sdRoundBox(p, rectB, radii.y), blend);
+}
+
+float circleMap(float x) {
+    return 1.0 - sqrt(1.0 - x * x);
+}
+
+half4 main(float2 coord) {
+    if (blend <= 0.0 || density <= 0.0) {
+        return half4(0.0);
+    }
+    float2 p = coord + offset;
+    float dA = sdRoundBox(p, rectA, radii.x);
+    float dB = sdRoundBox(p, rectB, radii.y);
+    if (dA < -1.0 || dB < -1.0) {
+        return half4(0.0);
+    }
+    float sd = smin(dA, dB, blend);
+    if (sd > 1.0) {
+        return half4(0.0);
+    }
+    float outsideA = clamp(dA + 1.0, 0.0, 1.0);
+    float outsideB = clamp(dB + 1.0, 0.0, 1.0);
+    float coverage = clamp(0.5 - sd, 0.0, 1.0) * outsideA * outsideB;
+    if (coverage <= 0.001) {
+        return half4(0.0);
+    }
+
+    float2 grad = float2(
+        scene(p + float2(1.0, 0.0)) - scene(p - float2(1.0, 0.0)),
+        scene(p + float2(0.0, 1.0)) - scene(p - float2(0.0, 1.0))
+    );
+    float gl = length(grad);
+    float2 normal = gl > 0.0001 ? grad / gl : float2(0.0);
+
+    float depth = max(-sd, 0.0);
+    float edge = refractionHeight > 0.0 ? 1.0 - min(1.0, depth / refractionHeight) : 0.0;
+    float intensity = circleMap(edge);
+    float2 refractedCoord = coord - intensity * refractionAmount * normal;
+
+    half4 color = content.eval(refractedCoord);
+    color.rgb = mix(color.rgb, half3(fill.rgb), half(fill.a * density));
+    color.a = mix(color.a, 1.0, half(fill.a * density));
+
+    float rad = lightAngle * 3.1415926 / 180.0;
+    float2 lightDir = float2(cos(rad), sin(rad));
+    float bevel = clamp(dot(normal, lightDir), 0.0, 1.0);
+    color.rgb *= 1.0 + 0.5 * intensity * bevel;
+    float rim = 1.0 - smoothstep(0.0, rimWidth, depth);
+    float facing = abs(dot(normal, lightDir));
+    color.rgb += half3(rimAlpha * density * rim * (0.3 + 0.7 * facing));
+    color.rgb = min(color.rgb, half3(color.a));
+
+    return color * (coverage * density);
 }
 """

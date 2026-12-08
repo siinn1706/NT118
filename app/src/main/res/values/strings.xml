@@ -6,6 +6,8 @@
     <string name="nav_chat">Bác sĩ AI</string>
     <string name="nav_meds">Thuốc</string>
     <string name="nav_me">Tôi</string>
+    <string name="nav_tab_bar_collapsed">Thanh tab đã thu gọn, đang ở %1$s</string>
+    <string name="nav_tab_bar_expand">mở rộng thanh tab</string>
 
     <string name="feature_auth">Đăng nhập</string>
     <string name="feature_onboarding">Thiết lập hồ sơ</string>
@@ -14,6 +16,7 @@
     <string name="feature_design_gallery">Thư viện giao diện</string>
 
     <string name="state_loading">Đang tải…</string>
+    <string name="state_refreshing">Đang làm mới</string>
     <string name="action_retry">Thử lại</string>
     <string name="action_refresh">Làm mới</string>
     <string name="action_back">Quay lại</string>

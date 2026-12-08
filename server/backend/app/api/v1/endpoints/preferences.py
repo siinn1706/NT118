@@ -42,7 +42,7 @@ def _pref_to_data(pref: UserPreference) -> UserPreferenceData:
     raw_loc = getattr(pref, "locale", None) or "en"
     loc = raw_loc if raw_loc in ("en", "vi") else "en"
     raw_visibility = getattr(pref, "leaderboard_visibility", None)
-    visibility = raw_visibility if raw_visibility in _LEADERBOARD_VISIBILITIES else "friends"
+    visibility = raw_visibility if raw_visibility in _LEADERBOARD_VISIBILITIES else "off"
     return UserPreferenceData(
         theme_mode=theme,
         accent_color=pref.accent_color,

@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters import email_client
 from app.core.config import settings
+from app.core.rate_limit import release_window_quota, take_window_quota
 from app.models.core import User, UserProfile
 from app.schemas.emergency import SosAlertRequest, SosAlertResult
 from app.services import emergency_profile as emergency_svc
@@ -31,13 +32,18 @@ logger = logging.getLogger(__name__)
 
 RATE_LIMIT_MAX = 3
 # Contacts are typed by the account owner and never confirmed, so one alert
-# writes to a handful of them at most; the rate limit counts alerts, not emails.
+# writes to a handful of them at most.
 MAX_RECIPIENTS = 5
 RATE_LIMIT_WINDOW_S = 10 * 60
+DAILY_WINDOW_S = 24 * 60 * 60
+GLOBAL_HOURLY_WINDOW_S = 60 * 60
 IDEMPOTENCY_TTL_S = 24 * 60 * 60
 DISPLAY_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
+SOS_EMAIL_SUBJECT = "[SOS] Liên hệ khẩn cấp HealthOS cần hỗ trợ"
 
 _RATE_KEY = "rl:emerg:sos:{user_id}"
+_USER_DAILY_KEY = "rl:emerg:sos:daily:{user_id}"
+_GLOBAL_HOURLY_KEY = "rl:emerg:sos:global:hourly"
 _EVENT_KEY = "emerg:sos:{user_id}:{event_id}"
 
 _TRIGGER_TEXT = {
@@ -69,6 +75,11 @@ def event_key(user_id: uuid.UUID, client_event_id: str) -> str:
     return _EVENT_KEY.format(user_id=user_id, event_id=client_event_id)
 
 
+def is_smtp_configured() -> bool:
+    """Return True when the email adapter has SMTP credentials configured."""
+    return email_client.is_smtp_configured()
+
+
 async def previous_result(
     redis: Redis, user_id: uuid.UUID, client_event_id: str
 ) -> Optional[SosAlertResult]:
@@ -98,20 +109,63 @@ async def release_event(redis: Redis, user_id: uuid.UUID, client_event_id: str) 
     await redis.delete(event_key(user_id, client_event_id))
 
 
-async def take_rate_slot(redis: Redis, user_id: uuid.UUID) -> None:
-    """Count one new alert; raise SosRateLimited (without counting it) past the limit."""
-    key = _RATE_KEY.format(user_id=user_id)
-    # Create the bucket with its expiry first, so the counter can never outlive the window.
-    await redis.set(key, 0, ex=RATE_LIMIT_WINDOW_S, nx=True)
-    current = await redis.incr(key)
-    if current > RATE_LIMIT_MAX:
-        await redis.decr(key)
-        ttl = await redis.ttl(key)
-        raise SosRateLimited(int(ttl) if ttl and ttl > 0 else RATE_LIMIT_WINDOW_S)
+async def take_rate_slot(
+    redis: Redis, user_id: uuid.UUID, *, has_recipients: bool = False
+) -> None:
+    """Enforce the per-user burst, per-user daily and global hourly SOS limits.
+
+    Every limit counts alerts (one per accepted SOS event), never emails, so a
+    user with five contacts gets the same number of alerts as a user with one.
+    The daily and global caps only apply to alerts that email someone. A
+    user's first alert in their 24 h window is never rejected by the global
+    cap, so a flood from other accounts cannot block someone's first real SOS;
+    it is still counted toward the global total.
+
+    Raises SosRateLimited without leaving partial increments on earlier buckets
+    when any limit is exceeded.
+    """
+    burst_key = _RATE_KEY.format(user_id=user_id)
+    burst = await take_window_quota(
+        redis, burst_key, max_count=RATE_LIMIT_MAX, window_seconds=RATE_LIMIT_WINDOW_S
+    )
+    if not burst.allowed:
+        raise SosRateLimited(burst.retry_after_s)
+
+    if not has_recipients:
+        return
+
+    daily_key = _USER_DAILY_KEY.format(user_id=user_id)
+    daily = await take_window_quota(
+        redis,
+        daily_key,
+        max_count=settings.sos_daily_alert_cap,
+        window_seconds=DAILY_WINDOW_S,
+    )
+    if not daily.allowed:
+        await release_window_quota(redis, burst_key)
+        raise SosRateLimited(daily.retry_after_s)
+
+    first_alert_today = daily.count == 1
+    global_quota = await take_window_quota(
+        redis,
+        _GLOBAL_HOURLY_KEY,
+        max_count=None if first_alert_today else settings.sos_global_hourly_alert_cap,
+        window_seconds=GLOBAL_HOURLY_WINDOW_S,
+    )
+    if not global_quota.allowed:
+        await release_window_quota(redis, daily_key)
+        await release_window_quota(redis, burst_key)
+        raise SosRateLimited(global_quota.retry_after_s)
 
 
-async def release_rate_slot(redis: Redis, user_id: uuid.UUID) -> None:
-    await redis.decr(_RATE_KEY.format(user_id=user_id))
+async def release_rate_slot(
+    redis: Redis, user_id: uuid.UUID, *, has_recipients: bool = False
+) -> None:
+    """Return the slots taken by `take_rate_slot` for an alert that did not go out."""
+    await release_window_quota(redis, _RATE_KEY.format(user_id=user_id))
+    if has_recipients:
+        await release_window_quota(redis, _USER_DAILY_KEY.format(user_id=user_id))
+        await release_window_quota(redis, _GLOBAL_HOURLY_KEY)
 
 
 def split_contacts(contacts: Optional[list[dict[str, Any]]]) -> tuple[list[SosRecipient], int]:
@@ -167,7 +221,6 @@ def maps_url(lat: float, lng: float) -> str:
 def compose_email(
     owner_name: str, body: SosAlertRequest, card_url: Optional[str]
 ) -> SosEmail:
-    # One line: a line break in the name would be rejected as a header in the subject.
     owner_name = " ".join(owner_name.split())
     occurred = body.occurred_at
     if occurred.tzinfo is None:
@@ -232,7 +285,7 @@ def compose_email(
 """.strip()
 
     return SosEmail(
-        subject=f"[SOS] {owner_name} cần hỗ trợ",
+        subject=SOS_EMAIL_SUBJECT,
         text_body="\n".join(lines),
         html_body=html_body,
     )
