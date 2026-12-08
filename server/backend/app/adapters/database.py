@@ -8,7 +8,6 @@ from sqlalchemy import create_engine
 from sqlalchemy.pool import NullPool
 from starlette.exceptions import HTTPException
 from fastapi.exceptions import RequestValidationError
-from pydantic import ValidationError
 
 from app.core.config import settings
 import app.models  # noqa: F401 — ensure all mappers register
@@ -18,7 +17,7 @@ logger = logging.getLogger(__name__)
 
 
 def _is_client_error(exc: BaseException) -> bool:
-    if isinstance(exc, (RequestValidationError, ValidationError)):
+    if isinstance(exc, RequestValidationError):
         return True
     return isinstance(exc, HTTPException) and exc.status_code < 500
 
@@ -40,12 +39,23 @@ def _build_async_engine_options(app_settings):
         "echo": app_settings.debug,
         "pool_pre_ping": True,
         "pool_recycle": 300,
+        "hide_parameters": True,
     }
     if app_settings.db_disable_pool:
         options["poolclass"] = NullPool
     else:
         options.update({"pool_size": 20, "max_overflow": 10})
     return options
+
+
+def _build_sync_engine_options():
+    return {
+        "pool_size": 20,
+        "max_overflow": 10,
+        "pool_pre_ping": True,
+        "pool_recycle": 300,
+        "hide_parameters": True,
+    }
 
 
 class _UnconfiguredEngine:
@@ -72,10 +82,7 @@ if settings.database_url:
     # Sync engine for Celery tasks
     sync_engine = create_engine(
         settings.database_url.replace("+asyncpg", ""),
-        pool_size=20,
-        max_overflow=10,
-        pool_pre_ping=True,
-        pool_recycle=300,
+        **_build_sync_engine_options(),
     )
 else:
     engine = _UnconfiguredEngine()
