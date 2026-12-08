@@ -126,7 +126,6 @@ class BackdropToneState(themeTone: GlassTone) {
             if (wait > 0L) delay(wait)
             // Requests that arrived while waiting are answered by this sample.
             requests.tryReceive()
-            // A failed read counts toward the interval too, so a backdrop that cannot be read is not retried every frame.
             lastSampleAt = now()
             val lightness = sample() ?: continue
             tone = nextGlassTone(tone, lightness)

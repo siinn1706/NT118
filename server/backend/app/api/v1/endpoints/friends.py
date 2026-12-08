@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.database import get_db
-from app.core.rate_limit import rate_limit_friend_request, user_rate_limiter
+from app.core.rate_limit import rate_limit_friend_request, rate_limit_friend_search
 from app.core.security import get_current_user
 from app.models.core import User
 from app.schemas.common import ErrorResponse
@@ -31,12 +31,6 @@ from app.services import friends as friends_svc
 from app.ws.handlers import manager as ws_manager
 
 router = APIRouter(prefix="/friends", tags=["Friends"])
-
-# People search is a cheap way to list who uses the app, so it is throttled per
-# user on top of the minimum query length.
-rate_limit_friend_search = user_rate_limiter(
-    max_requests=30, window_seconds=60, route_key="friend_search"
-)
 
 _ERRORS = {
     400: {"model": ErrorResponse},
@@ -169,15 +163,15 @@ async def cancel_request(
     dependencies=[Depends(rate_limit_friend_search)],
 )
 async def search_users(
-    # Queries shorter than SEARCH_MIN_LENGTH return an empty list rather than
-    # 422, so clients that search on every keystroke see "no results" instead
-    # of an error while the user is still typing.
     q: Annotated[
         str,
         Query(
             min_length=1,
             max_length=50,
-            description="Username or prefix; fewer than 3 characters returns no results",
+            description=(
+                "Username or prefix; fewer than "
+                f"{friends_svc.SEARCH_MIN_LENGTH} characters after trimming returns an empty list"
+            ),
         ),
     ],
     current_user: Annotated[User, Depends(get_current_user)],

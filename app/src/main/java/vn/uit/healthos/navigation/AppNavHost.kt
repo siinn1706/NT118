@@ -224,7 +224,7 @@ fun AppNavHost(
                 navigateTab(MealsRoute)
                 navController.navigate(SnapDestination)
             },
-            onOpenPpg = { navController.navigate(PpgRoute) },
+            onOpenPpg = { source -> navController.navigate(PpgRoute(source = source)) },
             onOpenMeds = { navigateTab(MedsRoute) },
             onOpenChat = { prompt -> navigateTab(ChatRoute(prompt = prompt)) },
         )
@@ -346,7 +346,7 @@ fun AppNavHost(
                                 onOpenFriends = { navController.navigate(FriendsRoute) },
                                 onOpenLeaderboard = { navController.navigate(LeaderboardRoute) },
                                 onOpenSafety = { navController.navigate(SafetyRoute) },
-                                onOpenPpg = { navController.navigate(PpgRoute) },
+                                onOpenPpg = { navController.navigate(PpgRoute()) },
                                 onOpenDesignGallery = { navController.navigate(DesignGalleryRoute) },
                                 onSignedOut = { navigateRoot(AuthRoute) },
                             )

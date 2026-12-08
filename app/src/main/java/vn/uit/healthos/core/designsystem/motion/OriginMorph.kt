@@ -61,6 +61,18 @@ fun originMorphOffset(origin: Rect, target: Rect, pathT: Float): Offset =
     jCurve(origin.center, target.center, pathT) - target.center
 
 /**
+ * Window-space bounds of the morphing platter at travel [pathT] as it travels along the J curve from [origin] to
+ * [target] and scales with [morphPlatterScale].
+ */
+fun morphPlatterRect(origin: Rect, target: Rect, pathT: Float): Rect {
+    val center = jCurve(origin.center, target.center, pathT)
+    val scale = morphPlatterScale(pathT)
+    val halfW = target.width * scale / 2f
+    val halfH = target.height * scale / 2f
+    return Rect(center.x - halfW, center.y - halfH, center.x + halfW, center.y + halfH)
+}
+
+/**
  * Layer block for a platter laid out at [target] (window coordinates) that grows out of [origin] (window coordinates):
  * it travels the J curve and scales with [morphPlatterScale] at [pathT]. Every value is read when the layer is
  * updated, so a running morph only redraws. Without an origin or a target the platter only scales in place.

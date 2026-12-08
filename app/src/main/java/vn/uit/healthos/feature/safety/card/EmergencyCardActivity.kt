@@ -12,6 +12,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import android.app.KeyguardManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -38,7 +39,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
@@ -46,7 +49,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.launch
 import vn.uit.healthos.R
 import vn.uit.healthos.core.designsystem.component.BentoCard
 import vn.uit.healthos.core.designsystem.component.PrimaryButton
@@ -54,7 +59,18 @@ import vn.uit.healthos.feature.safety.SafetyLocalState
 import vn.uit.healthos.feature.safety.SafetyPreferences
 import javax.inject.Inject
 
-/** Lock-screen-accessible Emergency Health Card with QR code and one-tap ICE call. */
+internal enum class EmergencyCardLockAction { SHOW, REQUEST_UNLOCK }
+
+internal object EmergencyCardLockPolicy {
+    fun decide(showWhenLockedEnabled: Boolean, isKeyguardLocked: Boolean): EmergencyCardLockAction =
+        if (showWhenLockedEnabled || !isKeyguardLocked) {
+            EmergencyCardLockAction.SHOW
+        } else {
+            EmergencyCardLockAction.REQUEST_UNLOCK
+        }
+}
+
+/** Emergency Health Card with QR code and one-tap ICE call; shows over lock screen only when opted in. */
 @AndroidEntryPoint
 class EmergencyCardActivity : ComponentActivity() {
 
@@ -66,17 +82,53 @@ class EmergencyCardActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setShowWhenLocked(true)
-        setTurnScreenOn(true)
         enableEdgeToEdge()
+
+        // The card stays hidden until the lock-screen opt-in is read. Until then the window is not allowed over the
+        // keyguard either, so nothing flashes on a locked screen.
+        var unlocked by mutableStateOf(false)
+
+        lifecycleScope.launch {
+            val showWhenLocked = safetyPreferences.current().showCardOnLockScreen
+            setShowWhenLocked(showWhenLocked)
+            setTurnScreenOn(showWhenLocked)
+
+            val keyguard = getSystemService(KeyguardManager::class.java)
+            val action = EmergencyCardLockPolicy.decide(
+                showWhenLockedEnabled = showWhenLocked,
+                isKeyguardLocked = keyguard?.isKeyguardLocked == true,
+            )
+            when {
+                action == EmergencyCardLockAction.SHOW -> unlocked = true
+                keyguard == null -> finish()
+                else -> keyguard.requestDismissKeyguard(
+                    this@EmergencyCardActivity,
+                    object : KeyguardManager.KeyguardDismissCallback() {
+                        override fun onDismissSucceeded() {
+                            unlocked = true
+                        }
+
+                        override fun onDismissCancelled() {
+                            finish()
+                        }
+
+                        override fun onDismissError() {
+                            finish()
+                        }
+                    },
+                )
+            }
+        }
 
         setContent {
             SafetyGlassRoot(preferencesRepository, alert = false) {
-                val local by safetyPreferences.state.collectAsStateWithLifecycle(initialValue = SafetyLocalState())
-                EmergencyCardScreen(
-                    local = local,
-                    onClose = { finish() },
-                )
+                if (unlocked) {
+                    val local by safetyPreferences.state.collectAsStateWithLifecycle(initialValue = SafetyLocalState())
+                    EmergencyCardScreen(
+                        local = local,
+                        onClose = { finish() },
+                    )
+                }
             }
         }
     }

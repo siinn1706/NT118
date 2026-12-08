@@ -31,9 +31,9 @@ async def steps_leaderboard(
 ) -> LeaderboardResponse:
     """Days are local days in Asia/Ho_Chi_Minh; a week starts on Monday.
 
-    Users who set `leaderboard_visibility` to `off` are hidden (the caller still
-    sees the board, with `me` null). The global board only lists users who opted
-    in with `global`.
+    New users default to `off` (opt-in) and remain hidden until they choose
+    `friends` or `global` (the caller still sees the board, with `me` null).
+    The global board only lists users who opted in with `global`.
     """
     board = await leaderboard_svc.steps_leaderboard(db, current_user.id, period, scope, limit)
     return LeaderboardResponse(data=board)

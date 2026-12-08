@@ -5,8 +5,7 @@ Business rules:
   * Sending a request when the other side already has a pending request to you
     accepts it instead of creating a second one.
   * A declined request may be re-sent: the same row flips back to pending with
-    the new sender as requester. The sender who was declined must wait
-    ``RESEND_COOLDOWN`` first; the person who declined may send at any time.
+    the new sender as requester.
   * Accepting a request ensures a direct conversation exists with both members
     accepted, so friends never go through the stranger-request flow.
 """
@@ -40,7 +39,12 @@ from app.schemas.social import (
 )
 from app.services import chat as chat_svc
 from app.services import notifications as notifications_svc
-from app.services.user_visibility import LIKE_ESCAPE_CHAR, discoverable_user_clause, escape_like
+from app.services.user_visibility import (
+    LIKE_ESCAPE_CHAR,
+    SEARCH_MIN_LENGTH,
+    discoverable_user_clause,
+    escape_like,
+)
 from app.ws.handlers import manager as ws_manager
 
 logger = logging.getLogger(__name__)
@@ -52,11 +56,7 @@ BLOCKED = FriendshipStatusEnum.BLOCKED.value
 
 NOTIFICATION_KIND_SOCIAL = "social"
 SEARCH_LIMIT_MAX = 20
-# How long a declined sender waits before asking the same person again, so a
-# "no" cannot be answered with an immediate stream of new requests.
-RESEND_COOLDOWN = datetime.timedelta(days=7)
-# A one- or two-letter prefix would page through every username in the app.
-SEARCH_MIN_LENGTH = 3
+DECLINE_COOLDOWN = datetime.timedelta(days=7)
 
 _NOTIFICATION_TEXT = {
     "en": {
@@ -411,18 +411,25 @@ async def send_request(
         await db.refresh(existing)
         return existing, True
 
-    if (
-        existing.requester_id == requester_id
-        and existing.responded_at is not None
-        and _now() - existing.responded_at < RESEND_COOLDOWN
-    ):
-        raise ApiException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            code="FRIEND_REQUEST_COOLDOWN",
-            message="This person declined your request recently. Try again later.",
-        )
+    # Declined earlier: enforce cooldown for the original requester before re-opening.
+    if existing.requester_id == requester_id:
+        declined_at = existing.responded_at or existing.updated_at
+        if declined_at is not None:
+            if declined_at.tzinfo is None:
+                declined_at = declined_at.replace(tzinfo=datetime.timezone.utc)
+            elapsed = _now() - declined_at
+            if elapsed < DECLINE_COOLDOWN:
+                retry_after_s = max(1, int((DECLINE_COOLDOWN - elapsed).total_seconds()))
+                raise ApiException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    code="FRIEND_REQUEST_COOLDOWN",
+                    message=(
+                        "You cannot re-send a friend request to this user yet. "
+                        "Please wait 7 days after a decline."
+                    ),
+                    details=f"retry_after_s={retry_after_s}",
+                )
 
-    # Declined earlier: re-open the same row with the new sender as requester.
     existing.requester_id = requester_id
     existing.addressee_id = target.id
     existing.status = PENDING

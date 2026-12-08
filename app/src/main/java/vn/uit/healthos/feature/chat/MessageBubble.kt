@@ -94,7 +94,7 @@ fun MessageBubble(
                 message.attachmentUrls.forEach { url ->
                     AsyncImage(
                         model = url,
-                        contentDescription = null,
+                        contentDescription = stringResource(R.string.chat_attached_image_cd),
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .fillMaxWidth()

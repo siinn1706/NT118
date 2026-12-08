@@ -1,11 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-   Android 12+ ignores allowBackup="false" for device-to-device transfer, so every domain is excluded here as well.
-   The app holds health records, SOS payloads with GPS, direct messages and the emergency card link (a bearer secret);
-   none of it may leave the device. A fresh install signs in and syncs from the server instead.
+    Nothing leaves the device, neither through cloud backup nor through device-to-device transfer. The app stores
+    health records, SOS payloads with GPS coordinates, the emergency card share link and a Tink keyset whose
+    Android Keystore key never moves, so a copy on another phone would leak data and fail to decrypt the session.
+    The server holds the account data; a new phone signs in and syncs instead.
+    See https://developer.android.com/about/versions/12/backup-restore#xml-changes
 -->
 <data-extraction-rules>
-    <cloud-backup>
+    <cloud-backup disableIfNoEncryptionCapabilities="true">
         <exclude domain="root" path="." />
         <exclude domain="file" path="." />
         <exclude domain="database" path="." />

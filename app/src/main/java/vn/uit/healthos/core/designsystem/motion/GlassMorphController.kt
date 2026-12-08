@@ -109,8 +109,8 @@ class GlassMorphController(
     /** Squash of the trigger during the close recoil: 1 at rest, [ImpactScale] at the peak. */
     val triggerImpactScale: Float get() = 1f - (1f - ImpactScale) * recoil
 
-    /** Smooth-union radius joining the platter to the trigger: full while they touch, gone halfway through. */
-    val blendRadius: Dp get() = morphBlendRadius(path.value)
+    /** Smooth-union radius joining the platter to the trigger: full while they touch, gone halfway through, 0 with reduced motion. */
+    val blendRadius: Dp get() = if (reducedMotion) 0.dp else morphBlendRadius(path.value)
 
     /** Current [GlassMorphPhase]. */
     val phase: GlassMorphPhase get() = morphPhase(isOpen, path.value, path.isRunning || fade.isRunning)

@@ -43,7 +43,8 @@ class ChatStreamInterruptionTest {
         override suspend fun getOrCreateAiConversation() = DataEnvelope(ConversationDto(id = "conv"))
         override suspend fun getMessages(conversationId: String, before: String?, limit: Int) =
             MessageListResponseDto(data = emptyList(), hasMore = false, nextCursor = null)
-        override suspend fun uploadImage(image: MultipartBody.Part): DataEnvelope<ChatAttachmentDto> = error("unused")
+        override suspend fun uploadImage(image: MultipartBody.Part, conversationId: String?): DataEnvelope<ChatAttachmentDto> =
+            error("unused")
         override suspend fun createReminder(body: QuickReminderCreateBody): DataEnvelope<QuickReminderDto> =
             error("unused")
     }

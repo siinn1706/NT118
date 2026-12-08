@@ -4,14 +4,7 @@
 
 Requires an authenticated session. Idempotent on `client_event_id` for 24
 hours, so the phone's offline outbox can retry freely; at most 3 new alerts
-per user every 10 minutes.
-
-Emails are also capped per account per day and system-wide per hour
-(`SOS_EMAIL_DAILY_CAP_PER_USER`, `SOS_EMAIL_HOURLY_CAP_GLOBAL`). Past a cap the
-request still succeeds with fewer emails, so the phone's SMS path never waits
-on it. `emailed` counts the emails queued for sending when the response is
-built; they go out in a background task after it, and a delivery failure is
-only logged.
+per user every 10 minutes and, by default, 10 emailed alerts per user a day.
 """
 from __future__ import annotations
 
@@ -33,6 +26,29 @@ from app.services import emergency_sos as sos_svc
 from app.services.audit import audit
 
 router = APIRouter(prefix="/emergency", tags=["Emergency SOS"])
+
+
+async def _audit_alert(
+    db: AsyncSession,
+    request: Request,
+    user: User,
+    body: SosAlertRequest,
+    result: SosAlertResult,
+) -> None:
+    """Record that an SOS was raised; counts and flags only, never the location."""
+    await audit(
+        db=db,
+        event_type=AuditEventTypeEnum.EMERGENCY_SOS_SENT,
+        user_id=user.id,
+        request=request,
+        details={
+            "trigger": body.trigger,
+            "delivery": result.delivery,
+            "emailed": result.emailed,
+            "skipped_no_email": result.skipped_no_email,
+            "has_location": body.lat is not None and body.lng is not None,
+        },
+    )
 
 
 @router.post(
@@ -59,44 +75,33 @@ async def send_sos_alert(
 
     owner_name, contacts = await sos_svc.load_owner(db, current_user)
     recipients, skipped = sos_svc.split_contacts(contacts)
-    result = SosAlertResult(emailed=len(recipients), skipped_no_email=skipped)
+    if not sos_svc.is_smtp_configured():
+        # Nothing is claimed, so a retry after SMTP is configured still sends;
+        # the attempt itself is still recorded.
+        unavailable = SosAlertResult(emailed=0, skipped_no_email=skipped, delivery="unavailable")
+        await _audit_alert(db, request, current_user, body, unavailable)
+        return SosAlertResponse(data=unavailable)
+    result = SosAlertResult(
+        emailed=len(recipients), skipped_no_email=skipped, delivery="queued"
+    )
 
     if not await sos_svc.claim_event(redis, current_user.id, body.client_event_id, result):
         # A concurrent retry of the same event won the claim and sends the emails.
         stored = await sos_svc.previous_result(redis, current_user.id, body.client_event_id)
         return SosAlertResponse(data=stored or result)
 
-    # From here on, any failure releases the claim (and the rate slot and email
-    # budget) so the phone's retry of this event sends the alert instead of
-    # replaying a result.
+    # From here on, any failure releases the claim (and the rate slot) so the
+    # phone's retry of this event sends the alert instead of replaying a result.
     slot_taken = False
-    budget = 0
+    has_recipients = bool(recipients)
     try:
-        await sos_svc.take_rate_slot(redis, current_user.id)
+        await sos_svc.take_rate_slot(redis, current_user.id, has_recipients=has_recipients)
         slot_taken = True
-        budget = await sos_svc.take_email_budget(redis, current_user.id, len(recipients))
-        capped = len(recipients) - budget
-        if capped:
-            recipients = recipients[:budget]
-            result = SosAlertResult(emailed=budget, skipped_no_email=skipped)
-            await sos_svc.update_result(redis, current_user.id, body.client_event_id, result)
         email = None
         if recipients:
             card_url = await sos_svc.verified_card_url(db, current_user.id, body.card_url)
             email = sos_svc.compose_email(owner_name, body, card_url)
-        await audit(
-            db=db,
-            event_type=AuditEventTypeEnum.EMERGENCY_SOS_SENT,
-            user_id=current_user.id,
-            request=request,
-            details={
-                "trigger": body.trigger,
-                "emailed": result.emailed,
-                "skipped_no_email": result.skipped_no_email,
-                "capped_emails": capped,
-                "has_location": body.lat is not None and body.lng is not None,
-            },
-        )
+        await _audit_alert(db, request, current_user, body, result)
     except sos_svc.SosRateLimited as exc:
         await sos_svc.release_event(redis, current_user.id, body.client_event_id)
         raise ApiException(
@@ -104,12 +109,12 @@ async def send_sos_alert(
             code="RATE_LIMITED",
             message="Too many SOS alerts. Please call your contacts directly.",
             details=f"retry_after_s={exc.retry_after_s}",
+            headers={"Retry-After": str(exc.retry_after_s)},
         ) from exc
     except Exception:
         await sos_svc.release_event(redis, current_user.id, body.client_event_id)
         if slot_taken:
-            await sos_svc.release_rate_slot(redis, current_user.id)
-        await sos_svc.release_email_budget(redis, current_user.id, budget)
+            await sos_svc.release_rate_slot(redis, current_user.id, has_recipients=has_recipients)
         raise
 
     if email is not None:

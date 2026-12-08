@@ -94,6 +94,9 @@ class Settings(BaseSettings):
     # Backwards-compatible aliases (e.g. other repos / old .env keys)
     smtp_pass: str | None = None  # SMTP_PASS
     from_email: str | None = None  # FROM_EMAIL
+    # SOS alert caps count alerts (one per SOS event), not emails.
+    sos_daily_alert_cap: int = 10
+    sos_global_hourly_alert_cap: int = 50
 
     # Security / JWT
     secret_key: str = ""
@@ -138,12 +141,6 @@ class Settings(BaseSettings):
     # production this MUST be the canonical https origin so paramedics
     # don't end up with broken http:// QRs.
     app_url: str = "http://localhost:3000"
-    # SOS alert emails go to contacts the owner typed and nobody confirmed, so
-    # they are capped per account per day and system-wide per hour. Past a cap
-    # the SOS still succeeds and reports fewer emails; the phone's SMS is not
-    # affected.
-    sos_email_daily_cap_per_user: int = 30
-    sos_email_hourly_cap_global: int = 200
     # ── AI chat orchestrator ──────────────────────────────────────────────
     ai_worker_timeout_seconds: float = 30.0
     meal_analysis_worker_timeout_seconds: float = 120.0
@@ -153,6 +150,8 @@ class Settings(BaseSettings):
     ai_chat_user_rate_per_minute: int = 10
     ai_chat_max_concurrent_per_user: int = 1
     ai_chat_streaming_enabled: bool = True
+    # Forward chat image attachments to the vision model. Unset means enabled; false keeps chat text-only.
+    ai_vision_enabled: bool | None = None
     medical_rag_enabled: bool = True
     medical_rag_top_k: int = 3
     medical_rag_candidate_limit: int = 200

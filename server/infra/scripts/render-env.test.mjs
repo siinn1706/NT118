@@ -134,6 +134,26 @@ test("backend rendering defaults missing DB_DISABLE_POOL for existing master env
   assert.match(backend.content, /DB_DISABLE_POOL=false/);
 });
 
+test("backend rendering passes the vision switch and SOS alert caps through", () => {
+  const root = makeTempRoot();
+  const defaults = loadExampleEnv();
+  delete defaults.AI_VISION_ENABLED;
+  delete defaults.SOS_DAILY_ALERT_CAP;
+  delete defaults.SOS_GLOBAL_HOURLY_ALERT_CAP;
+
+  assert.doesNotThrow(() => validateEnv(defaults, ["backend"]));
+  const [backend] = renderTargets(defaults, ["backend"], root);
+  assert.match(backend.content, /^AI_VISION_ENABLED=true$/m);
+  assert.match(backend.content, /^SOS_DAILY_ALERT_CAP=10$/m);
+  assert.match(backend.content, /^SOS_GLOBAL_HOURLY_ALERT_CAP=50$/m);
+
+  const custom = loadExampleEnv({ AI_VISION_ENABLED: "false", SOS_DAILY_ALERT_CAP: "5", SOS_GLOBAL_HOURLY_ALERT_CAP: "20" });
+  const [customBackend] = renderTargets(custom, ["backend"], makeTempRoot());
+  assert.match(customBackend.content, /^AI_VISION_ENABLED=false$/m);
+  assert.match(customBackend.content, /^SOS_DAILY_ALERT_CAP=5$/m);
+  assert.match(customBackend.content, /^SOS_GLOBAL_HOURLY_ALERT_CAP=20$/m);
+});
+
 test("mobile rendering defaults missing public URLs to blank emulator local values", () => {
   const root = makeTempRoot();
   const env = loadExampleEnv();

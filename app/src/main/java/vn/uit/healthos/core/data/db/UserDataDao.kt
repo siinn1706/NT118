@@ -15,6 +15,17 @@ abstract class UserDataDao {
     @Query("DELETE FROM outbox WHERE type NOT IN (:keepTypes)")
     protected abstract suspend fun clearOutboxExcept(keepTypes: List<String>)
 
+    @Query("DELETE FROM outbox WHERE type IN (:keptTypes) AND (owner_user_id IS NULL OR owner_user_id != :userId)")
+    protected abstract suspend fun deleteKeptOutboxNotOwnedBy(keptTypes: List<String>, userId: String)
+
+    /**
+     * Deletes kept outbox items (see [OutboxRetention]) that [userId] does not own, so an SOS queued for a previous
+     * account, or for nobody, can never be sent under [userId]'s session.
+     */
+    open suspend fun clearKeptOutboxNotOwnedBy(userId: String) {
+        deleteKeptOutboxNotOwnedBy(OutboxRetention.SESSION_INDEPENDENT_TYPES, userId)
+    }
+
     @Query("DELETE FROM dashboard_cache")
     protected abstract suspend fun clearDashboardCache()
 

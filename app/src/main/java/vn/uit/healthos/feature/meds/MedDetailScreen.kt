@@ -63,9 +63,7 @@ fun MedDetailScreen(
             title = stringResource(R.string.meds_refill_dialog_title),
             confirmLabel = stringResource(R.string.action_save),
             onConfirm = {
-                // The dialog only starts closing once it leaves the composition, so a second confirm in the same frame
-                // is dropped here and the refill is submitted once.
-                if (showRefillDialog && refillQty != null && refillQty > 0) {
+                if (refillQty != null && refillQty > 0) {
                     showRefillDialog = false
                     onRefill(refillQty)
                 }

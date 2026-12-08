@@ -36,13 +36,11 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -51,12 +49,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.dismiss
@@ -73,6 +70,7 @@ import vn.uit.healthos.core.designsystem.glass.LocalGlassColors
 import vn.uit.healthos.core.designsystem.glass.LocalGlassOverlayHost
 import vn.uit.healthos.core.designsystem.glass.LocalInsideGlass
 import vn.uit.healthos.core.designsystem.glass.concentricRadius
+import vn.uit.healthos.core.designsystem.glass.glassDensity
 import vn.uit.healthos.core.designsystem.glass.liquidGlass
 import vn.uit.healthos.core.designsystem.glass.rememberInteractiveHighlight
 import vn.uit.healthos.core.designsystem.motion.GlassMorphAnchor
@@ -82,8 +80,13 @@ import vn.uit.healthos.core.designsystem.motion.glassMorphAnchor
 import vn.uit.healthos.core.designsystem.motion.rememberGlassMorphAnchor
 import vn.uit.healthos.core.designsystem.motion.rememberGlassMorphController
 import vn.uit.healthos.core.designsystem.motion.morphContentAlpha
+import vn.uit.healthos.core.designsystem.motion.morphNeckRadiusPx
+import vn.uit.healthos.core.designsystem.motion.morphPlatterRect
+import vn.uit.healthos.core.designsystem.motion.morphPlatterScale
 import vn.uit.healthos.core.designsystem.motion.originMorphLayer
 import vn.uit.healthos.core.designsystem.motion.placeBesideAnchor
+import vn.uit.healthos.core.designsystem.motion.sdfMorphNeck
+import vn.uit.healthos.core.designsystem.theme.LocalReducedMotion
 import kotlin.math.roundToInt
 
 private val PopoverRadius = 28.dp
@@ -146,7 +149,6 @@ private fun PopoverHost(
                     paneTitle = paneTitle,
                     onDismissRequest = onDismissRequest,
                     active = true,
-                    isOpen = { controller.isOpen },
                     modifier = modifier.liquidGlass(PopoverShape, GlassStyle.Chrome),
                     contentAlpha = null,
                     content = content,
@@ -189,6 +191,10 @@ private fun PopoverOverlay(
     val morphLayer = remember(controller, anchor) {
         originMorphLayer(origin = { anchor.boundsInWindow() }, target = { target.value }, pathT = { controller.pathT })
     }
+    val density = LocalDensity.current
+    val reducedMotion = controller.reducedMotion || LocalReducedMotion.current
+    val popoverRadiusPx = with(density) { PopoverRadius.toPx() }
+    val maxNeckRadiusPx = with(density) { GlassMorphController.MaxBlendRadius.toPx() }
     val insets = WindowInsets.safeDrawing
 
     Box(
@@ -213,13 +219,31 @@ private fun PopoverOverlay(
             }
             .clearAndSetSemantics {},
     )
+    if (!reducedMotion) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .sdfMorphNeck(
+                    trigger = { anchor.boundsInWindow()?.translate(-overlayOrigin.value) },
+                    platter = {
+                        val originOffset = overlayOrigin.value
+                        val from = anchor.boundsInWindow()?.translate(-originOffset)
+                        val to = target.value?.translate(-originOffset)
+                        if (from != null && to != null) morphPlatterRect(from, to, controller.pathT) else null
+                    },
+                    platterCornerRadiusPx = { popoverRadiusPx * morphPlatterScale(controller.pathT) },
+                    blendRadiusPx = { morphNeckRadiusPx(controller.pathT, maxNeckRadiusPx, reducedMotion = false) },
+                    density = { glassDensity(controller.glassProgress) },
+                )
+                .clearAndSetSemantics {},
+        )
+    }
     Layout(
         content = {
             PopoverPanel(
                 paneTitle = paneTitle,
                 onDismissRequest = onDismissRequest,
                 active = active,
-                isOpen = { controller.isOpen },
                 modifier = modifier.glassMaterialize(
                     progress = glassProgress,
                     shape = PopoverShape,
@@ -267,7 +291,6 @@ private fun PopoverPanel(
     paneTitle: String,
     onDismissRequest: () -> Unit,
     active: Boolean,
-    isOpen: () -> Boolean,
     modifier: Modifier,
     contentAlpha: (() -> Float)?,
     content: @Composable ColumnScope.() -> Unit,
@@ -275,7 +298,6 @@ private fun PopoverPanel(
     val focusRequester = remember { FocusRequester() }
     LaunchedEffect(focusRequester) { runCatching { focusRequester.requestFocus() } }
     CompositionLocalProvider(
-        LocalOverlayOpen provides isOpen,
         LocalContentColor provides MaterialTheme.colorScheme.onSurface,
         LocalInsideGlass provides true,
         LocalContainerRadius provides concentricRadius(PopoverRadius, PopoverPadding),
@@ -284,6 +306,7 @@ private fun PopoverPanel(
             modifier = Modifier
                 .widthIn(min = PopoverMinWidth, max = PopoverMaxWidth)
                 .then(modifier)
+                // Closing: no touch, key or accessibility action reaches an item, so none fires twice.
                 .inertWhileClosing(active)
                 .semantics {
                     this.paneTitle = paneTitle
@@ -323,14 +346,13 @@ fun GlassMenuItem(
 ) {
     val highlight = rememberInteractiveHighlight()
     val color = if (destructive) MaterialTheme.colorScheme.error else LocalContentColor.current
-    val isOpen = LocalOverlayOpen.current
     Row(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
             .clip(MenuItemShape)
             .then(highlight.modifier)
-            .clickable(interactionSource = null, indication = null, role = Role.Button, onClick = runWhileOpen(isOpen, onClick))
+            .clickable(interactionSource = null, indication = null, role = Role.Button, onClick = onClick)
             .then(highlight.gestureModifier)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -384,36 +406,3 @@ fun GlassToolbarMenuItem(
 }
 
 private val ToolbarRecoilDirection = Offset(0.6f, -0.8f)
-
-/**
- * Whether the overlay around the reader is still open, read when an action fires rather than when it was composed.
- * Outside a glass overlay it is always open.
- */
-internal val LocalOverlayOpen = staticCompositionLocalOf<() -> Boolean> { { true } }
-
-/**
- * [action], run only while [isOpen] still says the overlay is open. An overlay closes synchronously before its close
- * animation plays, so a second activation that arrives during that animation (a quick second tap, a TalkBack double
- * tap, a keyboard Enter) is dropped instead of running the action again.
- */
-internal fun runWhileOpen(isOpen: () -> Boolean, action: () -> Unit): () -> Unit = { if (isOpen()) action() }
-
-/**
- * While an overlay closes ([active] false) its panel no longer reacts by any route: touches are taken before any
- * control sees them, key events are swallowed, its controls leave the accessibility tree (so TalkBack cannot activate
- * them) and the panel cannot take focus.
- */
-internal fun Modifier.inertWhileClosing(active: Boolean): Modifier =
-    if (active) {
-        this
-    } else {
-        this
-            .pointerInput(Unit) {
-                awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial).consume()
-                }
-            }
-            .onPreviewKeyEvent { true }
-            .clearAndSetSemantics {}
-            .focusProperties { canFocus = false }
-    }

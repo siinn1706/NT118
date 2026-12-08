@@ -53,6 +53,18 @@ class PreferenceSyncPolicyTest {
     }
 
     @Test
+    fun `leaderboard visibility is off until the server or the user says otherwise`() {
+        assertEquals(LeaderboardVisibility.OFF, LeaderboardVisibility.Default)
+        assertEquals(LeaderboardVisibility.OFF, ProfileUiState().leaderboardVisibility)
+
+        val withoutField = PreferenceSyncPolicy.adopt(UserPreferenceDto(), PendingPreferences())
+        assertNull(withoutField.leaderboardVisibility)
+
+        val stored = PreferenceSyncPolicy.adopt(UserPreferenceDto(leaderboardVisibility = "friends"), PendingPreferences())
+        assertEquals(LeaderboardVisibility.FRIENDS, stored.leaderboardVisibility)
+    }
+
+    @Test
     fun `patch body carries only the pending fields`() {
         assertNull(PreferenceSyncPolicy.patchBody(PendingPreferences()))
 

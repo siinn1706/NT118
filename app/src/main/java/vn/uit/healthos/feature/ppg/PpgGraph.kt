@@ -5,16 +5,17 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
+import androidx.navigation.toRoute
 import vn.uit.healthos.navigation.PpgRoute
 import vn.uit.healthos.navigation.SharedBoundsScreen
-import vn.uit.healthos.navigation.SharedScreens
 
 fun NavGraphBuilder.ppgGraph(onBack: () -> Unit) {
     composable<PpgRoute> { entry ->
         val viewModel: PpgViewModel = hiltViewModel()
         val state by viewModel.state.collectAsStateWithLifecycle()
+        val source = entry.toRoute<PpgRoute>().source
 
-        SharedBoundsScreen(entry, SharedScreens.PPG) {
+        SharedBoundsScreen(entry, source) {
             PpgScreen(
                 state = state,
                 onStart = viewModel::startMeasurement,
