@@ -58,7 +58,7 @@ data class EditableMealItem(
 
 data class AnalysisDraftUi(
     val mealId: String?,
-    val photoUri: Uri?,
+    val photoPreview: MealPhotoPreview?,
     val dishName: String,
     val mealType: String = "lunch",
     val caloriesText: String,
@@ -89,7 +89,7 @@ data class MealsUiState(
     /** Manual-entry validation or save failure. */
     val errorMessage: UiText? = null,
     // Snap & Poll
-    val capturedPhotoUri: Uri? = null,
+    val capturedPhotoPreview: MealPhotoPreview? = null,
     val analyzing: Boolean = false,
     val analysisError: UiText? = null,
     val analysisDraft: AnalysisDraftUi? = null,
@@ -179,26 +179,43 @@ class MealsViewModel @Inject constructor(
 
     fun analyzePhoto(context: Context, uri: Uri) {
         analysisJob?.cancel()
+        val cacheDir = context.cacheDir
         analysisJob = viewModelScope.launch {
             _state.update {
                 it.copy(
-                    capturedPhotoUri = uri,
+                    capturedPhotoPreview = null,
                     analyzing = true,
                     analysisError = null,
                     analysisDraft = null,
                 )
             }
-            val bytes = ImageDownscaler.downscaleToJpegBytes(context, uri)
+            val bytes = try {
+                ImageDownscaler.downscaleToJpegBytes(context, uri)
+            } finally {
+                withContext(NonCancellable + Dispatchers.IO) {
+                    MealPhotoCache.deleteTempUri(cacheDir, uri)
+                }
+            }
             if (bytes == null) {
                 _state.update { it.copy(analyzing = false, analysisError = UiText.Res(R.string.meals_error_photo_unreadable)) }
                 return@launch
             }
+            val preview = MealPhotoPreview(bytes)
+            _state.update { it.copy(capturedPhotoPreview = preview) }
             // The upload creates a server meal. Let it finish even if the user cancels, so that meal can be deleted.
             val jobRes = withContext(NonCancellable) { repository.uploadMealPhoto(bytes) }
             val started = when (jobRes) {
                 is ApiResult.Success -> jobRes.data
                 is ApiResult.Failure -> {
-                    if (isActive) _state.update { it.copy(analyzing = false, analysisError = jobRes.error.toUiText()) }
+                    if (isActive) {
+                        _state.update {
+                            it.copy(
+                                capturedPhotoPreview = null,
+                                analyzing = false,
+                                analysisError = jobRes.error.toUiText(),
+                            )
+                        }
+                    }
                     return@launch
                 }
             }
@@ -214,7 +231,7 @@ class MealsViewModel @Inject constructor(
                     val nr = polled.response.nutritionResult ?: polled.response.result
                     val draft = buildDraftFromResult(
                         mealId = polled.response.mealId ?: started.mealId,
-                        photoUri = uri,
+                        photoPreview = preview,
                         nr = nr,
                     )
                     _state.update { it.copy(analyzing = false, analysisDraft = draft, draftError = null) }
@@ -223,11 +240,17 @@ class MealsViewModel @Inject constructor(
                 is MealPollOutcome.Failed -> {
                     discardServerMeal(started.mealId)
                     val error = polled.error?.toUiText() ?: UiText.Res(R.string.meals_error_analysis_failed)
-                    _state.update { it.copy(analyzing = false, analysisError = error) }
+                    _state.update { it.copy(capturedPhotoPreview = null, analyzing = false, analysisError = error) }
                 }
                 MealPollOutcome.Timeout -> {
                     discardServerMeal(started.mealId)
-                    _state.update { it.copy(analyzing = false, analysisError = UiText.Res(R.string.meals_error_analysis_timeout)) }
+                    _state.update {
+                        it.copy(
+                            capturedPhotoPreview = null,
+                            analyzing = false,
+                            analysisError = UiText.Res(R.string.meals_error_analysis_timeout),
+                        )
+                    }
                 }
             }
         }
@@ -236,7 +259,7 @@ class MealsViewModel @Inject constructor(
     /** Stops the running analysis; its coroutine deletes the server meal the upload created. */
     fun cancelAnalysis() {
         analysisJob?.cancel()
-        _state.update { it.copy(analyzing = false, analysisError = null) }
+        _state.update { it.copy(capturedPhotoPreview = null, analyzing = false, analysisError = null) }
     }
 
     /** Deletes an abandoned photo meal, finishing even when the calling coroutine is being cancelled. */
@@ -372,6 +395,7 @@ class MealsViewModel @Inject constructor(
             _state.update {
                 it.copy(
                     saving = false,
+                    capturedPhotoPreview = null,
                     analysisDraft = null,
                     infoMessage = if (queuedOffline) UiText.Res(R.string.meals_info_saved_offline) else null,
                 )
@@ -383,7 +407,7 @@ class MealsViewModel @Inject constructor(
 
     fun discardAnalysisDraft() {
         val mealId = _state.value.analysisDraft?.mealId
-        _state.update { it.copy(analysisDraft = null, draftError = null) }
+        _state.update { it.copy(capturedPhotoPreview = null, analysisDraft = null, draftError = null) }
         if (mealId != null) {
             viewModelScope.launch { discardServerMeal(mealId) }
         }
@@ -523,7 +547,7 @@ class MealsViewModel @Inject constructor(
 
     private fun buildDraftFromResult(
         mealId: String?,
-        photoUri: Uri?,
+        photoPreview: MealPhotoPreview?,
         nr: NutritionResultDto?,
     ): AnalysisDraftUi {
         val baseCalories = nr?.calories ?: 0.0
@@ -560,7 +584,7 @@ class MealsViewModel @Inject constructor(
         }
         return AnalysisDraftUi(
             mealId = mealId,
-            photoUri = photoUri,
+            photoPreview = photoPreview,
             dishName = nr?.dishName.orEmpty().ifBlank { "Món ăn nhận diện" },
             mealType = nr?.mealType ?: "lunch",
             caloriesText = baseCalories.toInt().toString(),

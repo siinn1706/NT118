@@ -85,9 +85,9 @@ fun AnalysisResultScreen(
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            draft.photoUri?.let { uri ->
+            draft.photoPreview?.let { preview ->
                 AsyncImage(
-                    model = uri,
+                    model = preview.bytes,
                     contentDescription = draft.dishName,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier

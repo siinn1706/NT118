@@ -60,7 +60,6 @@ import vn.uit.healthos.core.designsystem.component.DetailScaffold
 import vn.uit.healthos.core.designsystem.component.PrimaryButton
 import vn.uit.healthos.core.designsystem.component.SecondaryButton
 import vn.uit.healthos.core.ui.asString
-import java.io.File
 
 @Composable
 fun SnapScreen(
@@ -115,10 +114,10 @@ fun SnapScreen(
                 // The captured photo is recorded as a layer so the glass panel frosts and refracts it directly,
                 // instead of a blurred copy under a scrim and an opaque card.
                 val photoLayer = rememberLayerBackdrop()
-                val photoUri = state.capturedPhotoUri
-                photoUri?.let { uri ->
+                val photoPreview = state.capturedPhotoPreview
+                photoPreview?.let { preview ->
                     AsyncImage(
-                        model = uri,
+                        model = preview.bytes,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
@@ -135,7 +134,7 @@ fun SnapScreen(
                         modifier = Modifier
                             .padding(24.dp)
                             .then(
-                                if (photoUri != null) {
+                                if (photoPreview != null) {
                                     Modifier.liquidGlass(
                                         GlassTokens.CardShape,
                                         GlassStyle.Material,
@@ -249,7 +248,7 @@ fun SnapScreen(
                                 text = stringResource(R.string.meals_capture_action),
                                 onClick = {
                                     captureFailed = false
-                                    val file = File(context.cacheDir, "meal_${System.currentTimeMillis()}.jpg")
+                                    val file = MealPhotoCache.newTempFile(context.cacheDir)
                                     val opts = ImageCapture.OutputFileOptions.Builder(file).build()
                                     imageCapture.takePicture(
                                         opts,
@@ -261,6 +260,7 @@ fun SnapScreen(
 
                                             override fun onError(exc: ImageCaptureException) {
                                                 Log.w("SnapScreen", "Photo capture failed", exc)
+                                                MealPhotoCache.deleteTempFile(context.cacheDir, file)
                                                 captureFailed = true
                                             }
                                         },
