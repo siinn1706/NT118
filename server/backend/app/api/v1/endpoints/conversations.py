@@ -1057,7 +1057,14 @@ async def transfer_ownership(
     dependencies=[Depends(rate_limit_user_lookup)],
 )
 async def lookup_users(
-    q: Annotated[str, Query(min_length=1, max_length=100, description="Search query")],
+    q: Annotated[
+        str,
+        Query(
+            min_length=1,
+            max_length=100,
+            description="Search query; fewer than 3 characters after trimming returns an empty list",
+        ),
+    ],
     current_user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
     limit: Annotated[int, Query(ge=1, le=20)] = 10,

@@ -36,7 +36,12 @@ from app.schemas.chat import (
     ReplyPreviewDTO,
     UserLookupResult,
 )
-from app.services.user_visibility import LIKE_ESCAPE_CHAR, discoverable_user_clause, escape_like
+from app.services.user_visibility import (
+    LIKE_ESCAPE_CHAR,
+    SEARCH_MIN_LENGTH,
+    discoverable_user_clause,
+    escape_like,
+)
 
 AI_CONVERSATION_TITLE = "HealthOS AI Assistant"
 
@@ -1477,7 +1482,7 @@ async def lookup_users(
     accounts and actively banned accounts are never returned.
     """
     needle = query.strip()
-    if not needle:
+    if len(needle) < SEARCH_MIN_LENGTH:
         return []
     pattern = f"%{escape_like(needle)}%"
     exact_email = needle.lower()
