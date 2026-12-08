@@ -62,7 +62,7 @@ async def http_exception_handler(request: Request, exc: HTTPException) -> JSONRe
         error_body = detail
     else:
         error_body = {"code": "HTTP_ERROR", "message": str(detail)}
-    return JSONResponse(status_code=exc.status_code, content={"error": error_body})
+    return JSONResponse(status_code=exc.status_code, content={"error": error_body}, headers=exc.headers)
 
 
 @app.exception_handler(RequestValidationError)

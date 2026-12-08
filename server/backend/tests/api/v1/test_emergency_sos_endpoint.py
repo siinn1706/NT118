@@ -260,6 +260,7 @@ async def test_sos_rate_limit_allows_three_new_alerts_per_window(client, sent):
     res = await client.post("/v1/emergency/sos", json=sos_body("evt-rate-0009"))
 
     assert res.status_code == 429
+    assert res.headers["Retry-After"] == str(sos_svc.RATE_LIMIT_WINDOW_S)
     error = res.json()
     assert "RATE_LIMITED" in str(error)
     assert f"retry_after_s={sos_svc.RATE_LIMIT_WINDOW_S}" in str(error)
@@ -322,7 +323,7 @@ def test_html_body_escapes_the_owner_name():
 
 
 @pytest.mark.asyncio
-async def test_sos_failure_after_claim_lets_the_retry_send_the_alert(client, sent, monkeypatch, redis):
+async def test_sos_failure_after_claim_lets_the_retry_send_the_alert(client, me, sent, monkeypatch, redis):
     calls = {"n": 0}
 
     async def flaky_audit(**kwargs):
@@ -340,9 +341,12 @@ async def test_sos_failure_after_claim_lets_the_retry_send_the_alert(client, sen
 
     assert retry.status_code == 200
     assert len(sent) == 2
-    # The failed attempt gave its rate slot back.
-    rate_key = next(k for k in redis.values if k.startswith("rl:emerg:sos:"))
-    assert redis.values[rate_key] == 1
+    # The failed attempt gave all its rate slots back.
+    burst_key = sos_svc._RATE_KEY.format(user_id=me.id)
+    daily_key = sos_svc._USER_DAILY_KEY.format(user_id=me.id)
+    assert redis.values[burst_key] == 1
+    assert redis.values[daily_key] == 2
+    assert redis.values[sos_svc._GLOBAL_HOURLY_KEY] == 2
 
 
 @pytest.mark.asyncio
