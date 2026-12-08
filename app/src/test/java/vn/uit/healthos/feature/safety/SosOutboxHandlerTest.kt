@@ -108,4 +108,30 @@ class SosOutboxHandlerTest {
         assertEquals(ApiResult.Success(Unit), legacyHandler.send(samplePayloadJson()))
         assertEquals("event-1" to SosEmailDelivery.QUEUED, reported)
     }
+
+    @Test
+    fun droppedAlertMarksEmailUndelivered() = runTest {
+        var reported: Pair<String, SosEmailDelivery>? = null
+        val handler = SosOutboxHandler(
+            sosApi = FakeSosApi(SosEmailResultDto(emailed = 0)),
+            json = json,
+            onDeliveryReported = { id, delivery -> reported = id to delivery },
+        )
+
+        handler.onDropped(samplePayloadJson())
+        assertEquals("event-1" to SosEmailDelivery.UNAVAILABLE, reported)
+    }
+
+    @Test
+    fun droppedUnreadablePayloadReportsNothing() = runTest {
+        var reported: Pair<String, SosEmailDelivery>? = null
+        val handler = SosOutboxHandler(
+            sosApi = FakeSosApi(SosEmailResultDto(emailed = 0)),
+            json = json,
+            onDeliveryReported = { id, delivery -> reported = id to delivery },
+        )
+
+        handler.onDropped("not json")
+        assertNull(reported)
+    }
 }

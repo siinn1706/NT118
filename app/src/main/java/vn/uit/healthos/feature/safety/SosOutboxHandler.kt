@@ -43,7 +43,7 @@ class SosOutboxHandler internal constructor(
 
     override suspend fun send(payloadJson: String): ApiResult<Unit> {
         val body = try {
-            json.decodeFromString(SosEmailRequestBody.serializer(), payloadJson)
+            decode(payloadJson)
         } catch (e: SerializationException) {
             return ApiResult.Failure(ApiError(ApiError.PARSE, e.message ?: "Invalid SOS payload"))
         } catch (e: IllegalArgumentException) {
@@ -57,6 +57,25 @@ class SosOutboxHandler internal constructor(
             is ApiResult.Failure -> ApiResult.Failure(retryWhileEndpointMissing(result.error))
         }
     }
+
+    /**
+     * The outbox gave up on this alert (expired or permanently refused), so no email will go out: mark the event's
+     * email as undelivered instead of leaving the countdown screen showing it as pending. An unreadable payload has no
+     * event to update.
+     */
+    override suspend fun onDropped(payloadJson: String) {
+        val body = try {
+            decode(payloadJson)
+        } catch (e: SerializationException) {
+            return
+        } catch (e: IllegalArgumentException) {
+            return
+        }
+        onDeliveryReported(body.clientEventId, SosEmailDelivery.UNAVAILABLE)
+    }
+
+    private fun decode(payloadJson: String): SosEmailRequestBody =
+        json.decodeFromString(SosEmailRequestBody.serializer(), payloadJson)
 }
 
 /** Maps HTTP 404 to a retryable network-class error; every other error passes through unchanged. */
