@@ -10,6 +10,9 @@ from sqlalchemy import ColumnElement, and_, func, or_
 from app.models.core import User
 
 LIKE_ESCAPE_CHAR = "\\"
+# People searches by name need at least this many characters, so one or two
+# letters cannot be used to page through every account.
+SEARCH_MIN_LENGTH = 3
 
 
 def escape_like(term: str) -> str:

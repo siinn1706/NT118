@@ -1,6 +1,6 @@
 ---
 title: "Phase 6: Medications & Alarms"
-status: done
+status: done-with-concerns
 priority: P1
 effort: 3d
 dependencies: [1, 2]
@@ -45,8 +45,12 @@ Verified against `siinn1706/NT208_HealthOS` (`backend/app/schemas/{medications,r
 
 - **`/v1/medications/today` shape (verified)**: `MedicationDoseDTO` returns both `occurrence_id` and `reminder_id` (plus `medication_plan_id`, `plan_name`, `strength`, `scheduled_at`, `status`). Per-dose actions call `POST /v1/reminders/{reminder_id}/done` (`{ occurrence_id }`), `/skip` (`{ occurrence_id }`), and `/snooze` (`{ occurrence_id, minutes }`).
 - **Serialization fix caught by unit test**: `ReminderSnoozeBody.minutes` must not carry a Kotlin default value (`= 10`) because `kotlinx.serialization` omits default values by default (`encodeDefaults = false`), which would cause backend 422 on snooze. Kept `minutes: Int` required so `"minutes":10` is always emitted.
-- **Alarms, reboot & offline sync**: Added `USE_EXACT_ALARM` and `RECEIVE_BOOT_COMPLETED` permissions plus `DoseAlarmReceiver`, `DoseActionReceiver`, and `BootReceiver` to `AndroidManifest.xml`; bumped `AppDatabase` to v4 (`DoseCacheEntity`). `DoseActionReceiver` updates Room immediately, schedules a 10-minute snooze alarm if snoozed, and enqueues `dose.done|skip|snooze` into the outbox. `RescheduleWorker` refreshes and reschedules every 12 h.
+- **Alarms, reboot & offline sync**: Added `USE_EXACT_ALARM` and `RECEIVE_BOOT_COMPLETED` permissions plus `DoseAlarmReceiver`, `DoseActionReceiver`, and `BootReceiver` to `AndroidManifest.xml`; bumped `AppDatabase` to v4 (`DoseCacheEntity`; the schema is now at v7). `DoseActionReceiver` updates Room immediately, schedules a 10-minute snooze alarm if snoozed, and enqueues `dose.done|skip|snooze` into the outbox. `RescheduleWorker` refreshes and reschedules every 12 h.
 
-Verified: `./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug` passed (including `DoseAlarmSchedulerTest` and `DoseActionOutboxTest`).
+Verified: `./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug` passed (including `DoseActionOutboxTest`).
 
-Still open: on-device alarm verification with screen off, airplane-mode taken action syncing on reconnect, and post-reboot alarm persistence on Pixel 8 Pro.
+Added 2026-12-08: `DoseAlarmSchedulerTest` covers the scheduler half of the Verification line. The trigger-time rules moved into the pure functions `DoseAlarmScheduler.alarmTriggerAt` and `snoozeTriggerAt`, and the test checks them in `Asia/Ho_Chi_Minh`: a dose at 00:05 still rings on the next local day, a snooze at 23:55 lands at 00:05 the next day, a snooze replaces the scheduled time, past doses do not ring, and closed doses never ring. The `AlarmManager` call itself is still only checked on the device.
+
+Still open:
+
+- On the Pixel 8: the alarm firing with the screen off, a "Đã uống" tap in airplane mode syncing on reconnect, and future alarms still firing after a reboot.

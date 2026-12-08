@@ -1,5 +1,7 @@
 package vn.uit.healthos.feature.meds
 
+import vn.uit.healthos.core.designsystem.motion.glassMorphAnchor
+import vn.uit.healthos.core.designsystem.motion.rememberGlassMorphAnchor
 import vn.uit.healthos.core.designsystem.component.GlassDialog
 import vn.uit.healthos.core.designsystem.component.GlassTextField
 import androidx.compose.foundation.background
@@ -51,6 +53,7 @@ fun MedDetailScreen(
 ) {
     val plan = state.selectedPlan
     var showRefillDialog by rememberSaveable { mutableStateOf(false) }
+    val refillAnchor = rememberGlassMorphAnchor()
     var refillUnitsText by rememberSaveable { mutableStateOf("30") }
 
     if (showRefillDialog) {
@@ -67,6 +70,7 @@ fun MedDetailScreen(
             },
             dismissLabel = stringResource(R.string.action_cancel),
             confirmEnabled = refillQty != null && refillQty > 0,
+            origin = refillAnchor,
         ) {
             GlassTextField(
                 value = refillUnitsText,
@@ -153,6 +157,7 @@ fun MedDetailScreen(
                 SecondaryButton(
                     text = stringResource(R.string.meds_refill_action),
                     onClick = { showRefillDialog = true },
+                    modifier = Modifier.glassMorphAnchor(refillAnchor),
                 )
             }
 

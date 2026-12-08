@@ -16,4 +16,15 @@
     <string name="chat_input_label">Tin nhắn cho Bác sĩ AI</string>
     <string name="chat_loading_older">Đang tải tin nhắn cũ…</string>
     <string name="chat_reminder_type_label">Loại nhắc nhở</string>
+    <string name="chat_attached_image_cd">Ảnh đính kèm</string>
+    <string name="chat_attachment_limit">Tối đa 3 ảnh cho mỗi tin nhắn.</string>
+    <string name="chat_remove_attachment_cd">Xóa ảnh đính kèm</string>
+    <string name="chat_voice_hold_cd">Giữ để nói</string>
+    <string name="chat_voice_toggle_action_start">Bắt đầu đọc giọng nói</string>
+    <string name="chat_voice_toggle_action_stop">Dừng đọc giọng nói</string>
+    <string name="chat_voice_state_listening">Đang nghe</string>
+    <string name="chat_voice_state_cancelling">Đang hủy ghi âm</string>
+    <string name="chat_voice_hint_holding">Đang nghe… Thả để gửi · Kéo ra để hủy</string>
+    <string name="chat_voice_hint_release_to_cancel">Thả tay để hủy</string>
+    <string name="chat_voice_hint_toggle">Đang nghe… Chạm micro lần nữa để dừng</string>
 </resources>

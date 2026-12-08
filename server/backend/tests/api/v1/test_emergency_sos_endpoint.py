@@ -21,10 +21,11 @@ CARD_TOKEN = "t" * 43
 
 
 class FakeRedis:
-    """The few Redis calls the endpoint makes, kept in a dict."""
+    """In-memory Redis fake covering SOS idempotency and atomic Lua quota calls."""
 
     def __init__(self) -> None:
         self.values: dict[str, object] = {}
+        self.ttls: dict[str, int] = {}
 
     async def get(self, key):
         return self.values.get(key)
@@ -33,6 +34,8 @@ class FakeRedis:
         if nx and key in self.values:
             return None
         self.values[key] = value
+        if ex is not None:
+            self.ttls[key] = int(ex)
         return True
 
     async def incr(self, key):
@@ -44,13 +47,48 @@ class FakeRedis:
         return self.values[key]
 
     async def delete(self, key):
+        self.ttls.pop(key, None)
         return 1 if self.values.pop(key, None) is not None else 0
 
     async def expire(self, key, seconds):
-        return True
+        if key in self.values:
+            self.ttls[key] = int(seconds)
+            return True
+        return False
 
     async def ttl(self, key):
-        return 420
+        if key not in self.values:
+            return -2
+        return self.ttls.get(key, -1)
+
+    async def eval(self, script, numkeys, key, *args):
+        assert numkeys == 1
+        if "INCRBY" in script:
+            limit, window, cost = int(args[0]), int(args[1]), int(args[2])
+            current = int(self.values.get(key, 0))
+            ttl = self.ttls.get(key, -1) if key in self.values else -2
+            if current > 0 and ttl < 0:
+                ttl = window
+                self.ttls[key] = window
+            if limit >= 0 and current + cost > limit:
+                return [0, current, ttl if ttl > 0 else window]
+            next_val = current + cost
+            self.values[key] = next_val
+            if next_val == cost or self.ttls.get(key, -1) < 0:
+                self.ttls[key] = window
+            return [1, next_val, self.ttls[key]]
+        if "DECRBY" in script:
+            cost = int(args[0])
+            if key not in self.values:
+                return 0
+            current = int(self.values.get(key, 0))
+            if current <= cost:
+                self.values.pop(key, None)
+                self.ttls.pop(key, None)
+                return 0
+            self.values[key] = current - cost
+            return self.values[key]
+        raise AssertionError(f"Unexpected Lua script: {script[:60]}")
 
 
 class FakeResult:
@@ -93,6 +131,9 @@ def sent(monkeypatch):
     def fake_send_email(to_email, subject, text_body, html_body=None, attachments=None):
         emails.append((to_email, subject, text_body))
 
+    monkeypatch.setattr(settings, "smtp_host", "smtp.test")
+    monkeypatch.setattr(settings, "smtp_user", "sos@test")
+    monkeypatch.setattr(settings, "smtp_password", "test-password")
     monkeypatch.setattr(sos_svc.email_client, "send_email", fake_send_email)
     return emails
 
@@ -159,10 +200,12 @@ async def test_sos_emails_contacts_that_have_an_email(client, sent, audits):
     res = await client.post("/v1/emergency/sos", json=sos_body())
 
     assert res.status_code == 200
-    assert res.json()["data"] == {"emailed": 2, "skipped_no_email": 1}
+    assert res.json()["data"] == {"emailed": 2, "skipped_no_email": 1, "delivery": "queued"}
     assert [to for to, _, _ in sent] == ["me@example.com", "chi@example.com"]
     _, subject, text = sent[0]
-    assert subject == "[SOS] Nguyễn Văn An cần hỗ trợ"
+    assert subject == sos_svc.SOS_EMAIL_SUBJECT == "[SOS] Liên hệ khẩn cấp HealthOS cần hỗ trợ"
+    assert "Nguyễn Văn An" not in subject
+    assert "Nguyễn Văn An" in text
     assert "12:30 ngày 07/12/2026" in text
     assert "https://maps.google.com/?q=10.870123,106.803456" in text
     assert "sai số khoảng 12 m" in text
@@ -170,6 +213,7 @@ async def test_sos_emails_contacts_that_have_an_email(client, sent, audits):
     assert len(audits) == 1
     assert audits[0]["details"] == {
         "trigger": "fall",
+        "delivery": "queued",
         "emailed": 2,
         "skipped_no_email": 1,
         "has_location": True,
@@ -197,7 +241,7 @@ async def test_sos_with_no_contacts_sends_nothing(client, profile, sent, audits)
     res = await client.post("/v1/emergency/sos", json=sos_body())
 
     assert res.status_code == 200
-    assert res.json()["data"] == {"emailed": 0, "skipped_no_email": 0}
+    assert res.json()["data"] == {"emailed": 0, "skipped_no_email": 0, "delivery": "queued"}
     assert sent == []
     assert len(audits) == 1
 
@@ -222,9 +266,10 @@ async def test_sos_rate_limit_allows_three_new_alerts_per_window(client, sent):
     res = await client.post("/v1/emergency/sos", json=sos_body("evt-rate-0009"))
 
     assert res.status_code == 429
+    assert res.headers["Retry-After"] == str(sos_svc.RATE_LIMIT_WINDOW_S)
     error = res.json()
     assert "RATE_LIMITED" in str(error)
-    assert "retry_after_s=420" in str(error)
+    assert f"retry_after_s={sos_svc.RATE_LIMIT_WINDOW_S}" in str(error)
     assert len(sent) == 6
     # A retry of an alert that already went out still gets its result.
     retry = await client.post("/v1/emergency/sos", json=sos_body("evt-rate-0000"))
@@ -284,7 +329,7 @@ def test_html_body_escapes_the_owner_name():
 
 
 @pytest.mark.asyncio
-async def test_sos_failure_after_claim_lets_the_retry_send_the_alert(client, sent, monkeypatch, redis):
+async def test_sos_failure_after_claim_lets_the_retry_send_the_alert(client, me, sent, monkeypatch, redis):
     calls = {"n": 0}
 
     async def flaky_audit(**kwargs):
@@ -302,9 +347,12 @@ async def test_sos_failure_after_claim_lets_the_retry_send_the_alert(client, sen
 
     assert retry.status_code == 200
     assert len(sent) == 2
-    # The failed attempt gave its rate slot back.
-    rate_key = next(k for k in redis.values if k.startswith("rl:emerg:sos:"))
-    assert redis.values[rate_key] == 1
+    # The failed attempt gave all its rate slots back; the caps count the one alert, not its emails.
+    burst_key = sos_svc._RATE_KEY.format(user_id=me.id)
+    daily_key = sos_svc._USER_DAILY_KEY.format(user_id=me.id)
+    assert redis.values[burst_key] == 1
+    assert redis.values[daily_key] == 1
+    assert redis.values[sos_svc._GLOBAL_HOURLY_KEY] == 1
 
 
 @pytest.mark.asyncio
@@ -334,6 +382,56 @@ async def test_sos_writes_to_at_most_five_contacts(client, profile, sent):
 
 def test_line_breaks_in_the_name_stay_out_of_the_subject():
     body = sos_svc.SosAlertRequest.model_validate(sos_body())
-    email = sos_svc.compose_email("An" + chr(13) + chr(10) + "Bcc: x@example.com", body, None)
+    attacker_name = "An" + chr(13) + chr(10) + "Bcc: x@example.com — xem tại https://evil.example <script>"
+    email = sos_svc.compose_email(attacker_name, body, None)
     assert chr(10) not in email.subject and chr(13) not in email.subject
-    assert email.subject == "[SOS] An Bcc: x@example.com cần hỗ trợ"
+    assert email.subject == "[SOS] Liên hệ khẩn cấp HealthOS cần hỗ trợ"
+    assert "evil.example" not in email.subject
+    assert "Bcc:" not in email.subject
+    assert "&lt;script&gt;" in email.html_body
+
+
+@pytest.mark.asyncio
+async def test_sos_records_unavailable_alert_without_claiming_when_smtp_unconfigured(
+    client, me, sent, audits, monkeypatch, redis
+):
+    monkeypatch.setattr(settings, "smtp_host", None)
+    monkeypatch.setattr(settings, "smtp_user", None)
+    monkeypatch.setattr(settings, "smtp_password", None)
+
+    res = await client.post("/v1/emergency/sos", json=sos_body("evt-nosmtp-0001"))
+
+    assert res.status_code == 200
+    assert res.json()["data"] == {
+        "emailed": 0,
+        "skipped_no_email": 1,
+        "delivery": "unavailable",
+    }
+    assert sent == []
+    assert [event["details"] for event in audits] == [
+        {
+            "trigger": "fall",
+            "delivery": "unavailable",
+            "emailed": 0,
+            "skipped_no_email": 1,
+            "has_location": True,
+        }
+    ]
+    assert audits[0]["user_id"] == me.id
+    assert redis.values == {}
+
+    # Once SMTP is configured, retrying the same event sends normally.
+    monkeypatch.setattr(settings, "smtp_host", "smtp.test")
+    monkeypatch.setattr(settings, "smtp_user", "sos@test")
+    monkeypatch.setattr(settings, "smtp_password", "test-password")
+
+    retry = await client.post("/v1/emergency/sos", json=sos_body("evt-nosmtp-0001"))
+
+    assert retry.status_code == 200
+    assert retry.json()["data"] == {
+        "emailed": 2,
+        "skipped_no_email": 1,
+        "delivery": "queued",
+    }
+    assert len(sent) == 2
+    assert [event["details"]["delivery"] for event in audits] == ["unavailable", "queued"]

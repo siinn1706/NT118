@@ -1,5 +1,8 @@
 package vn.uit.healthos.feature.profile
 
+import vn.uit.healthos.core.designsystem.motion.glassMorphAnchor
+import vn.uit.healthos.core.designsystem.motion.rememberGlassMorphAnchor
+import vn.uit.healthos.core.designsystem.motion.GlassMorphAnchor
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,6 +44,8 @@ import coil3.compose.AsyncImage
 import com.kyant.shapes.Capsule
 import vn.uit.healthos.BuildConfig
 import vn.uit.healthos.R
+import vn.uit.healthos.core.designsystem.motion.SharedBoundsSource
+import vn.uit.healthos.navigation.SharedScreens
 import vn.uit.healthos.core.designsystem.component.AdaptiveColumns
 import vn.uit.healthos.core.designsystem.component.BentoCard
 import vn.uit.healthos.core.designsystem.component.GlassBanner
@@ -76,6 +81,7 @@ fun MeScreen(
     modifier: Modifier = Modifier,
 ) {
     var showLogoutConfirm by rememberSaveable { mutableStateOf(false) }
+    val signOutAnchor = rememberGlassMorphAnchor()
 
     if (showLogoutConfirm) {
         GlassDialog(
@@ -90,6 +96,7 @@ fun MeScreen(
             dismissLabel = stringResource(R.string.action_cancel),
             destructive = true,
             icon = Icons.AutoMirrored.Rounded.Logout,
+            origin = signOutAnchor,
         )
     }
 
@@ -108,6 +115,7 @@ fun MeScreen(
                     contentDescription = stringResource(R.string.action_refresh),
                     onClick = onRefresh,
                     enabled = !state.refreshing,
+                    busy = state.refreshing,
                 )
             },
         )
@@ -130,6 +138,7 @@ fun MeScreen(
                 onEditContacts = onEditContacts,
                 onOpenDesignGallery = onOpenDesignGallery,
                 onAskSignOut = { showLogoutConfirm = true },
+                signOutAnchor = signOutAnchor,
             )
         }
     }
@@ -147,6 +156,7 @@ private fun MeContent(
     onEditContacts: () -> Unit,
     onOpenDesignGallery: () -> Unit,
     onAskSignOut: () -> Unit,
+    signOutAnchor: GlassMorphAnchor,
 ) {
     val profile = state.profile
     if (state.showSkeleton) {
@@ -192,49 +202,59 @@ private fun MeContent(
 
     SectionHeader(title = stringResource(R.string.profile_social_section))
     BentoCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = 4.dp)) {
-        GlassListRow(
-            title = stringResource(R.string.profile_friends_title),
-            subtitle = stringResource(R.string.profile_friends_subtitle),
-            leadingIcon = Icons.Rounded.Group,
-            iconBackground = MaterialTheme.colorScheme.primary,
-            onClick = onOpenFriends,
-            divider = true,
-        )
-        GlassListRow(
-            title = stringResource(R.string.profile_leaderboard_title),
-            subtitle = stringResource(R.string.profile_leaderboard_subtitle),
-            leadingIcon = Icons.Rounded.Leaderboard,
-            iconBackground = LocalVitalColors.current.energy,
-            onClick = onOpenLeaderboard,
-        )
+        SharedBoundsSource(target = SharedScreens.FRIENDS) {
+            GlassListRow(
+                title = stringResource(R.string.profile_friends_title),
+                subtitle = stringResource(R.string.profile_friends_subtitle),
+                leadingIcon = Icons.Rounded.Group,
+                iconBackground = MaterialTheme.colorScheme.primary,
+                onClick = onOpenFriends,
+                divider = true,
+            )
+        }
+        SharedBoundsSource(target = SharedScreens.LEADERBOARD) {
+            GlassListRow(
+                title = stringResource(R.string.profile_leaderboard_title),
+                subtitle = stringResource(R.string.profile_leaderboard_subtitle),
+                leadingIcon = Icons.Rounded.Leaderboard,
+                iconBackground = LocalVitalColors.current.energy,
+                onClick = onOpenLeaderboard,
+            )
+        }
     }
 
     SectionHeader(title = stringResource(R.string.profile_tools_section))
     BentoCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = 4.dp)) {
-        GlassListRow(
-            title = stringResource(R.string.feature_safety),
-            subtitle = stringResource(R.string.profile_safety_subtitle),
-            leadingIcon = Icons.Rounded.Shield,
-            iconBackground = MaterialTheme.colorScheme.error,
-            onClick = onOpenSafety,
-            divider = true,
-        )
-        GlassListRow(
-            title = stringResource(R.string.feature_ppg),
-            subtitle = stringResource(R.string.profile_ppg_subtitle),
-            leadingIcon = Icons.Rounded.Favorite,
-            iconBackground = MaterialTheme.colorScheme.tertiary,
-            onClick = onOpenPpg,
-            divider = true,
-        )
-        GlassListRow(
-            title = stringResource(R.string.profile_settings_title),
-            subtitle = stringResource(R.string.profile_settings_subtitle),
-            leadingIcon = Icons.Rounded.Settings,
-            iconBackground = MaterialTheme.colorScheme.outline,
-            onClick = onOpenSettings,
-            divider = BuildConfig.DEBUG,
-        )
+        SharedBoundsSource(target = SharedScreens.SAFETY) {
+            GlassListRow(
+                title = stringResource(R.string.feature_safety),
+                subtitle = stringResource(R.string.profile_safety_subtitle),
+                leadingIcon = Icons.Rounded.Shield,
+                iconBackground = MaterialTheme.colorScheme.error,
+                onClick = onOpenSafety,
+                divider = true,
+            )
+        }
+        SharedBoundsSource(target = SharedScreens.PPG) {
+            GlassListRow(
+                title = stringResource(R.string.feature_ppg),
+                subtitle = stringResource(R.string.profile_ppg_subtitle),
+                leadingIcon = Icons.Rounded.Favorite,
+                iconBackground = MaterialTheme.colorScheme.tertiary,
+                onClick = onOpenPpg,
+                divider = true,
+            )
+        }
+        SharedBoundsSource(target = SharedScreens.SETTINGS) {
+            GlassListRow(
+                title = stringResource(R.string.profile_settings_title),
+                subtitle = stringResource(R.string.profile_settings_subtitle),
+                leadingIcon = Icons.Rounded.Settings,
+                iconBackground = MaterialTheme.colorScheme.outline,
+                onClick = onOpenSettings,
+                divider = BuildConfig.DEBUG,
+            )
+        }
         if (BuildConfig.DEBUG) {
             GlassListRow(
                 title = stringResource(R.string.feature_design_gallery),
@@ -295,7 +315,7 @@ private fun MeContent(
         enabled = !state.loggingOut,
         leadingIcon = Icons.AutoMirrored.Rounded.Logout,
         destructive = true,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().glassMorphAnchor(signOutAnchor),
     )
 }
 

@@ -16,6 +16,9 @@ import kotlinx.serialization.Serializable
 import vn.uit.healthos.core.data.session.AppLockManager
 import vn.uit.healthos.navigation.MeRoute
 import vn.uit.healthos.navigation.SettingsRoute
+import vn.uit.healthos.navigation.SharedBoundsOrigin
+import vn.uit.healthos.navigation.SharedBoundsScreen
+import vn.uit.healthos.navigation.SharedScreens
 
 /** Emergency-contact editor, opened from the Me screen and from Safety. */
 @Serializable
@@ -60,21 +63,23 @@ fun NavGraphBuilder.profileGraph(
         }
         entry.OnEmergencyContactsSaved(viewModel::refresh)
 
-        MeScreen(
-            state = state,
-            onRefresh = viewModel::refresh,
-            onOpenFriends = onOpenFriends,
-            onOpenLeaderboard = onOpenLeaderboard,
-            onOpenSafety = onOpenSafety,
-            onOpenPpg = onOpenPpg,
-            onOpenSettings = { navController.navigate(SettingsRoute) },
-            onEditContacts = { navController.navigate(EmergencyContactsRoute) },
-            onOpenDesignGallery = onOpenDesignGallery,
-            onSignOut = viewModel::signOut,
-        )
+        SharedBoundsOrigin(entry) {
+            MeScreen(
+                state = state,
+                onRefresh = viewModel::refresh,
+                onOpenFriends = onOpenFriends,
+                onOpenLeaderboard = onOpenLeaderboard,
+                onOpenSafety = onOpenSafety,
+                onOpenPpg = onOpenPpg,
+                onOpenSettings = { navController.navigate(SettingsRoute) },
+                onEditContacts = { navController.navigate(EmergencyContactsRoute) },
+                onOpenDesignGallery = onOpenDesignGallery,
+                onSignOut = viewModel::signOut,
+            )
+        }
     }
 
-    composable<SettingsRoute> {
+    composable<SettingsRoute> { entry ->
         val viewModel: ProfileViewModel = hiltViewModel()
         val state by viewModel.state.collectAsStateWithLifecycle()
         val context = LocalContext.current
@@ -84,18 +89,20 @@ fun NavGraphBuilder.profileGraph(
         }
         val canUseBiometrics = remember(context) { appLockManager.canAuthenticate(context) }
 
-        SettingsScreen(
-            state = state,
-            canUseBiometrics = canUseBiometrics,
-            onThemeModeChange = viewModel::setThemeMode,
-            onDynamicColorChange = viewModel::setDynamicColor,
-            onAccentChange = viewModel::setAccentPreset,
-            onBackgroundStyleChange = viewModel::setBackgroundStyle,
-            onReducedTransparencyChange = viewModel::setReducedTransparency,
-            onLeaderboardVisibilityChange = viewModel::setLeaderboardVisibility,
-            onAppLockChange = viewModel::setAppLockEnabled,
-            onBack = { navController.popBackStack() },
-        )
+        SharedBoundsScreen(entry, SharedScreens.SETTINGS) {
+            SettingsScreen(
+                state = state,
+                canUseBiometrics = canUseBiometrics,
+                onThemeModeChange = viewModel::setThemeMode,
+                onDynamicColorChange = viewModel::setDynamicColor,
+                onAccentChange = viewModel::setAccentPreset,
+                onBackgroundStyleChange = viewModel::setBackgroundStyle,
+                onReducedTransparencyChange = viewModel::setReducedTransparency,
+                onLeaderboardVisibilityChange = viewModel::setLeaderboardVisibility,
+                onAppLockChange = viewModel::setAppLockEnabled,
+                onBack = { navController.popBackStack() },
+            )
+        }
     }
 
     composable<EmergencyContactsRoute> {

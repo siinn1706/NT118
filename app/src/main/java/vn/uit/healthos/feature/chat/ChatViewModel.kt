@@ -27,6 +27,13 @@ import java.util.Locale
 import java.util.UUID
 import javax.inject.Inject
 
+const val MAX_CHAT_ATTACHMENTS = 3
+
+data class PendingChatAttachment(
+    val attachment: ChatAttachmentDto,
+    val previewUri: String? = null,
+)
+
 data class ReminderDraftUi(
     val title: String,
     val time: String = "08:00",
@@ -41,7 +48,7 @@ data class ChatUiState(
     val hasMoreHistory: Boolean = false,
     val nextCursor: String? = null,
     val inputText: String = "",
-    val pendingAttachment: ChatAttachmentDto? = null,
+    val pendingAttachments: List<PendingChatAttachment> = emptyList(),
     val uploadingImage: Boolean = false,
     val loading: Boolean = false,
     val loadingMore: Boolean = false,
@@ -190,6 +197,12 @@ class ChatViewModel @Inject constructor(
     }
 
     fun attachPhoto(context: Context, uri: Uri) {
+        val current = _state.value
+        if (current.uploadingImage) return
+        if (current.pendingAttachments.size >= MAX_CHAT_ATTACHMENTS) {
+            _state.update { it.copy(errorMessage = UiText.Res(R.string.chat_attachment_limit)) }
+            return
+        }
         viewModelScope.launch {
             _state.update { it.copy(uploadingImage = true, errorMessage = null) }
             val bytes = ImageDownscaler.downscaleToJpegBytes(context, uri)
@@ -199,9 +212,11 @@ class ChatViewModel @Inject constructor(
                 }
                 return@launch
             }
-            when (val res = repository.uploadImage(bytes)) {
-                is ApiResult.Success -> _state.update {
-                    it.copy(uploadingImage = false, pendingAttachment = res.data)
+            when (val res = repository.uploadImage(bytes, conversationId = _state.value.conversationId)) {
+                is ApiResult.Success -> _state.update { cur ->
+                    val updated = (cur.pendingAttachments + PendingChatAttachment(res.data, uri.toString()))
+                        .take(MAX_CHAT_ATTACHMENTS)
+                    cur.copy(uploadingImage = false, pendingAttachments = updated)
                 }
                 is ApiResult.Failure -> _state.update {
                     it.copy(uploadingImage = false, errorMessage = res.error.toUiText())
@@ -210,8 +225,11 @@ class ChatViewModel @Inject constructor(
         }
     }
 
-    fun clearAttachment() {
-        _state.update { it.copy(pendingAttachment = null) }
+    fun removeAttachment(index: Int) {
+        _state.update { cur ->
+            if (index !in cur.pendingAttachments.indices) return@update cur
+            cur.copy(pendingAttachments = cur.pendingAttachments.filterIndexed { i, _ -> i != index })
+        }
     }
 
     fun sendPrompt(overrideText: String? = null) {
@@ -219,21 +237,24 @@ class ChatViewModel @Inject constructor(
         val convId = current.conversationId ?: return
         if (current.isStreaming) return
 
-        val attachment = current.pendingAttachment
+        val pending = current.pendingAttachments
         val text = (overrideText ?: current.inputText).trim()
-        if (text.isBlank() && attachment == null) return
+        if (text.isBlank() && pending.isEmpty()) return
 
         val userMessage = ChatMessageUi(
             id = "local-u-${UUID.randomUUID()}",
             isUser = true,
             content = text.ifBlank { appContext.getString(R.string.chat_image_sent) },
-            attachmentUrls = listOfNotNull(attachment?.url),
+            attachmentUrls = pending.map { it.previewUri ?: it.attachment.url },
         )
+        val attachmentDtos = pending.map { it.attachment }
+        val attachmentIds = pending.mapNotNull { it.attachment.id?.takeIf(String::isNotBlank) }
         val body = SendMessageBody(
             content = text.ifBlank { appContext.getString(R.string.chat_image_default_prompt) },
-            contentType = if (attachment != null && text.isBlank()) "image" else "text",
+            contentType = if (pending.isNotEmpty() && text.isBlank()) "image" else "text",
             clientMessageId = UUID.randomUUID().toString(),
-            attachments = listOfNotNull(attachment).takeIf { it.isNotEmpty() },
+            attachments = attachmentDtos.takeIf { it.isNotEmpty() },
+            attachmentIds = attachmentIds.takeIf { it.isNotEmpty() },
             locale = ChatLocale.of(Locale.getDefault()),
         )
 
@@ -241,7 +262,7 @@ class ChatViewModel @Inject constructor(
         _state.update {
             it.copy(
                 inputText = if (overrideText == null) "" else it.inputText,
-                pendingAttachment = null,
+                pendingAttachments = emptyList(),
                 messages = it.messages + userMessage,
                 errorMessage = null,
                 retryAvailable = false,

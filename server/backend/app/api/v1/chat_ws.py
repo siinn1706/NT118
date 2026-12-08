@@ -35,6 +35,7 @@ from app.services import chat as chat_svc
 from app.ws.auth_first_frame import authenticate_first_frame
 from app.ws.chat_router import handle_ws_event
 from app.ws.handlers import manager
+from app.ws.presence import broadcast_user_status
 
 router = APIRouter(prefix="/chat", tags=["Chat WS"])
 _LOGGER = logging.getLogger("healthos.ws.chat_per_conv")
@@ -112,17 +113,12 @@ async def per_conversation_ws(
         "timestamp": ts_now(),
     })
 
-    # Broadcast online presence to room (excluding this socket)
-    presence = manager.get_presence(user_id_str)
-    await manager.broadcast(conv_room, {
-        "event": "user.status",
-        "payload": {
-            "user_id": user_id_str,
-            "is_online": True,
-            "last_seen_at": presence.get("last_seen_at"),
-        },
-        "timestamp": ts_now(),
-    }, exclude_ws=ws)
+    # Online presence goes only to the room members allowed to see it.
+    async with AsyncSessionLocal() as db:
+        await broadcast_user_status(
+            db, manager, user_id, is_online=True,
+            conversation_ids=[conversation_id], exclude_ws=ws,
+        )
 
     # ── Message loop ──────────────────────────────────────────────────────────
     try:
@@ -199,16 +195,10 @@ async def per_conversation_ws(
         disconnected_user = manager.disconnect(ws)
         _LOGGER.info("per_conv_ws disconnected user=%s conv=%s", user_id_str, conversation_id)
         if disconnected_user:
-            presence = manager.get_presence(disconnected_user)
-            await manager.broadcast(conv_room, {
-                "event": "user.status",
-                "payload": {
-                    "user_id": disconnected_user,
-                    "is_online": False,
-                    "last_seen_at": presence.get("last_seen_at"),
-                },
-                "timestamp": ts_now(),
-            })
+            async with AsyncSessionLocal() as db:
+                await broadcast_user_status(
+                    db, manager, user_id, is_online=False, conversation_ids=[conversation_id]
+                )
     except Exception as exc:
         _LOGGER.exception(
             "per_conv_ws error user=%s conv=%s: %s", user_id_str, conversation_id, exc

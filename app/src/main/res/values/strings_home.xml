@@ -60,7 +60,9 @@
     <string name="home_sos_pill">SOS</string>
     <string name="home_sos_pill_cd">SOS khẩn cấp</string>
     <string name="home_sos_click_label">mở trang An toàn</string>
-    <string name="home_sos_long_click_label">gửi SOS, có đếm ngược để hủy</string>
+    <string name="home_sos_long_click_label">mở xác nhận gửi SOS</string>
+    <string name="home_sos_confirm_title">Gửi SOS khẩn cấp?</string>
+    <string name="home_sos_confirm_action">Gửi SOS</string>
     <string name="home_quick_snap">Chụp bữa ăn</string>
     <string name="home_quick_water">+1 cốc nước</string>
     <string name="home_quick_ppg">Đo nhịp tim</string>

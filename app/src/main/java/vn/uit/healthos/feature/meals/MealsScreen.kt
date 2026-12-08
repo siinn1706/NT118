@@ -2,6 +2,8 @@ package vn.uit.healthos.feature.meals
 
 import vn.uit.healthos.core.designsystem.component.LargeTitleHeader
 import vn.uit.healthos.core.designsystem.component.GlassToolbarItem
+import vn.uit.healthos.core.designsystem.component.GlassToolbarMenuItem
+import vn.uit.healthos.core.designsystem.component.GlassMenuItem
 import vn.uit.healthos.core.designsystem.component.GlassIconButton
 import vn.uit.healthos.core.designsystem.component.GlassBanner
 import vn.uit.healthos.core.designsystem.component.GlassBannerTone
@@ -27,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.Schedule
@@ -87,7 +90,30 @@ fun MealsScreen(
                     icon = Icons.Rounded.Refresh,
                     contentDescription = stringResource(R.string.action_refresh),
                     onClick = onRefresh,
+                    busy = state.refreshing,
                 )
+                GlassToolbarMenuItem(
+                    icon = Icons.Rounded.Add,
+                    contentDescription = stringResource(R.string.meals_add_menu),
+                    menuTitle = stringResource(R.string.meals_add_menu),
+                ) { close ->
+                    GlassMenuItem(
+                        label = stringResource(R.string.meals_snap_action),
+                        icon = Icons.Rounded.CameraAlt,
+                        onClick = {
+                            close()
+                            onOpenSnap()
+                        },
+                    )
+                    GlassMenuItem(
+                        label = stringResource(R.string.meals_manual_action),
+                        icon = Icons.Rounded.Edit,
+                        onClick = {
+                            close()
+                            onOpenManual()
+                        },
+                    )
+                }
             },
         )
         BackgroundRefreshBar(

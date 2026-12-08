@@ -5,6 +5,23 @@ import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.unit.toSize
+import vn.uit.healthos.core.designsystem.motion.GlassMorphAnchor
+import vn.uit.healthos.core.designsystem.motion.GlassMorphController
+import vn.uit.healthos.core.designsystem.motion.LiquidSprings
+import vn.uit.healthos.core.designsystem.motion.glassMaterialize
+import vn.uit.healthos.core.designsystem.motion.morphContentAlpha
+import vn.uit.healthos.core.designsystem.motion.originMorphLayer
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
@@ -87,6 +104,12 @@ private val DialogGlass = GlassStyle.Material.copy(
  * takes keyboard focus; it avoids the keyboard and system bars. Outside a GlassRoot it falls back to a regular dialog
  * window with an opaque panel.
  *
+ * With an [origin] (the trigger marked with `Modifier.glassMorphAnchor`) the panel grows out of that trigger instead of
+ * scaling in at the centre: it travels a J curve from the trigger on the Liquid Glass open spring, its glass
+ * materializes (refraction, frost and rim ramp up) instead of fading, and on dismissal it is pulled back into the
+ * trigger. The scrim follows the glass. While it closes the panel no longer reacts. With reduced motion it stays in
+ * place and its glass crossfades in about 150 ms. Without an origin it behaves as before.
+ *
  * [content] is composed by the GlassRoot, which picks up a new lambda one frame after the caller recomposes. A text
  * field inside it must therefore read its text from a State object read inside [content] (for example a
  * `remember { mutableStateOf(...) }` of the caller), not from a plain value captured from a ViewModel state, or the
@@ -106,21 +129,32 @@ fun GlassDialog(
     confirmEnabled: Boolean = true,
     icon: ImageVector? = null,
     dismissOnScrimClick: Boolean = true,
+    origin: GlassMorphAnchor? = null,
     content: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     val host = LocalGlassOverlayHost.current
-    val panel: @Composable () -> Unit = {
-        DialogPanel(title, confirmLabel, onConfirm, modifier, message, dismissLabel, onDismiss, destructive, confirmEnabled, icon, content)
+    val panel: @Composable (Modifier, (() -> Float)?) -> Unit = { surface, contentAlpha ->
+        DialogPanel(
+            title, confirmLabel, onConfirm, modifier, message, dismissLabel, onDismiss, destructive, confirmEnabled, icon,
+            content, surface, contentAlpha,
+        )
     }
     if (host == null) {
-        Dialog(onDismissRequest = onDismissRequest) { panel() }
+        Dialog(onDismissRequest = onDismissRequest) { panel(Modifier.liquidGlass(DialogShape, DialogGlass), null) }
         return
     }
     val reducedMotion = LocalReducedMotion.current
     val overlay: @Composable AnimatedVisibilityScope.() -> Unit = {
-        DialogOverlay(onDismissRequest, dismissOnScrimClick, reducedMotion, panel)
+        if (origin == null) {
+            DialogOverlay(onDismissRequest, dismissOnScrimClick, reducedMotion) {
+                panel(Modifier.liquidGlass(DialogShape, DialogGlass), null)
+            }
+        } else {
+            MorphingDialogOverlay(onDismissRequest, dismissOnScrimClick, reducedMotion, origin, panel)
+        }
     }
-    val entry = remember { GlassOverlayEntry(overlay) }
+    // A morphing dialog materializes its own glass, so the overlay layer must not fade it as well.
+    val entry = remember(origin != null) { GlassOverlayEntry(fades = origin == null, content = overlay) }
     SideEffect { entry.content = overlay }
     DisposableEffect(host, entry) {
         host.show(entry)
@@ -173,6 +207,89 @@ private fun AnimatedVisibilityScope.DialogOverlay(
     }
 }
 
+/**
+ * Overlay of a dialog that grows out of [origin]: the panel's travel and glass presence are animations of this
+ * overlay's enter/exit transition, so the overlay stays until the panel is back inside the trigger. They are only read
+ * in draw and layer lambdas.
+ */
+@Composable
+private fun AnimatedVisibilityScope.MorphingDialogOverlay(
+    onDismissRequest: () -> Unit,
+    dismissOnScrimClick: Boolean,
+    reducedMotion: Boolean,
+    origin: GlassMorphAnchor,
+    panel: @Composable (Modifier, (() -> Float)?) -> Unit,
+) {
+    val active = transition.targetState == EnterExitState.Visible
+    val path = transition.animateFloat(
+        transitionSpec = {
+            when {
+                reducedMotion -> snap()
+                targetState == EnterExitState.Visible -> LiquidSprings.OpenPlatter.spec(MorphVisibilityThreshold)
+                else -> LiquidSprings.ClosePlatter.spec(MorphVisibilityThreshold)
+            }
+        },
+        label = "dialogMorphPath",
+    ) { state -> if (reducedMotion || state == EnterExitState.Visible) 1f else 0f }
+    val fade = transition.animateFloat(
+        transitionSpec = {
+            if (reducedMotion) tween(GlassMorphController.ReducedMotionFadeMs, easing = LinearEasing) else snap()
+        },
+        label = "dialogMorphFade",
+    ) { state -> if (!reducedMotion || state == EnterExitState.Visible) 1f else 0f }
+    val glassProgress = remember(path, fade, reducedMotion) {
+        { if (reducedMotion) fade.value.coerceIn(0f, 1f) else path.value.coerceIn(0f, 1f) }
+    }
+    val target = remember { mutableStateOf<Rect?>(null) }
+    val morphLayer = remember(origin, path) {
+        originMorphLayer(origin = { origin.boundsInWindow() }, target = { target.value }, pathT = { path.value })
+    }
+    val dark = LocalGlassColors.current.base.luminance() < 0.5f
+    val scrim = Color.Black.copy(alpha = if (dark) 0.48f else 0.28f)
+    BackHandler(enabled = active) { onDismissRequest() }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .drawBehind { drawRect(scrim, alpha = glassProgress()) }
+            .pointerInput(active, dismissOnScrimClick) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false).consume()
+                    val up = waitForUpOrCancellation()
+                    up?.consume()
+                    if (up != null && active && dismissOnScrimClick) onDismissRequest()
+                }
+            }
+            .clearAndSetSemantics {},
+    )
+    Box(
+        Modifier
+            .fillMaxSize()
+            .safeDrawingPadding()
+            .imePadding()
+            .padding(horizontal = 28.dp, vertical = 24.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier
+                .onPlaced { target.value = Rect(it.positionInWindow(), it.size.toSize()) }
+                // Closing: no touch, key or accessibility action reaches a button, so none fires twice.
+                .inertWhileClosing(active),
+        ) {
+            panel(
+                Modifier.glassMaterialize(
+                    progress = glassProgress,
+                    shape = DialogShape,
+                    style = DialogGlass,
+                    layerBlock = morphLayer,
+                ),
+                glassProgress,
+            )
+        }
+    }
+}
+
+private const val MorphVisibilityThreshold = 0.001f
+
 @Composable
 private fun DialogPanel(
     title: String,
@@ -186,6 +303,8 @@ private fun DialogPanel(
     confirmEnabled: Boolean,
     icon: ImageVector?,
     content: (@Composable ColumnScope.() -> Unit)?,
+    surface: Modifier,
+    contentAlpha: (() -> Float)?,
 ) {
     val scheme = MaterialTheme.colorScheme
     val focusRequester = remember { FocusRequester() }
@@ -199,12 +318,19 @@ private fun DialogPanel(
             modifier = modifier
                 .widthIn(max = 360.dp)
                 .fillMaxWidth()
-                .liquidGlass(DialogShape, DialogGlass)
+                .then(surface)
                 .semantics { paneTitle = title }
                 .focusRequester(focusRequester)
                 .focusable()
                 .verticalScroll(rememberScrollState())
-                .padding(DialogPadding),
+                .padding(DialogPadding)
+                .then(
+                    if (contentAlpha != null) {
+                        Modifier.graphicsLayer { alpha = morphContentAlpha(contentAlpha()) }
+                    } else {
+                        Modifier
+                    },
+                ),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {

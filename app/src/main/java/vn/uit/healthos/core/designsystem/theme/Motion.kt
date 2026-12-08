@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.view.accessibility.AccessibilityManager
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.snap
@@ -73,6 +74,23 @@ internal fun observeSystemHighTextContrast(): State<Boolean> = rememberSettingSt
 }
 
 private const val HIGH_TEXT_CONTRAST = "high_text_contrast_enabled"
+
+/** Live "touch exploration" flag: true while TalkBack or another service explores the screen by touch. */
+@Composable
+fun observeTouchExploration(): State<Boolean> {
+    val context = LocalContext.current
+    val manager = remember(context) { context.getSystemService(AccessibilityManager::class.java) }
+    val state = remember(manager) { mutableStateOf(manager?.isTouchExplorationEnabled == true) }
+    DisposableEffect(manager) {
+        if (manager == null) return@DisposableEffect onDispose {}
+        val listener = AccessibilityManager.TouchExplorationStateChangeListener { state.value = it }
+        manager.addTouchExplorationStateChangeListener(listener)
+        // The value may have changed between the first read and registration.
+        state.value = manager.isTouchExplorationEnabled
+        onDispose { manager.removeTouchExplorationStateChangeListener(listener) }
+    }
+    return state
+}
 
 @Composable
 private fun rememberSettingState(uri: Uri?, read: (ContentResolver) -> Boolean): State<Boolean> {

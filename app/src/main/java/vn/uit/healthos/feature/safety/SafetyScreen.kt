@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.semantics.Role
 import vn.uit.healthos.core.designsystem.component.GlassBanner
 import vn.uit.healthos.core.designsystem.component.GlassBannerTone
+import vn.uit.healthos.core.designsystem.component.GlassDialog
 import android.Manifest
 import android.app.NotificationManager
 import android.content.Context
@@ -71,7 +72,10 @@ fun SafetyScreen(
     state: SafetyUiState,
     onToggleFallDetection: (Boolean) -> Unit,
     onToggleTestMode: (Boolean) -> Unit,
+    onToggleShowCardOnLockScreen: (Boolean) -> Unit,
     onMintQrToken: () -> Unit,
+    onConfirmIncompleteProfileMint: () -> Unit,
+    onDismissIncompleteProfile: () -> Unit,
     onEditContacts: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
@@ -120,6 +124,38 @@ fun SafetyScreen(
     ) {
         permissionRefresh++
         enableFallDetection()
+    }
+
+    state.incompleteProfilePrompt?.let { prompt ->
+        GlassDialog(
+            onDismissRequest = onDismissIncompleteProfile,
+            title = stringResource(R.string.safety_incomplete_profile_title),
+            message = stringResource(
+                if (prompt.missingFields.isEmpty()) {
+                    R.string.safety_incomplete_profile_message_generic
+                } else {
+                    R.string.safety_incomplete_profile_message
+                },
+            ),
+            dismissLabel = stringResource(R.string.safety_incomplete_profile_complete_action),
+            onDismiss = {
+                onDismissIncompleteProfile()
+                onEditContacts()
+            },
+            confirmLabel = stringResource(R.string.safety_incomplete_profile_mint_anyway),
+            onConfirm = onConfirmIncompleteProfileMint,
+            icon = Icons.Rounded.WarningAmber,
+        ) {
+            if (prompt.missingFields.isNotEmpty()) {
+                prompt.missingFields.forEach { field ->
+                    Text(
+                        text = "• ${missingFieldLabel(field)}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        }
     }
 
     DetailScaffold(
@@ -372,6 +408,32 @@ fun SafetyScreen(
                             },
                         )
                     }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = GlassTokens.MinTouchTarget)
+                            .toggleable(
+                                value = state.local.showCardOnLockScreen,
+                                role = Role.Switch,
+                                onValueChange = onToggleShowCardOnLockScreen,
+                            ),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.safety_card_lock_screen_title),
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                            Text(
+                                text = stringResource(R.string.safety_card_lock_screen_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        GlassSwitch(checked = state.local.showCardOnLockScreen, onCheckedChange = null)
+                    }
                 }
             }
 
@@ -449,3 +511,13 @@ private fun Context.isGranted(permission: String): Boolean =
 
 private fun Context.missingPermissions(permissions: Array<String>): Array<String> =
     permissions.filterNot { isGranted(it) }.toTypedArray()
+
+@Composable
+private fun missingFieldLabel(field: String): String = when (field) {
+    "emergency_contacts" -> stringResource(R.string.safety_missing_field_emergency_contacts)
+    "blood_type" -> stringResource(R.string.safety_missing_field_blood_type)
+    "allergies" -> stringResource(R.string.safety_missing_field_allergies)
+    "chronic_conditions" -> stringResource(R.string.safety_missing_field_chronic_conditions)
+    "medications" -> stringResource(R.string.safety_missing_field_medications)
+    else -> field.replace('_', ' ')
+}

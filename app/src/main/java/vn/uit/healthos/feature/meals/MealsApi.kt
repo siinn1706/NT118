@@ -4,6 +4,8 @@ import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
@@ -60,10 +62,12 @@ data class MealListEnvelope(
     val data: List<MealResponseDto> = emptyList(),
 )
 
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class MealCreateIngredientBody(
     @SerialName("ingredient_name") val ingredientName: String,
     @SerialName("ingredient_id") val ingredientId: String? = null,
+    @EncodeDefault(EncodeDefault.Mode.ALWAYS)
     val grams: Double = 100.0,
     @SerialName("manual_calories") val manualCalories: Double? = null,
     val calories: Double? = null,

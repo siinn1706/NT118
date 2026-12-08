@@ -15,8 +15,29 @@ import java.time.format.DateTimeFormatter
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** Pure Vietnamese SOS SMS formatter. Splitting into UCS-2 parts is left to [SmsManager.divideMessage]. */
+/** Pure Vietnamese SOS SMS formatter and the UCS-2 splitter used when the platform splitter is refused. */
 object SosSmsFormatter {
+    /** A UCS-2 SMS holds 70 characters alone, or 67 per part once a multipart header is added. */
+    const val UCS2_SINGLE_LIMIT = 70
+    const val UCS2_PART_LIMIT = 67
+
+    /**
+     * Splits [message] into UCS-2 sized parts, never between the two halves of a surrogate pair.
+     * UCS-2 sizing is valid for any text, so the parts are never too long for the radio.
+     */
+    fun splitUcs2(message: String): ArrayList<String> {
+        if (message.length <= UCS2_SINGLE_LIMIT) return arrayListOf(message)
+        val parts = ArrayList<String>()
+        var start = 0
+        while (start < message.length) {
+            var end = minOf(start + UCS2_PART_LIMIT, message.length)
+            if (end < message.length && Character.isHighSurrogate(message[end - 1])) end--
+            parts += message.substring(start, end)
+            start = end
+        }
+        return parts
+    }
+
     fun formatMessage(
         userName: String,
         trigger: String,
@@ -62,7 +83,7 @@ class SmsSender @Inject constructor(
         if (phoneKey.isEmpty()) return SmsLaunchResult(SmsLaunch.INVALID_NUMBER)
         return try {
             val manager = smsManager() ?: return SmsLaunchResult(SmsLaunch.ERROR)
-            val parts: ArrayList<String> = manager.divideMessage(message)
+            val parts = divideForSending(manager, message)
             if (parts.isEmpty()) return SmsLaunchResult(SmsLaunch.ERROR)
             val sent = ArrayList<PendingIntent>(parts.size)
             val delivered = ArrayList<PendingIntent>(parts.size)
@@ -97,7 +118,18 @@ class SmsSender @Inject constructor(
         SmsManager.getDefault()
     }
 
-    private companion object {
+    internal companion object {
         const val TAG = "SmsSender"
+
+        /**
+         * Some SIMs make [SmsManager.divideMessage] read the SIM group id, which needs READ_PHONE_STATE;
+         * without it the call throws even though SEND_SMS is granted. The SOS then falls back to UCS-2 parts.
+         */
+        fun divideForSending(manager: SmsManager, message: String): ArrayList<String> = try {
+            manager.divideMessage(message)
+        } catch (e: SecurityException) {
+            Log.w(TAG, "Platform SMS splitter refused; splitting as UCS-2", e)
+            SosSmsFormatter.splitUcs2(message)
+        }
     }
 }

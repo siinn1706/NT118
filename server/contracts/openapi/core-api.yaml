@@ -895,6 +895,12 @@ components:
       type: object
     AttachmentDTO:
       properties:
+        id:
+          anyOf:
+          - maxLength: 255
+            type: string
+          - type: 'null'
+          title: Id
         mime_type:
           maxLength: 128
           title: Mime Type
@@ -6523,6 +6529,15 @@ components:
       type: object
     SendMessageBody:
       properties:
+        attachment_ids:
+          anyOf:
+          - items:
+              maxLength: 255
+              type: string
+            maxItems: 3
+            type: array
+          - type: 'null'
+          title: Attachment Ids
         attachments:
           anyOf:
           - items:
@@ -6832,6 +6847,13 @@ components:
       type: object
     SosAlertResult:
       properties:
+        delivery:
+          default: queued
+          enum:
+          - queued
+          - unavailable
+          title: Delivery
+          type: string
         emailed:
           default: 0
           title: Emailed
@@ -7633,7 +7655,7 @@ components:
         appearance:
           $ref: '#/components/schemas/AppearanceData'
         leaderboard_visibility:
-          default: friends
+          default: 'off'
           enum:
           - 'off'
           - friends
@@ -12850,6 +12872,16 @@ paths:
   /v1/conversations/uploads/image:
     post:
       operationId: upload_chat_image_v1_conversations_uploads_image_post
+      parameters:
+      - in: query
+        name: conversation_id
+        required: false
+        schema:
+          anyOf:
+          - format: uuid
+            type: string
+          - type: 'null'
+          title: Conversation Id
       requestBody:
         content:
           multipart/form-data:
@@ -13612,6 +13644,18 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
           description: Conflict
+        '413':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Request Entity Too Large
+        '415':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unsupported Media Type
         '422':
           content:
             application/json:
@@ -15496,12 +15540,14 @@ paths:
     get:
       operationId: search_users_v1_friends_search_get
       parameters:
-      - description: Username or prefix
+      - description: Username or prefix; fewer than 3 characters after trimming returns
+          an empty list
         in: query
         name: q
         required: true
         schema:
-          description: Username or prefix
+          description: Username or prefix; fewer than 3 characters after trimming returns
+            an empty list
           maxLength: 50
           minLength: 1
           title: Q
@@ -16560,11 +16606,11 @@ paths:
       description: 'Days are local days in Asia/Ho_Chi_Minh; a week starts on Monday.
 
 
-        Users who set `leaderboard_visibility` to `off` are hidden (the caller still
+        New users default to `off` (opt-in) and remain hidden until they choose
 
-        sees the board, with `me` null). The global board only lists users who opted
+        `friends` or `global` (the caller still sees the board, with `me` null).
 
-        in with `global`.'
+        The global board only lists users who opted in with `global`.'
       operationId: steps_leaderboard_v1_leaderboard_steps_get
       parameters:
       - in: query
@@ -20927,12 +20973,14 @@ paths:
     get:
       operationId: lookup_users_v1_users_lookup_get
       parameters:
-      - description: Search query
+      - description: Search query; fewer than 3 characters after trimming returns an
+          empty list
         in: query
         name: q
         required: true
         schema:
-          description: Search query
+          description: Search query; fewer than 3 characters after trimming returns an
+            empty list
           maxLength: 100
           minLength: 1
           title: Q

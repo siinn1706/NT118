@@ -21,6 +21,7 @@ import javax.inject.Singleton
 
 @Serializable
 data class ChatAttachmentDto(
+    val id: String? = null,
     val url: String,
     val name: String,
     val size: Long,
@@ -65,6 +66,7 @@ data class SendMessageBody(
     @SerialName("content_type") val contentType: String,
     @SerialName("client_message_id") val clientMessageId: String? = null,
     val attachments: List<ChatAttachmentDto>? = null,
+    @SerialName("attachment_ids") val attachmentIds: List<String>? = null,
     val locale: String,
 )
 
@@ -97,7 +99,10 @@ interface ChatApi {
 
     @Multipart
     @POST("v1/conversations/uploads/image")
-    suspend fun uploadImage(@Part image: MultipartBody.Part): DataEnvelope<ChatAttachmentDto>
+    suspend fun uploadImage(
+        @Part image: MultipartBody.Part,
+        @Query("conversation_id") conversationId: String? = null,
+    ): DataEnvelope<ChatAttachmentDto>
 
     @POST("v1/reminders")
     suspend fun createReminder(@Body body: QuickReminderCreateBody): DataEnvelope<QuickReminderDto>

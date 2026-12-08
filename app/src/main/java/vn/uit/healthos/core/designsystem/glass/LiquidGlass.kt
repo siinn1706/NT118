@@ -212,8 +212,18 @@ fun Modifier.liquidGlass(
 ): Modifier = glassSurface(shape, style, tint, backdrop, layerBlock, tintMode, exportedBackdrop, materialize = null)
 
 /**
+ * A shape whose outline follows state read inside [createOutline], so the background and border that observe those
+ * reads redraw without the shape being replaced. [current] snapshots it as a value shape, for the backdrop's outline
+ * cache, which is keyed on shape equality.
+ */
+internal interface LiveShape : Shape {
+    fun current(): Shape
+}
+
+/**
  * [liquidGlass] with an optional [materialize] provider (0 = absent, 1 = fully present). The provider is only read in
- * effect, draw and layer lambdas, so animating it redraws the surface without recomposing.
+ * effect, draw and layer lambdas, so animating it redraws the surface without recomposing. A [LiveShape] is likewise
+ * only read while drawing.
  */
 @Composable
 internal fun Modifier.glassSurface(
@@ -309,7 +319,8 @@ private fun contentMaterial(
         .clip(shape)
 }
 
-private fun fastOutlineShape(shape: Shape): Shape = when (shape) {
+/** A hardware-fast stand-in for [shape]: continuous corners become plain rounded corners of the same radius. */
+internal fun fastOutlineShape(shape: Shape): Shape = when (shape) {
     is RoundedRectangle -> RoundedCornerShape(shape.cornerRadius)
     is Capsule -> RoundedCornerShape(percent = 50)
     else -> shape
@@ -341,9 +352,10 @@ private fun backdropGlass(
     } else {
         colors.shadow
     }
+    val shapeBlock: () -> Shape = if (shape is LiveShape) shape::current else { { shape } }
     return Modifier.drawBackdrop(
         backdrop = backdrop,
-        shape = { shape },
+        shape = shapeBlock,
         effects = {
             // Density stays 1 without a materialize provider, which keeps the static surface unchanged.
             val density = densityOf(materialize)

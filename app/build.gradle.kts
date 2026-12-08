@@ -1,3 +1,4 @@
+import java.net.URI
 import java.util.Properties
 
 plugins {
@@ -13,8 +14,26 @@ val localProps = Properties().apply {
     val file = rootProject.file("local.properties")
     if (file.exists()) file.inputStream().use { load(it) }
 }
-val healthOsBaseUrl: String = localProps.getProperty("HEALTHOS_BASE_URL", "http://10.0.2.2:8000/")
+val configuredBaseUrl: String? = if (project.hasProperty("HEALTHOS_BASE_URL")) {
+    project.property("HEALTHOS_BASE_URL")?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+} else {
+    localProps.getProperty("HEALTHOS_BASE_URL")?.trim()?.takeIf { it.isNotEmpty() }
+        ?: System.getenv("HEALTHOS_BASE_URL")?.trim()?.takeIf { it.isNotEmpty() }
+}
+val healthOsBaseUrl: String = (configuredBaseUrl ?: "http://10.0.2.2:8000/")
     .let { if (it.endsWith("/")) it else "$it/" }
+
+// Release signing comes from local.properties or, on CI, environment variables of the same names. The keystore and its
+// passwords never live in the repository; without all four values the release build stays unsigned. A key left blank in
+// local.properties (as copied from the example file) counts as missing, so the environment variable still applies.
+fun signingValue(name: String): String? =
+    localProps.getProperty(name)?.takeIf { it.isNotBlank() } ?: System.getenv(name)
+val releaseStoreFile = signingValue("RELEASE_STORE_FILE")
+val releaseStorePassword = signingValue("RELEASE_STORE_PASSWORD")
+val releaseKeyAlias = signingValue("RELEASE_KEY_ALIAS")
+val releaseKeyPassword = signingValue("RELEASE_KEY_PASSWORD")
+val hasReleaseSigning = listOf(releaseStoreFile, releaseStorePassword, releaseKeyAlias, releaseKeyPassword)
+    .all { !it.isNullOrBlank() }
 
 android {
     namespace = "vn.uit.healthos"
@@ -34,6 +53,17 @@ android {
         manifestPlaceholders["usesCleartextTraffic"] = "false"
     }
 
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = rootProject.file(releaseStoreFile!!)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         debug {
             manifestPlaceholders["usesCleartextTraffic"] = "true"
@@ -45,6 +75,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            if (hasReleaseSigning) signingConfig = signingConfigs.getByName("release")
         }
         // Release-like build for measuring real performance on a device: not debuggable (Compose runs without debug
         // checks and ART optimises the code), signed with the debug key so it installs over a debug build, and
@@ -90,6 +121,30 @@ androidComponents {
             variant.manifestPlaceholders.put("usesCleartextTraffic", "true")
         }
     }
+}
+
+val verifyReleaseBaseUrl = tasks.register("verifyReleaseBaseUrl") {
+    group = "verification"
+    description = "Checks that HEALTHOS_BASE_URL is configured with https:// for release builds."
+    val rawUrl = configuredBaseUrl
+    doLast {
+        val url = rawUrl?.trim()
+        val parsed = url?.let { runCatching { URI(it) }.getOrNull() }
+        val validHttps = !url.isNullOrEmpty() &&
+            parsed != null &&
+            parsed.scheme.equals("https", ignoreCase = true) &&
+            !parsed.host.isNullOrBlank()
+        if (!validHttps) {
+            throw GradleException(
+                "Release builds require HEALTHOS_BASE_URL to be set to a valid https:// URL " +
+                    "(in local.properties, as an environment variable, or via -PHEALTHOS_BASE_URL).",
+            )
+        }
+    }
+}
+
+tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+    dependsOn(verifyReleaseBaseUrl)
 }
 
 ksp {

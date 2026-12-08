@@ -94,6 +94,9 @@ class Settings(BaseSettings):
     # Backwards-compatible aliases (e.g. other repos / old .env keys)
     smtp_pass: str | None = None  # SMTP_PASS
     from_email: str | None = None  # FROM_EMAIL
+    # SOS alert caps count alerts (one per SOS event), not emails.
+    sos_daily_alert_cap: int = 10
+    sos_global_hourly_alert_cap: int = 50
 
     # Security / JWT
     secret_key: str = ""
@@ -147,6 +150,8 @@ class Settings(BaseSettings):
     ai_chat_user_rate_per_minute: int = 10
     ai_chat_max_concurrent_per_user: int = 1
     ai_chat_streaming_enabled: bool = True
+    # Forward chat image attachments to the vision model. Unset means enabled; false keeps chat text-only.
+    ai_vision_enabled: bool | None = None
     medical_rag_enabled: bool = True
     medical_rag_top_k: int = 3
     medical_rag_candidate_limit: int = 200

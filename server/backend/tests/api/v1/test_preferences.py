@@ -275,7 +275,7 @@ async def pref_session(authenticated_client):
 def test_user_preference_data_appearance_and_visibility_defaults():
     d = UserPreferenceData()
     assert d.appearance.background == "aurora"
-    assert d.leaderboard_visibility == "friends"
+    assert d.leaderboard_visibility == "off"
 
 
 @pytest.mark.parametrize(
@@ -296,7 +296,7 @@ async def test_get_preferences_defaults_include_appearance(authenticated_client,
     assert res.status_code == 200
     body = res.json()["data"]
     assert body["appearance"] == {"background": "aurora"}
-    assert body["leaderboard_visibility"] == "friends"
+    assert body["leaderboard_visibility"] == "off"
 
 
 @pytest.mark.asyncio

@@ -5,6 +5,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import vn.uit.healthos.R
 import vn.uit.healthos.feature.profile.EmergencyContactDto
 
 class SosEventsTest {
@@ -131,5 +132,37 @@ class SosEventsTest {
         assertEquals("0912345678", SosEvents.phoneKey("84912345678"))
         assertEquals("0912345678", SosEvents.phoneKey("0912.345.678"))
         assertEquals("", SosEvents.phoneKey(" - "))
+    }
+
+    @Test
+    fun recordEmailDeliveryUpdatesDispatchingAndDoneEventsOnly() {
+        val inDispatch = SosEvents.recordEmailDelivery(dispatching(), "e1", SosEmailDelivery.UNAVAILABLE)
+        assertEquals(SosEmailDelivery.UNAVAILABLE, inDispatch?.emailDelivery)
+
+        val done = SosEvents.complete(dispatching(), "e1", t0 + 1_000L)
+        val afterDone = SosEvents.recordEmailDelivery(done, "e1", SosEmailDelivery.QUEUED)
+        assertEquals(SosEmailDelivery.QUEUED, afterDone?.emailDelivery)
+
+        val wrongId = SosEvents.recordEmailDelivery(done, "other", SosEmailDelivery.UNAVAILABLE)
+        assertEquals(SosEmailDelivery.PENDING, wrongId?.emailDelivery)
+
+        val stillCountdown = SosEvents.recordEmailDelivery(armed(), "e1", SosEmailDelivery.UNAVAILABLE)
+        assertEquals(SosEmailDelivery.PENDING, stillCountdown?.emailDelivery)
+    }
+
+    @Test
+    fun emailStatusLabelResReflectsDeliveryStateAndContactEmail() {
+        val withEmail = SosContactRow(name = "Lan", phone = "0901234567", email = "lan@example.com")
+        val noEmail = SosContactRow(name = "Minh", phone = "0907654321", email = null)
+
+        val unavailableEvent = dispatching().copy(emailQueued = true, emailDelivery = SosEmailDelivery.UNAVAILABLE)
+        assertEquals(R.string.safety_status_email_unavailable, emailStatusLabelRes(withEmail, unavailableEvent))
+        assertEquals(R.string.safety_status_skipped, emailStatusLabelRes(noEmail, unavailableEvent))
+
+        val queuedEvent = dispatching().copy(emailQueued = true, emailDelivery = SosEmailDelivery.QUEUED)
+        assertEquals(R.string.safety_status_email_queued, emailStatusLabelRes(withEmail, queuedEvent))
+
+        val pendingEvent = dispatching().copy(emailQueued = false, emailDelivery = SosEmailDelivery.PENDING)
+        assertEquals(R.string.safety_status_email_pending, emailStatusLabelRes(withEmail, pendingEvent))
     }
 }

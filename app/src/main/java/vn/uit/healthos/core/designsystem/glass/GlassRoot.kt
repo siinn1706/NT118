@@ -2,6 +2,8 @@ package vn.uit.healthos.core.designsystem.glass
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -163,7 +165,7 @@ private val AuroraLayout = listOf(
 /** Overlays (dialogs) drawn inside the nearest [GlassRoot], above its content, in the same window. */
 val LocalGlassOverlayHost = staticCompositionLocalOf<GlassOverlayHost?> { null }
 
-/** Keeps the overlays shown by GlassDialog. One per [GlassRoot]. */
+/** Keeps the overlays shown by GlassDialog and GlassMorphPopover. One per [GlassRoot]. */
 @Stable
 class GlassOverlayHost internal constructor() {
     internal val entries = mutableStateListOf<GlassOverlayEntry>()
@@ -189,8 +191,15 @@ class GlassOverlayHost internal constructor() {
     }
 }
 
-/** One overlay; [content] is refreshed on every recomposition of its owner and kept for the exit animation. */
-internal class GlassOverlayEntry(content: @Composable AnimatedVisibilityScope.() -> Unit) {
+/**
+ * One overlay; [content] is refreshed on every recomposition of its owner and kept for the exit animation. With
+ * [fades] false the layer adds no fade of its own: the overlay materializes its glass itself, from its
+ * AnimatedVisibilityScope transition or while its owner keeps it shown.
+ */
+internal class GlassOverlayEntry(
+    val fades: Boolean = true,
+    content: @Composable AnimatedVisibilityScope.() -> Unit,
+) {
     val visibility = MutableTransitionState(false)
     var content by mutableStateOf(content)
 }
@@ -202,8 +211,8 @@ private fun GlassOverlayLayer(host: GlassOverlayHost) {
         key(entry) {
             AnimatedVisibility(
                 visibleState = entry.visibility,
-                enter = fadeIn(VbMotion.orSnap(reducedMotion, VbMotion.enter())),
-                exit = fadeOut(VbMotion.orSnap(reducedMotion, VbMotion.exit())),
+                enter = if (entry.fades) fadeIn(VbMotion.orSnap(reducedMotion, VbMotion.enter())) else EnterTransition.None,
+                exit = if (entry.fades) fadeOut(VbMotion.orSnap(reducedMotion, VbMotion.exit())) else ExitTransition.None,
             ) {
                 entry.content(this)
             }

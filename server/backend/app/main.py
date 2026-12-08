@@ -62,7 +62,7 @@ async def http_exception_handler(request: Request, exc: HTTPException) -> JSONRe
         error_body = detail
     else:
         error_body = {"code": "HTTP_ERROR", "message": str(detail)}
-    return JSONResponse(status_code=exc.status_code, content={"error": error_body})
+    return JSONResponse(status_code=exc.status_code, content={"error": error_body}, headers=exc.headers)
 
 
 @app.exception_handler(RequestValidationError)
@@ -268,6 +268,7 @@ async def websocket_endpoint(ws: WebSocket) -> None:
 
     from app.adapters.database import AsyncSessionLocal
     from app.ws.auth_first_frame import authenticate_first_frame
+    from app.ws.presence import broadcast_user_status
 
     log = logging.getLogger("healthos.ws")
 
@@ -346,22 +347,10 @@ async def websocket_endpoint(ws: WebSocket) -> None:
     except WebSocketDisconnect:
         disconnected_user = manager.disconnect(ws)
         log.info("WS disconnected: user=%s", disconnected_user)
-        # Broadcast offline status to all rooms this user was in
+        # Tell the user's conversations, but only viewers allowed to see their presence.
         if disconnected_user:
-            presence = manager.get_presence(disconnected_user)
-            offline_event = {
-                "event": "user.status",
-                "payload": {
-                    "user_id": disconnected_user,
-                    "is_online": False,
-                    "last_seen_at": presence.get("last_seen_at"),
-                },
-                "timestamp": ts_now(),
-            }
-            # Notify users who were in the same rooms
-            for room in list(manager.room_connections.keys()):
-                if room.startswith("conv:"):
-                    await manager.broadcast(room, offline_event)
+            async with AsyncSessionLocal() as db:
+                await broadcast_user_status(db, manager, user_id, is_online=False)
     except Exception as exc:
         log.exception("WS error for user=%s: %s", user_id_str, exc)
         manager.disconnect(ws)
