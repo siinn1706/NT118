@@ -36,11 +36,11 @@ private val Context.deviceDataStore: DataStore<Preferences> by preferencesDataSt
 
 @Serializable
 data class DeviceConnectBody(
-    val provider: String = "health_connect",
+    val provider: String,
     val model: String? = null,
     @SerialName("device_label") val deviceLabel: String? = null,
     @SerialName("external_account_id") val externalAccountId: String,
-    val scopes: List<String> = listOf("Steps", "HeartRate"),
+    val scopes: List<String>,
 )
 
 @Serializable
@@ -60,7 +60,7 @@ data class HealthRecordIn(
     val unit: String,
     @SerialName("recorded_at") val recordedAt: String,
     val source: String = "health_connect",
-    @SerialName("source_app") val sourceApp: String = "vn.uit.healthos",
+    @SerialName("source_app") val sourceApp: String,
 )
 
 @Serializable

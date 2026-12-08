@@ -64,7 +64,7 @@ data class MealListEnvelope(
 data class MealCreateIngredientBody(
     @SerialName("ingredient_name") val ingredientName: String,
     @SerialName("ingredient_id") val ingredientId: String? = null,
-    val grams: Double = 100.0,
+    val grams: Double,
     @SerialName("manual_calories") val manualCalories: Double? = null,
     val calories: Double? = null,
     @SerialName("carbs_g") val carbsG: Double? = null,
