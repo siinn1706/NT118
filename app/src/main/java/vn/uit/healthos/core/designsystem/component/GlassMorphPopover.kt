@@ -49,7 +49,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onPlaced
@@ -277,18 +276,8 @@ private fun PopoverPanel(
             modifier = Modifier
                 .widthIn(min = PopoverMinWidth, max = PopoverMaxWidth)
                 .then(modifier)
-                .then(
-                    if (active) {
-                        Modifier
-                    } else {
-                        // Closing: the first touch is taken before any item sees it.
-                        Modifier.pointerInput(Unit) {
-                            awaitEachGesture {
-                                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial).consume()
-                            }
-                        }
-                    },
-                )
+                // Closing: no touch, key or accessibility action reaches an item, so none fires twice.
+                .inertWhileClosing(active)
                 .semantics {
                     this.paneTitle = paneTitle
                     dismiss {

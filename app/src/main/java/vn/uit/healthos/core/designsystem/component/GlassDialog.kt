@@ -13,7 +13,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.unit.toSize
@@ -273,18 +272,8 @@ private fun AnimatedVisibilityScope.MorphingDialogOverlay(
         Box(
             Modifier
                 .onPlaced { target.value = Rect(it.positionInWindow(), it.size.toSize()) }
-                .then(
-                    if (active) {
-                        Modifier
-                    } else {
-                        // Closing: the first touch is taken before any button sees it.
-                        Modifier.pointerInput(Unit) {
-                            awaitEachGesture {
-                                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial).consume()
-                            }
-                        }
-                    },
-                ),
+                // Closing: no touch, key or accessibility action reaches a button, so none fires twice.
+                .inertWhileClosing(active),
         ) {
             panel(
                 Modifier.glassMaterialize(
