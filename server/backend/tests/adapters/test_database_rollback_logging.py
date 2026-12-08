@@ -2,9 +2,14 @@
 
 import logging
 
+from types import SimpleNamespace
+
 import pytest
+from fastapi import HTTPException
 from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, ValidationError
+from sqlalchemy import create_engine, text
+from sqlalchemy.exc import IntegrityError
 
 from app.adapters import database
 from app.exceptions import ApiException
@@ -40,7 +45,6 @@ def _api_error_from_validation() -> ApiException:
     "exc",
     [
         RequestValidationError([{"type": "missing", "loc": ("body", "identifier"), "input": {"password": SECRET}}]),
-        _pydantic_error(),
         _api_error_from_validation(),
     ],
 )
@@ -54,6 +58,55 @@ def test_client_errors_are_logged_without_request_data(caplog, exc):
     assert SECRET not in caplog.text
     assert all(record.exc_info is None for record in caplog.records)
     assert type(exc).__name__ in caplog.text
+
+
+@pytest.mark.parametrize(
+    "exc_factory",
+    [
+        _pydantic_error,
+        lambda: HTTPException(status_code=500, detail="boom"),
+        lambda: ApiException(500, "INTERNAL_ERROR", "boom"),
+    ],
+)
+def test_server_and_bare_validation_errors_keep_traceback(caplog, exc_factory):
+    exc = exc_factory()
+    assert database._is_client_error(exc) is False
+
+    with caplog.at_level(logging.DEBUG, logger=database.logger.name):
+        try:
+            raise exc
+        except Exception as raised:
+            database._log_rollback(raised)
+
+    assert any(record.exc_info is not None for record in caplog.records)
+
+
+def test_engine_options_hide_bound_sql_parameters():
+    async_opts = database._build_async_engine_options(
+        SimpleNamespace(debug=True, db_disable_pool=False),
+    )
+    sync_opts = database._build_sync_engine_options()
+
+    assert async_opts["hide_parameters"] is True
+    assert sync_opts["hide_parameters"] is True
+
+    test_engine = create_engine("sqlite:///:memory:", hide_parameters=True)
+    try:
+        with test_engine.connect() as conn:
+            conn.execute(text("CREATE TABLE t (id INTEGER PRIMARY KEY, secret TEXT NOT NULL)"))
+            conn.execute(
+                text("INSERT INTO t (id, secret) VALUES (:id, :secret)"),
+                {"id": 1, "secret": "initial"},
+            )
+            with pytest.raises(IntegrityError) as exc_info:
+                conn.execute(
+                    text("INSERT INTO t (id, secret) VALUES (:id, :secret)"),
+                    {"id": 1, "secret": SECRET},
+                )
+        assert SECRET not in str(exc_info.value)
+        assert "SQL parameters hidden" in str(exc_info.value)
+    finally:
+        test_engine.dispose()
 
 
 def test_server_errors_keep_the_traceback(caplog):
