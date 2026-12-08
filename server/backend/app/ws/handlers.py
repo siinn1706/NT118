@@ -223,11 +223,32 @@ class ConnectionManager:
                 f"failed to deliver websocket frame to {len(failures)} socket(s) for user"
             ) from failures[0]
 
-    async def broadcast(self, room: str, message: dict, exclude_ws: WebSocket | None = None) -> None:
-        """Broadcast to all WebSockets in a room, optionally skipping one socket."""
+    async def broadcast(
+        self,
+        room: str,
+        message: dict,
+        exclude_ws: WebSocket | None = None,
+        audience: set[str] | None = None,
+    ) -> None:
+        """Broadcast to all WebSockets in a room, optionally skipping one socket.
+
+        With ``audience``, only sockets of those user ids receive the frame.
+        """
         for ws in list(self.room_connections.get(room, set())):
-            if ws is not exclude_ws:
-                await self.send_to_ws(ws, message)
+            if ws is exclude_ws:
+                continue
+            if audience is not None and self.ws_to_user.get(ws) not in audience:
+                continue
+            await self.send_to_ws(ws, message)
+
+    async def broadcast_presence_to_rooms(self, message: dict, audience: set[str]) -> None:
+        """Send a presence frame once per socket of ``audience`` found in any conversation room."""
+        targets: set[WebSocket] = set()
+        for room, sockets in list(self.room_connections.items()):
+            if room.startswith("conv:"):
+                targets.update(ws for ws in sockets if self.ws_to_user.get(ws) in audience)
+        for ws in targets:
+            await self.send_to_ws(ws, message)
 
     # ──────────────────────────────────────────────────────────────────────────
     # Rate limiting

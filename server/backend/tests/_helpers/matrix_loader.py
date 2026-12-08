@@ -1,12 +1,14 @@
-"""Parse Phase 1 IDOR audit matrix markdown files into test parameters."""
+"""Parse the IDOR audit matrix markdown files into test parameters."""
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-_PLAN_DIR = Path(__file__).parents[3] / "plans" / "260522-1931-backend-authz-idor-audit"
-REST_MATRIX_PATH = _PLAN_DIR / "idor-audit-matrix.md"
+# Committed with the tests so the cross-user suite never depends on a local
+# plans/ checkout.
+_FIXTURE_DIR = Path(__file__).parents[1] / "fixtures"
+REST_MATRIX_PATH = _FIXTURE_DIR / "idor-audit-matrix.md"
 
 
 @dataclass
@@ -67,7 +69,7 @@ def load_rest_matrix(path: Path | None = None) -> list[RestMatrixRow]:
 
 def load_ws_matrix(path: Path | None = None) -> list[WsMatrixRow]:
     """Parse WS audit matrix."""
-    src = path or (_PLAN_DIR / "idor-audit-ws.md")
+    src = path or (_FIXTURE_DIR / "idor-audit-ws.md")
     rows: list[WsMatrixRow] = []
     for line in src.read_text(encoding="utf-8").splitlines():
         if not line.startswith("|") or line.startswith("| Event") or line.startswith("|---"):

@@ -5,7 +5,8 @@ Business rules:
   * Sending a request when the other side already has a pending request to you
     accepts it instead of creating a second one.
   * A declined request may be re-sent: the same row flips back to pending with
-    the new sender as requester.
+    the new sender as requester. The sender who was declined must wait
+    ``RESEND_COOLDOWN`` first; the person who declined may send at any time.
   * Accepting a request ensures a direct conversation exists with both members
     accepted, so friends never go through the stranger-request flow.
 """
@@ -51,6 +52,11 @@ BLOCKED = FriendshipStatusEnum.BLOCKED.value
 
 NOTIFICATION_KIND_SOCIAL = "social"
 SEARCH_LIMIT_MAX = 20
+# How long a declined sender waits before asking the same person again, so a
+# "no" cannot be answered with an immediate stream of new requests.
+RESEND_COOLDOWN = datetime.timedelta(days=7)
+# A one- or two-letter prefix would page through every username in the app.
+SEARCH_MIN_LENGTH = 3
 
 _NOTIFICATION_TEXT = {
     "en": {
@@ -282,7 +288,7 @@ async def search_users(
 ) -> list[FriendSearchResult]:
     """Username exact-or-prefix search (case-insensitive). Never matches or returns email."""
     term = query.strip().lower()
-    if not term:
+    if len(term) < SEARCH_MIN_LENGTH:
         return []
     limit = max(1, min(limit, SEARCH_LIMIT_MAX))
     username_lower = func.lower(User.username)
@@ -404,6 +410,17 @@ async def send_request(
         await _accept(db, existing, requester_id)
         await db.refresh(existing)
         return existing, True
+
+    if (
+        existing.requester_id == requester_id
+        and existing.responded_at is not None
+        and _now() - existing.responded_at < RESEND_COOLDOWN
+    ):
+        raise ApiException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            code="FRIEND_REQUEST_COOLDOWN",
+            message="This person declined your request recently. Try again later.",
+        )
 
     # Declined earlier: re-open the same row with the new sender as requester.
     existing.requester_id = requester_id

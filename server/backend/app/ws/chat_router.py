@@ -157,8 +157,9 @@ async def handle_ws_event(
             "timestamp": ts_now(),
         })
 
-        # Broadcast online status to this room
+        # Online status goes to friends in this room only, never to strangers sharing it.
         presence = manager.get_presence(user_id_str)
+        audience = await chat_svc.presence_audience(db, user_id)
         await manager.broadcast(room, {
             "event": "user.status",
             "payload": {
@@ -167,7 +168,7 @@ async def handle_ws_event(
                 "last_seen_at": presence.get("last_seen_at"),
             },
             "timestamp": ts_now(),
-        }, exclude_ws=ws)
+        }, exclude_ws=ws, audience=audience)
 
     # ── Send message ───────────────────────────────────────────────────────────
     elif event_type in {"msg:send", "chat.message.send"}:
