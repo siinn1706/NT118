@@ -5,6 +5,13 @@
 Requires an authenticated session. Idempotent on `client_event_id` for 24
 hours, so the phone's offline outbox can retry freely; at most 3 new alerts
 per user every 10 minutes.
+
+Emails are also capped per account per day and system-wide per hour
+(`SOS_EMAIL_DAILY_CAP_PER_USER`, `SOS_EMAIL_HOURLY_CAP_GLOBAL`). Past a cap the
+request still succeeds with fewer emails, so the phone's SMS path never waits
+on it. `emailed` counts the emails queued for sending when the response is
+built; they go out in a background task after it, and a delivery failure is
+only logged.
 """
 from __future__ import annotations
 
@@ -59,12 +66,20 @@ async def send_sos_alert(
         stored = await sos_svc.previous_result(redis, current_user.id, body.client_event_id)
         return SosAlertResponse(data=stored or result)
 
-    # From here on, any failure releases the claim (and the rate slot) so the
-    # phone's retry of this event sends the alert instead of replaying a result.
+    # From here on, any failure releases the claim (and the rate slot and email
+    # budget) so the phone's retry of this event sends the alert instead of
+    # replaying a result.
     slot_taken = False
+    budget = 0
     try:
         await sos_svc.take_rate_slot(redis, current_user.id)
         slot_taken = True
+        budget = await sos_svc.take_email_budget(redis, current_user.id, len(recipients))
+        capped = len(recipients) - budget
+        if capped:
+            recipients = recipients[:budget]
+            result = SosAlertResult(emailed=budget, skipped_no_email=skipped)
+            await sos_svc.update_result(redis, current_user.id, body.client_event_id, result)
         email = None
         if recipients:
             card_url = await sos_svc.verified_card_url(db, current_user.id, body.card_url)
@@ -78,6 +93,7 @@ async def send_sos_alert(
                 "trigger": body.trigger,
                 "emailed": result.emailed,
                 "skipped_no_email": result.skipped_no_email,
+                "capped_emails": capped,
                 "has_location": body.lat is not None and body.lng is not None,
             },
         )
@@ -93,6 +109,7 @@ async def send_sos_alert(
         await sos_svc.release_event(redis, current_user.id, body.client_event_id)
         if slot_taken:
             await sos_svc.release_rate_slot(redis, current_user.id)
+        await sos_svc.release_email_budget(redis, current_user.id, budget)
         raise
 
     if email is not None:
