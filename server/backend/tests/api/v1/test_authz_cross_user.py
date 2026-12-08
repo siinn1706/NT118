@@ -38,10 +38,15 @@ from app.models.core import (
     ReminderRepeatEnum,
     ReminderTypeEnum,
     User,
+    UserProfile,
     WearableProviderEnum,
     WearableSourceEnum,
 )
+from app.models.emergency import EmergencyShareToken
 from app.models.health_goal import HealthGoal
+from app.models.social import Friendship, FriendshipStatusEnum
+from app.services import emergency_sos as sos_svc
+from app.services.emergency_profile import prepare_token_secret
 from tests._helpers.matrix_loader import REST_MATRIX_PATH, RestMatrixRow, load_rest_matrix
 
 assert REST_MATRIX_PATH.is_file(), f"IDOR audit matrix not found at {REST_MATRIX_PATH}"
@@ -85,22 +90,25 @@ async def db():
 @pytest_asyncio.fixture
 async def user_a(db: AsyncSession):
     user = await _create_test_user(db, "alice")
+    user_id = user.id
     try:
         yield user
     finally:
+        cleanup_ids = [user_id, *db.info.get("extra_user_ids", [])]
         async with AsyncSessionLocal() as cleanup_db:
-            await cleanup_db.execute(delete(User).where(User.id == user.id))
+            await cleanup_db.execute(delete(User).where(User.id.in_(cleanup_ids)))
             await cleanup_db.commit()
 
 
 @pytest_asyncio.fixture
 async def user_b(db: AsyncSession):
     user = await _create_test_user(db, "bob")
+    user_id = user.id
     try:
         yield user
     finally:
         async with AsyncSessionLocal() as cleanup_db:
-            await cleanup_db.execute(delete(User).where(User.id == user.id))
+            await cleanup_db.execute(delete(User).where(User.id == user_id))
             await cleanup_db.commit()
 
 
@@ -288,6 +296,41 @@ async def _seed_device(db: AsyncSession, owner: User) -> dict[str, uuid.UUID | s
     return {"device_id": device.id}
 
 
+async def _seed_friends(db: AsyncSession, owner: User) -> dict[str, uuid.UUID | str]:
+    peer_pending = await _create_test_user(db, "peer_pend")
+    peer_accepted = await _create_test_user(db, "peer_acc")
+    db.info.setdefault("extra_user_ids", []).extend([peer_pending.id, peer_accepted.id])
+    pending = Friendship(
+        id=uuid.uuid4(),
+        requester_id=owner.id,
+        addressee_id=peer_pending.id,
+        status=FriendshipStatusEnum.PENDING.value,
+    )
+    accepted = Friendship(
+        id=uuid.uuid4(),
+        requester_id=owner.id,
+        addressee_id=peer_accepted.id,
+        status=FriendshipStatusEnum.ACCEPTED.value,
+        responded_at=_NOW,
+    )
+    db.add_all([pending, accepted])
+    await db.commit()
+    return {"request_id": pending.id, "user_id": owner.id}
+
+
+async def _seed_emergency(db: AsyncSession, owner: User) -> dict[str, uuid.UUID | str]:
+    _plaintext, digest, _share_url = prepare_token_secret()
+    token = EmergencyShareToken(
+        id=uuid.uuid4(),
+        user_id=owner.id,
+        label="wallet",
+        token_hash=digest,
+    )
+    db.add(token)
+    await db.commit()
+    return {"token_id": token.id}
+
+
 _SEEDERS = {
     "appointments": _seed_appointment,
     "reminders": _seed_reminder,
@@ -298,6 +341,8 @@ _SEEDERS = {
     "health_goals": _seed_health_goal,
     "medications": _seed_medication,
     "devices": _seed_device,
+    "friends": _seed_friends,
+    "emergency": _seed_emergency,
 }
 
 
@@ -433,3 +478,136 @@ async def test_security_logs_hides_access_denied_events(
     assert any(r.get("event_type") == "login_success" for r in rows)
     denied = [r for r in rows if r.get("event_type") == "security_access_denied"]
     assert denied == [], f"Found {len(denied)} SECURITY_ACCESS_DENIED rows in user_b's log"
+
+
+# ── Friends role-confusion & SOS cross-user checks ────────────────────────────
+
+@pytest.mark.asyncio
+async def test_friends_role_confusion_and_integrity(
+    client_a: AsyncClient,
+    client_b: AsyncClient,
+    user_a: User,
+    db: AsyncSession,
+):
+    """Requester cannot accept/decline own request, addressee cannot cancel, outsider cannot tamper."""
+    user_c = await _create_test_user(db, "charlie")
+    db.info.setdefault("extra_user_ids", []).append(user_c.id)
+    friendship = Friendship(
+        id=uuid.uuid4(),
+        requester_id=user_a.id,
+        addressee_id=user_c.id,
+        status=FriendshipStatusEnum.PENDING.value,
+    )
+    db.add(friendship)
+    await db.commit()
+
+    user_a_id = user_a.id
+    friendship_id = friendship.id
+    charlie_token = create_access_token(str(user_c.id))
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://test",
+        headers={"Authorization": f"Bearer {charlie_token}"},
+    ) as client_c:
+        # Requester cannot accept or decline their own outgoing request
+        assert (await client_a.post(f"/v1/friends/requests/{friendship_id}/accept")).status_code == 404
+        assert (await client_a.post(f"/v1/friends/requests/{friendship_id}/decline")).status_code == 404
+
+        # Addressee cannot cancel the requester's pending request
+        assert (await client_c.delete(f"/v1/friends/requests/{friendship_id}")).status_code == 404
+
+        # Outsider user_b cannot accept, decline, or cancel
+        assert (await client_b.post(f"/v1/friends/requests/{friendship_id}/accept")).status_code == 404
+        assert (await client_b.post(f"/v1/friends/requests/{friendship_id}/decline")).status_code == 404
+        assert (await client_b.delete(f"/v1/friends/requests/{friendship_id}")).status_code == 404
+
+        async with AsyncSessionLocal() as verify_db:
+            stored = (await verify_db.execute(select(Friendship).where(Friendship.id == friendship_id))).scalar_one()
+            assert stored.status == FriendshipStatusEnum.PENDING.value
+
+        # Addressee accepts, then outsider user_b cannot unfriend user_a
+        accept_resp = await client_c.post(f"/v1/friends/requests/{friendship_id}/accept")
+        assert accept_resp.status_code == 200
+
+    unfriend_probe = await client_b.delete(f"/v1/friends/{user_a_id}")
+    assert unfriend_probe.status_code == 404
+
+    async with AsyncSessionLocal() as verify_db:
+        accepted = (await verify_db.execute(select(Friendship).where(Friendship.id == friendship_id))).scalar_one()
+        assert accepted.status == FriendshipStatusEnum.ACCEPTED.value
+
+
+@pytest.mark.asyncio
+async def test_emergency_token_cross_user_revoke_leaves_token_active(
+    client_b: AsyncClient,
+    user_a: User,
+    db: AsyncSession,
+):
+    """user_b cannot revoke user_a's emergency share token."""
+    seeded = await _seed_emergency(db, user_a)
+    resp = await client_b.delete(f"/v1/users/me/emergency-profile/tokens/{seeded['token_id']}")
+    assert resp.status_code == 404
+
+    async with AsyncSessionLocal() as verify_db:
+        token = (
+            await verify_db.execute(select(EmergencyShareToken).where(EmergencyShareToken.id == seeded["token_id"]))
+        ).scalar_one()
+        assert token.revoked_at is None
+
+
+@pytest.mark.asyncio
+async def test_sos_rejects_other_users_card_url_and_uses_only_callers_contacts(
+    client_b: AsyncClient,
+    user_a: User,
+    user_b: User,
+    db: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """SOS emails only the caller's contacts and strips another user's card_url."""
+    _plaintext, digest, alice_card_url = prepare_token_secret()
+    db.add_all([
+        UserProfile(
+            user_id=user_a.id,
+            full_name="Alice Owner",
+            emergency_contacts=[{"name": "Alice Contact", "email": "alice.contact@example.com"}],
+        ),
+        EmergencyShareToken(
+            id=uuid.uuid4(),
+            user_id=user_a.id,
+            label="alice-card",
+            token_hash=digest,
+        ),
+        UserProfile(
+            user_id=user_b.id,
+            full_name="Bob Caller",
+            emergency_contacts=[{"name": "Bob Contact", "email": "bob.contact@example.com"}],
+        ),
+    ])
+    await db.commit()
+
+    delivered: list[tuple[list[str], object]] = []
+    monkeypatch.setattr(sos_svc, "is_smtp_configured", lambda: True)
+    monkeypatch.setattr(
+        sos_svc,
+        "deliver",
+        lambda recipients, email: delivered.append(([r.email for r in recipients], email)),
+    )
+
+    resp = await client_b.post(
+        "/v1/emergency/sos",
+        json={
+            "trigger": "manual",
+            "occurred_at": _NOW.isoformat(),
+            "client_event_id": f"sos_{uuid.uuid4().hex[:16]}",
+            "card_url": alice_card_url,
+        },
+    )
+    assert resp.status_code == 200
+    body = resp.json()["data"]
+    assert body["delivery"] == "queued"
+    assert body["emailed"] == 1
+    assert len(delivered) == 1
+    recipient_emails, email = delivered[0]
+    assert recipient_emails == ["bob.contact@example.com"]
+    assert alice_card_url not in email.text_body
+    assert alice_card_url not in email.html_body
