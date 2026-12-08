@@ -50,6 +50,7 @@ DECLINED = FriendshipStatusEnum.DECLINED.value
 BLOCKED = FriendshipStatusEnum.BLOCKED.value
 
 NOTIFICATION_KIND_SOCIAL = "social"
+SEARCH_MIN_LENGTH = 3
 SEARCH_LIMIT_MAX = 20
 
 _NOTIFICATION_TEXT = {
@@ -282,7 +283,7 @@ async def search_users(
 ) -> list[FriendSearchResult]:
     """Username exact-or-prefix search (case-insensitive). Never matches or returns email."""
     term = query.strip().lower()
-    if not term:
+    if len(term) < SEARCH_MIN_LENGTH:
         return []
     limit = max(1, min(limit, SEARCH_LIMIT_MAX))
     username_lower = func.lower(User.username)

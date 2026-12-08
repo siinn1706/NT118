@@ -239,3 +239,7 @@ rate_limit_friend_request = user_rate_limiter(
 rate_limit_user_lookup = user_rate_limiter(
     max_requests=30, window_seconds=60, route_key="user_lookup"
 )
+# Friend search — 30 per minute per user to slow username directory enumeration.
+rate_limit_friend_search = user_rate_limiter(
+    max_requests=30, window_seconds=60, route_key="friend_search"
+)
