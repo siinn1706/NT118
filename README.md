@@ -18,13 +18,13 @@ Native Android client (Kotlin, Jetpack Compose, Material 3) for the HealthOS bac
 
 ## Release
 
-Keep the team keystore outside git, fill the four `RELEASE_*` entries in `local.properties` (see `local.properties.example`), then run:
+Keep the team keystore outside git, set `HEALTHOS_BASE_URL` and fill the four `RELEASE_*` entries in `local.properties` (see `local.properties.example`), then run:
 
 ```powershell
 .\gradlew :app:assembleRelease
 ```
 
-The signed APK is written under `app/build/outputs/apk/release/`. Without those entries the release APK is unsigned.
+The signed APK is written under `app/build/outputs/apk/release/`. Without the `RELEASE_*` entries the release APK is unsigned; without `HEALTHOS_BASE_URL` the release build stops with an error instead of pointing at the emulator address.
 
 ## Checks
 

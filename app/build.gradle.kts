@@ -13,12 +13,16 @@ val localProps = Properties().apply {
     val file = rootProject.file("local.properties")
     if (file.exists()) file.inputStream().use { load(it) }
 }
-val healthOsBaseUrl: String = localProps.getProperty("HEALTHOS_BASE_URL", "http://10.0.2.2:8000/")
+// Debug and benchmark builds fall back to the emulator's view of the laptop; a release build must name its server.
+val configuredBaseUrl: String? = localProps.getProperty("HEALTHOS_BASE_URL")?.trim()?.takeIf { it.isNotEmpty() }
+val healthOsBaseUrl: String = (configuredBaseUrl ?: "http://10.0.2.2:8000/")
     .let { if (it.endsWith("/")) it else "$it/" }
 
 // Release signing comes from local.properties or, on CI, environment variables of the same names. The keystore and its
 // passwords never live in the repository; without all four values the release build stays unsigned.
-fun signingValue(name: String): String? = localProps.getProperty(name) ?: System.getenv(name)
+// A key left empty in local.properties counts as missing, so it does not hide the environment variable.
+fun signingValue(name: String): String? =
+    localProps.getProperty(name)?.takeIf { it.isNotBlank() } ?: System.getenv(name)?.takeIf { it.isNotBlank() }
 val releaseStoreFile = signingValue("RELEASE_STORE_FILE")
 val releaseStorePassword = signingValue("RELEASE_STORE_PASSWORD")
 val releaseKeyAlias = signingValue("RELEASE_KEY_ALIAS")
@@ -110,6 +114,19 @@ androidComponents {
         if (buildType.startsWith("nonMinified") || buildType.startsWith("benchmark")) {
             variant.signingConfig.setConfig(android.signingConfigs.getByName("debug"))
             variant.manifestPlaceholders.put("usesCleartextTraffic", "true")
+        }
+    }
+}
+
+// A release build without HEALTHOS_BASE_URL would ship pointing at http://10.0.2.2:8000/, which no phone can reach.
+tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+    val baseUrlMissing = configuredBaseUrl == null
+    doFirst {
+        if (baseUrlMissing) {
+            throw GradleException(
+                "HEALTHOS_BASE_URL is not set. Add it to local.properties (see local.properties.example) " +
+                    "before building a release.",
+            )
         }
     }
 }
