@@ -1,7 +1,7 @@
 ---
 phase: 10
 title: "Motion: heart-rate shared bounds and SDF neck"
-status: pending
+status: completed
 priority: P3
 effort: "3h"
 dependencies: [1]
