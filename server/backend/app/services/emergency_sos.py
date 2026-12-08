@@ -75,6 +75,11 @@ def event_key(user_id: uuid.UUID, client_event_id: str) -> str:
     return _EVENT_KEY.format(user_id=user_id, event_id=client_event_id)
 
 
+def is_smtp_configured() -> bool:
+    """Return True when the email adapter has SMTP credentials configured."""
+    return email_client.is_smtp_configured()
+
+
 async def previous_result(
     redis: Redis, user_id: uuid.UUID, client_event_id: str
 ) -> Optional[SosAlertResult]:
