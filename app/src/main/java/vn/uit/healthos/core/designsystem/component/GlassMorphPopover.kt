@@ -36,11 +36,13 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -49,6 +51,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
@@ -143,6 +146,7 @@ private fun PopoverHost(
                     paneTitle = paneTitle,
                     onDismissRequest = onDismissRequest,
                     active = true,
+                    isOpen = { controller.isOpen },
                     modifier = modifier.liquidGlass(PopoverShape, GlassStyle.Chrome),
                     contentAlpha = null,
                     content = content,
@@ -215,6 +219,7 @@ private fun PopoverOverlay(
                 paneTitle = paneTitle,
                 onDismissRequest = onDismissRequest,
                 active = active,
+                isOpen = { controller.isOpen },
                 modifier = modifier.glassMaterialize(
                     progress = glassProgress,
                     shape = PopoverShape,
@@ -262,6 +267,7 @@ private fun PopoverPanel(
     paneTitle: String,
     onDismissRequest: () -> Unit,
     active: Boolean,
+    isOpen: () -> Boolean,
     modifier: Modifier,
     contentAlpha: (() -> Float)?,
     content: @Composable ColumnScope.() -> Unit,
@@ -269,6 +275,7 @@ private fun PopoverPanel(
     val focusRequester = remember { FocusRequester() }
     LaunchedEffect(focusRequester) { runCatching { focusRequester.requestFocus() } }
     CompositionLocalProvider(
+        LocalOverlayOpen provides isOpen,
         LocalContentColor provides MaterialTheme.colorScheme.onSurface,
         LocalInsideGlass provides true,
         LocalContainerRadius provides concentricRadius(PopoverRadius, PopoverPadding),
@@ -277,18 +284,7 @@ private fun PopoverPanel(
             modifier = Modifier
                 .widthIn(min = PopoverMinWidth, max = PopoverMaxWidth)
                 .then(modifier)
-                .then(
-                    if (active) {
-                        Modifier
-                    } else {
-                        // Closing: the first touch is taken before any item sees it.
-                        Modifier.pointerInput(Unit) {
-                            awaitEachGesture {
-                                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial).consume()
-                            }
-                        }
-                    },
-                )
+                .inertWhileClosing(active)
                 .semantics {
                     this.paneTitle = paneTitle
                     dismiss {
@@ -327,13 +323,14 @@ fun GlassMenuItem(
 ) {
     val highlight = rememberInteractiveHighlight()
     val color = if (destructive) MaterialTheme.colorScheme.error else LocalContentColor.current
+    val isOpen = LocalOverlayOpen.current
     Row(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
             .clip(MenuItemShape)
             .then(highlight.modifier)
-            .clickable(interactionSource = null, indication = null, role = Role.Button, onClick = onClick)
+            .clickable(interactionSource = null, indication = null, role = Role.Button, onClick = runWhileOpen(isOpen, onClick))
             .then(highlight.gestureModifier)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -387,3 +384,36 @@ fun GlassToolbarMenuItem(
 }
 
 private val ToolbarRecoilDirection = Offset(0.6f, -0.8f)
+
+/**
+ * Whether the overlay around the reader is still open, read when an action fires rather than when it was composed.
+ * Outside a glass overlay it is always open.
+ */
+internal val LocalOverlayOpen = staticCompositionLocalOf<() -> Boolean> { { true } }
+
+/**
+ * [action], run only while [isOpen] still says the overlay is open. An overlay closes synchronously before its close
+ * animation plays, so a second activation that arrives during that animation (a quick second tap, a TalkBack double
+ * tap, a keyboard Enter) is dropped instead of running the action again.
+ */
+internal fun runWhileOpen(isOpen: () -> Boolean, action: () -> Unit): () -> Unit = { if (isOpen()) action() }
+
+/**
+ * While an overlay closes ([active] false) its panel no longer reacts by any route: touches are taken before any
+ * control sees them, key events are swallowed, its controls leave the accessibility tree (so TalkBack cannot activate
+ * them) and the panel cannot take focus.
+ */
+internal fun Modifier.inertWhileClosing(active: Boolean): Modifier =
+    if (active) {
+        this
+    } else {
+        this
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial).consume()
+                }
+            }
+            .onPreviewKeyEvent { true }
+            .clearAndSetSemantics {}
+            .focusProperties { canFocus = false }
+    }

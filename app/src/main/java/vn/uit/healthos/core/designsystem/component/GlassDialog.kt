@@ -13,7 +13,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.unit.toSize
@@ -103,12 +102,13 @@ private val DialogGlass = GlassStyle.Material.copy(
  * Behaves as a modal dialog: system back and a tap on the scrim (if [dismissOnScrimClick]) call [onDismissRequest];
  * everything behind it is hidden from accessibility services; the panel announces [title] as its pane title and
  * takes keyboard focus; it avoids the keyboard and system bars. Outside a GlassRoot it falls back to a regular dialog
- * window with an opaque panel.
+ * window with an opaque panel. While it closes (fading out or morphing back) the panel no longer reacts by touch, key,
+ * focus or accessibility action, and its buttons are ignored, so an action cannot run twice.
  *
  * With an [origin] (the trigger marked with `Modifier.glassMorphAnchor`) the panel grows out of that trigger instead of
  * scaling in at the centre: it travels a J curve from the trigger on the Liquid Glass open spring, its glass
  * materializes (refraction, frost and rim ramp up) instead of fading, and on dismissal it is pulled back into the
- * trigger. The scrim follows the glass. While it closes the panel no longer reacts. With reduced motion it stays in
+ * trigger. The scrim follows the glass. With reduced motion it stays in
  * place and its glass crossfades in about 150 ms. Without an origin it behaves as before.
  *
  * [content] is composed by the GlassRoot, which picks up a new lambda one frame after the caller recomposes. A text
@@ -134,21 +134,23 @@ fun GlassDialog(
     content: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     val host = LocalGlassOverlayHost.current
-    val panel: @Composable (Modifier, (() -> Float)?) -> Unit = { surface, contentAlpha ->
+    val panel: @Composable (Modifier, (() -> Float)?, () -> Boolean) -> Unit = { surface, contentAlpha, isOpen ->
         DialogPanel(
             title, confirmLabel, onConfirm, modifier, message, dismissLabel, onDismiss, destructive, confirmEnabled, icon,
-            content, surface, contentAlpha,
+            content, surface, contentAlpha, isOpen,
         )
     }
     if (host == null) {
-        Dialog(onDismissRequest = onDismissRequest) { panel(Modifier.liquidGlass(DialogShape, DialogGlass), null) }
+        Dialog(onDismissRequest = onDismissRequest) {
+            panel(Modifier.liquidGlass(DialogShape, DialogGlass), null) { true }
+        }
         return
     }
     val reducedMotion = LocalReducedMotion.current
     val overlay: @Composable AnimatedVisibilityScope.() -> Unit = {
         if (origin == null) {
-            DialogOverlay(onDismissRequest, dismissOnScrimClick, reducedMotion) {
-                panel(Modifier.liquidGlass(DialogShape, DialogGlass), null)
+            DialogOverlay(onDismissRequest, dismissOnScrimClick, reducedMotion) { isOpen ->
+                panel(Modifier.liquidGlass(DialogShape, DialogGlass), null, isOpen)
             }
         } else {
             MorphingDialogOverlay(onDismissRequest, dismissOnScrimClick, reducedMotion, origin, panel)
@@ -168,7 +170,7 @@ private fun AnimatedVisibilityScope.DialogOverlay(
     onDismissRequest: () -> Unit,
     dismissOnScrimClick: Boolean,
     reducedMotion: Boolean,
-    panel: @Composable () -> Unit,
+    panel: @Composable (isOpen: () -> Boolean) -> Unit,
 ) {
     // While fading out the dialog no longer reacts, so a second tap cannot fire an action twice.
     val active = transition.targetState == EnterExitState.Visible
@@ -198,12 +200,14 @@ private fun AnimatedVisibilityScope.DialogOverlay(
         contentAlignment = Alignment.Center,
     ) {
         Box(
-            Modifier.animateEnterExit(
-                enter = if (reducedMotion) EnterTransition.None else scaleIn(initialScale = 0.9f),
-                exit = if (reducedMotion) ExitTransition.None else scaleOut(targetScale = 0.96f),
-            ),
+            Modifier
+                .animateEnterExit(
+                    enter = if (reducedMotion) EnterTransition.None else scaleIn(initialScale = 0.9f),
+                    exit = if (reducedMotion) ExitTransition.None else scaleOut(targetScale = 0.96f),
+                )
+                .inertWhileClosing(active),
         ) {
-            panel()
+            panel { transition.targetState == EnterExitState.Visible }
         }
     }
 }
@@ -219,7 +223,7 @@ private fun AnimatedVisibilityScope.MorphingDialogOverlay(
     dismissOnScrimClick: Boolean,
     reducedMotion: Boolean,
     origin: GlassMorphAnchor,
-    panel: @Composable (Modifier, (() -> Float)?) -> Unit,
+    panel: @Composable (Modifier, (() -> Float)?, () -> Boolean) -> Unit,
 ) {
     val active = transition.targetState == EnterExitState.Visible
     val path = transition.animateFloat(
@@ -273,18 +277,7 @@ private fun AnimatedVisibilityScope.MorphingDialogOverlay(
         Box(
             Modifier
                 .onPlaced { target.value = Rect(it.positionInWindow(), it.size.toSize()) }
-                .then(
-                    if (active) {
-                        Modifier
-                    } else {
-                        // Closing: the first touch is taken before any button sees it.
-                        Modifier.pointerInput(Unit) {
-                            awaitEachGesture {
-                                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial).consume()
-                            }
-                        }
-                    },
-                ),
+                .inertWhileClosing(active),
         ) {
             panel(
                 Modifier.glassMaterialize(
@@ -294,7 +287,7 @@ private fun AnimatedVisibilityScope.MorphingDialogOverlay(
                     layerBlock = morphLayer,
                 ),
                 glassProgress,
-            )
+            ) { transition.targetState == EnterExitState.Visible }
         }
     }
 }
@@ -316,11 +309,13 @@ private fun DialogPanel(
     content: (@Composable ColumnScope.() -> Unit)?,
     surface: Modifier,
     contentAlpha: (() -> Float)?,
+    isOpen: () -> Boolean,
 ) {
     val scheme = MaterialTheme.colorScheme
     val focusRequester = remember { FocusRequester() }
     LaunchedEffect(focusRequester) { runCatching { focusRequester.requestFocus() } }
     CompositionLocalProvider(
+        LocalOverlayOpen provides isOpen,
         LocalContentColor provides scheme.onSurface,
         LocalInsideGlass provides true,
         LocalContainerRadius provides concentricRadius(DialogRadius, DialogPadding),
@@ -379,11 +374,11 @@ private fun DialogPanel(
                 horizontalSpacing = 12.dp,
             ) {
                 if (dismissLabel != null) {
-                    SecondaryButton(text = dismissLabel, onClick = onDismiss)
+                    SecondaryButton(text = dismissLabel, onClick = runWhileOpen(isOpen, onDismiss))
                 }
                 PrimaryButton(
                     text = confirmLabel,
-                    onClick = onConfirm,
+                    onClick = runWhileOpen(isOpen, onConfirm),
                     enabled = confirmEnabled,
                     destructive = destructive,
                 )
