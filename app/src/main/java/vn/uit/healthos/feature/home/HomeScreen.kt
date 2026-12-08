@@ -389,8 +389,11 @@ private fun SosPill(onClick: () -> Unit, onConfirmSos: () -> Unit) {
         controller = confirm,
         anchor = anchor,
         onConfirm = {
-            confirm.close()
-            onConfirmSos()
+            // Only the first confirmation counts: a second one while the platter closes must not start SOS again.
+            if (confirm.isOpen) {
+                confirm.close()
+                onConfirmSos()
+            }
         },
     )
 }
