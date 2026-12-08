@@ -65,6 +65,10 @@ Added 2026-12-07:
 
 - Backend endpoint `POST /v1/emergency/sos` now lives in this repo (`server/backend/app/api/v1/endpoints/emergency_sos.py`, tests in `server/backend/tests/api/v1/test_emergency_sos_endpoint.py`, migration `051_emergency_sos_audit_event`). The app also sends its cached card share URL as `card_url`; the server quotes it only when it is an active token of the caller, because tokens are stored hashed.
 
+Added 2026-12-08, SMS splitting: on the Pixel 8 with its current SIM, `SmsManager.divideMessage` throws `SecurityException` for a long Vietnamese SOS, because it reads the SIM group id and the app does not hold `READ_PHONE_STATE`. `SmsSender` caught that as "no permission", so a real SOS would have sent no SMS even with `SEND_SMS` granted. `SmsSender.divideForSending` now falls back to `SosSmsFormatter.splitUcs2`, which cuts 67-character UCS-2 parts and never splits a surrogate pair. `SosSmsFormatterTest` covers the splitter on the JVM, and the instrumented `SosSmsSplitTest` passed 2 of 2 on the Pixel 8 through the same path the SOS uses. Whether `sendMultipartTextMessage` itself accepts the parts without `READ_PHONE_STATE` is only shown by the live send below.
+
+Added 2026-12-08, backend: `pytest tests/api/v1/test_emergency_sos_endpoint.py`, run inside the `docker-core-be-1` container on the current `server/backend` code, passed 17 of 17 (13 test functions, some parametrised).
+
 Checked on Pixel 8 on 2026-12-08: the Home confirm platter, the 5-second countdown with alarm, and cancelling from the countdown or its notification all work; a cancelled SOS sends nothing to the backend.
 
 Still open:
@@ -72,5 +76,3 @@ Still open:
 - Cushion-drop test mode on the device: countdown on the lock screen, then cancel. Fall detection is so far covered only by `FallDetectorTest`.
 - The Quick Settings emergency card tile on the lock screen and the Glance widget with its SOS button, checked on the device.
 - Airplane mode with SIM signal: the SMS still goes out and the email is sent from the outbox after reconnecting. The outbox path is covered by `SosOutboxHandlerTest` only; the 2026-12-08 offline pass covered water, doses and meals, not SOS.
-- A unit test for splitting long Vietnamese SMS text. `SosSmsFormatterTest` checks the message content and `SmsStatusTest` checks how per-part results combine, but no test checks the split itself, which is delegated to `SmsManager.divideMessage`.
-- A recorded run of `pytest server/backend/tests/api/v1/test_emergency_sos_endpoint.py`; the file has 13 tests, but no note or commit records the result.
