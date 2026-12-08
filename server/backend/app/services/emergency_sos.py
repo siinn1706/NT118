@@ -3,8 +3,8 @@
 The phone sends an SMS itself; this service covers the email half of the
 alert. Contacts come from `user_profiles.emergency_contacts`, and only those
 with an email address are written to. Nothing here stores the alert: Redis
-keeps the per-event result (for idempotent retries) and the rate-limit bucket,
-and the audit log records that an alert went out without any location.
+keeps the per-event result (for idempotent retries), the rate-limit bucket and
+the email budgets, and the audit log records that an alert went out without any location.
 """
 from __future__ import annotations
 
@@ -39,6 +39,56 @@ DISPLAY_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
 
 _RATE_KEY = "rl:emerg:sos:{user_id}"
 _EVENT_KEY = "emerg:sos:{user_id}:{event_id}"
+# Email budgets, separate from the alert rate limit: contacts are never
+# confirmed, so these caps bound how much mail one account, and the whole
+# system, can send to arbitrary addresses. The phone's SMS is not counted.
+_USER_EMAIL_KEY = "rl:emerg:sos:email:user:{user_id}"
+_GLOBAL_EMAIL_KEY = "rl:emerg:sos:email:global"
+USER_EMAIL_WINDOW_S = 24 * 60 * 60
+GLOBAL_EMAIL_WINDOW_S = 60 * 60
+
+# Each script runs atomically in Redis, so a counter is never left without its
+# window TTL (a counter with no TTL would lock the user out of SOS for good).
+# A key found without a TTL, e.g. left by an older non-atomic version, gets one.
+_TAKE_SLOT_LUA = """
+local c = redis.call('INCR', KEYS[1])
+if c == 1 or redis.call('TTL', KEYS[1]) < 0 then
+  redis.call('EXPIRE', KEYS[1], tonumber(ARGV[1]))
+end
+if c > tonumber(ARGV[2]) then
+  redis.call('DECR', KEYS[1])
+  return -redis.call('TTL', KEYS[1])
+end
+return c
+"""
+
+# Gives back up to ARGV[1] units, only while the window is still open: once the
+# key has expired there is nothing to give back, and DECRBY would recreate it
+# without a TTL.
+_RELEASE_LUA = """
+for i, key in ipairs(KEYS) do
+  if redis.call('EXISTS', key) == 1 then
+    redis.call('DECRBY', key, tonumber(ARGV[1]))
+  end
+end
+return 0
+"""
+
+# Grants up to ARGV[1] emails within both the per-user (ARGV[2] per ARGV[3] s)
+# and the global (ARGV[4] per ARGV[5] s) budgets, and returns how many it granted.
+_TAKE_EMAIL_BUDGET_LUA = """
+local want = tonumber(ARGV[1])
+local user_left = tonumber(ARGV[2]) - tonumber(redis.call('GET', KEYS[1]) or '0')
+local global_left = tonumber(ARGV[4]) - tonumber(redis.call('GET', KEYS[2]) or '0')
+local grant = math.max(0, math.min(want, user_left, global_left))
+if grant > 0 then
+  redis.call('INCRBY', KEYS[1], grant)
+  if redis.call('TTL', KEYS[1]) < 0 then redis.call('EXPIRE', KEYS[1], tonumber(ARGV[3])) end
+  redis.call('INCRBY', KEYS[2], grant)
+  if redis.call('TTL', KEYS[2]) < 0 then redis.call('EXPIRE', KEYS[2], tonumber(ARGV[5])) end
+end
+return grant
+"""
 
 _TRIGGER_TEXT = {
     "fall": "Điện thoại phát hiện một cú ngã và người dùng không hủy cảnh báo.",
@@ -93,6 +143,18 @@ async def claim_event(
     return bool(stored)
 
 
+async def update_result(
+    redis: Redis, user_id: uuid.UUID, client_event_id: str, result: SosAlertResult
+) -> None:
+    """Replace the result stored by `claim_event`, so retries replay the final counts."""
+    await redis.set(
+        event_key(user_id, client_event_id),
+        result.model_dump_json(),
+        xx=True,
+        ex=IDEMPOTENCY_TTL_S,
+    )
+
+
 async def release_event(redis: Redis, user_id: uuid.UUID, client_event_id: str) -> None:
     """Forget a claimed event whose alert did not go out, so a retry sends it."""
     await redis.delete(event_key(user_id, client_event_id))
@@ -101,17 +163,49 @@ async def release_event(redis: Redis, user_id: uuid.UUID, client_event_id: str) 
 async def take_rate_slot(redis: Redis, user_id: uuid.UUID) -> None:
     """Count one new alert; raise SosRateLimited (without counting it) past the limit."""
     key = _RATE_KEY.format(user_id=user_id)
-    # Create the bucket with its expiry first, so the counter can never outlive the window.
-    await redis.set(key, 0, ex=RATE_LIMIT_WINDOW_S, nx=True)
-    current = await redis.incr(key)
-    if current > RATE_LIMIT_MAX:
-        await redis.decr(key)
-        ttl = await redis.ttl(key)
-        raise SosRateLimited(int(ttl) if ttl and ttl > 0 else RATE_LIMIT_WINDOW_S)
+    outcome = int(
+        await redis.eval(_TAKE_SLOT_LUA, 1, key, str(RATE_LIMIT_WINDOW_S), str(RATE_LIMIT_MAX))
+    )
+    if outcome <= 0:
+        # The script returns minus the remaining window when the limit is reached.
+        raise SosRateLimited(max(1, -outcome))
 
 
 async def release_rate_slot(redis: Redis, user_id: uuid.UUID) -> None:
-    await redis.decr(_RATE_KEY.format(user_id=user_id))
+    await redis.eval(_RELEASE_LUA, 1, _RATE_KEY.format(user_id=user_id), "1")
+
+
+def _email_keys(user_id: uuid.UUID) -> tuple[str, str]:
+    return _USER_EMAIL_KEY.format(user_id=user_id), _GLOBAL_EMAIL_KEY
+
+
+async def take_email_budget(redis: Redis, user_id: uuid.UUID, wanted: int) -> int:
+    """How many of `wanted` SOS emails may go out now; that many are counted."""
+    if wanted <= 0:
+        return 0
+    user_key, global_key = _email_keys(user_id)
+    granted = await redis.eval(
+        _TAKE_EMAIL_BUDGET_LUA,
+        2,
+        user_key,
+        global_key,
+        str(wanted),
+        str(settings.sos_email_daily_cap_per_user),
+        str(USER_EMAIL_WINDOW_S),
+        str(settings.sos_email_hourly_cap_global),
+        str(GLOBAL_EMAIL_WINDOW_S),
+    )
+    granted = max(0, min(wanted, int(granted)))
+    if granted < wanted:
+        logger.warning("SOS email cap reached: %d of %d emails withheld", wanted - granted, wanted)
+    return granted
+
+
+async def release_email_budget(redis: Redis, user_id: uuid.UUID, count: int) -> None:
+    """Give back emails counted for an alert that did not go out."""
+    if count <= 0:
+        return
+    await redis.eval(_RELEASE_LUA, 2, *_email_keys(user_id), str(count))
 
 
 def split_contacts(contacts: Optional[list[dict[str, Any]]]) -> tuple[list[SosRecipient], int]:

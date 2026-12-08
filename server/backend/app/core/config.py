@@ -138,6 +138,12 @@ class Settings(BaseSettings):
     # production this MUST be the canonical https origin so paramedics
     # don't end up with broken http:// QRs.
     app_url: str = "http://localhost:3000"
+    # SOS alert emails go to contacts the owner typed and nobody confirmed, so
+    # they are capped per account per day and system-wide per hour. Past a cap
+    # the SOS still succeeds and reports fewer emails; the phone's SMS is not
+    # affected.
+    sos_email_daily_cap_per_user: int = 30
+    sos_email_hourly_cap_global: int = 200
     # ── AI chat orchestrator ──────────────────────────────────────────────
     ai_worker_timeout_seconds: float = 30.0
     meal_analysis_worker_timeout_seconds: float = 120.0
