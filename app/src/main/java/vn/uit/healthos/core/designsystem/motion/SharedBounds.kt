@@ -2,6 +2,8 @@ package vn.uit.healthos.core.designsystem.motion
 
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.BoundsTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.VisibilityThreshold
@@ -14,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Shape
 import vn.uit.healthos.core.designsystem.glass.GlassTokens
+import vn.uit.healthos.core.designsystem.glass.fastOutlineShape
 import vn.uit.healthos.core.designsystem.theme.LocalReducedMotion
 
 /**
@@ -70,9 +73,11 @@ fun SharedBoundsSource(
             card = Modifier.sharedBounds(
                 sharedContentState = rememberSharedContentState(key),
                 animatedVisibilityScope = entry.visibilityScope,
+                enter = EnterTransition.None,
+                exit = ExitTransition.None,
                 boundsTransform = LiquidBoundsTransform,
-                clipInOverlayDuringTransition = OverlayClip(shape),
-            )
+                clipInOverlayDuringTransition = OverlayClip(fastOutlineShape(shape)),
+            ).then(fixedSizeFade(entry.visibilityScope))
             backTwin = Modifier.sharedBounds(
                 sharedContentState = rememberSharedContentState(SharedBackButtonKey(key)),
                 animatedVisibilityScope = entry.visibilityScope,
@@ -103,9 +108,11 @@ fun sharedScreenBoundsModifier(shape: Shape = GlassTokens.CardShape): Modifier {
         Modifier.sharedBounds(
             sharedContentState = rememberSharedContentState(key),
             animatedVisibilityScope = entry.visibilityScope,
+            enter = EnterTransition.None,
+            exit = ExitTransition.None,
             boundsTransform = LiquidBoundsTransform,
-            clipInOverlayDuringTransition = OverlayClip(shape),
-        )
+            clipInOverlayDuringTransition = OverlayClip(fastOutlineShape(shape)),
+        ).then(fixedSizeFade(entry.visibilityScope))
     }
 }
 
@@ -128,6 +135,28 @@ fun sharedBackButtonBoundsModifier(): Modifier {
             resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds,
         )
     }
+}
+
+/**
+ * The crossfade between a card and the screen it opens. sharedBounds would fade at the animated bounds, so the fading
+ * layer changed size on every frame and the GPU allocated a new offscreen image each time (most of the jank the first
+ * time a screen grows out of its card). Applied after sharedBounds, the fade wraps content measured at its own size,
+ * which the shared bounds then scale, so its layer keeps one size for the whole morph.
+ */
+private fun fixedSizeFade(scope: AnimatedVisibilityScope): Modifier = with(scope) { Modifier.animateEnterExit() }
+
+/**
+ * True while the back button of a screen opened from a card is morphing out of that card or back into it: from the
+ * first frame of the screen's navigation transition until its shared bounds settle (they animate as a child of that
+ * transition). False without a shared transition, for screens not opened from a card, and with reduced motion.
+ */
+@Composable
+fun sharedBackButtonMorphing(): Boolean {
+    if (LocalSharedTransitionScope.current == null || LocalReducedMotion.current) return false
+    val entry = LocalSharedBoundsEntry.current ?: return false
+    if (entry.openedFrom == null) return false
+    val transition = entry.visibilityScope.transition
+    return transition.currentState != transition.targetState
 }
 
 /**

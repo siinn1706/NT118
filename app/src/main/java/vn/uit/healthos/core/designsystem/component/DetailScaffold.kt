@@ -47,6 +47,7 @@ import vn.uit.healthos.core.designsystem.glass.ScrollEdgeEffect
 import vn.uit.healthos.core.designsystem.motion.LocalSharedBoundsEntry
 import vn.uit.healthos.core.designsystem.motion.SharedBoundsSource
 import vn.uit.healthos.core.designsystem.motion.sharedBackButtonBoundsModifier
+import vn.uit.healthos.core.designsystem.motion.sharedBackButtonMorphing
 import vn.uit.healthos.core.designsystem.motion.sharedScreenBoundsModifier
 import vn.uit.healthos.core.designsystem.theme.LocalReducedMotion
 import vn.uit.healthos.core.designsystem.theme.VbMotion
@@ -128,6 +129,14 @@ fun DetailScaffold(
 
 @Composable
 private fun GlassTopBar(title: String, onBack: () -> Unit, backdrop: Backdrop?, backButtonModifier: Modifier) {
+    // While the button morphs out of its card its size changes every frame, and sampling the screen through blur, lens,
+    // rim and shadow layers made the GPU allocate new offscreen images on every frame. Over only the ambient backdrop the
+    // glass draws as flat material; the full glass returns once the morph settles.
+    val buttonBackdrop = if (backdrop != null && sharedBackButtonMorphing()) {
+        LocalGlassBackdrops.current?.background
+    } else {
+        backdrop
+    }
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -137,7 +146,7 @@ private fun GlassTopBar(title: String, onBack: () -> Unit, backdrop: Backdrop?, 
         GlassIconButton(
             onClick = onBack,
             contentDescription = stringResource(R.string.action_back),
-            backdrop = backdrop,
+            backdrop = buttonBackdrop,
             modifier = Modifier.align(Alignment.CenterStart).padding(start = 8.dp).then(backButtonModifier),
         ) {
             Icon(
