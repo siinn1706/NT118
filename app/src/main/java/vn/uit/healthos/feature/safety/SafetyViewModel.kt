@@ -80,7 +80,7 @@ class SafetyViewModel internal constructor(
             val stored = safetyStore.qrToken()
             val owner = (fetchOwnerView() as? ApiResult.Success)?.data
             if (owner != null) {
-                safetyStore.saveCachedCard(owner.card)
+                syncCachedCard(owner)
                 if (stored != null && !QrTokenPolicy.isReusable(stored, owner.tokens, nowMs())) {
                     safetyStore.clearQrToken(stored)
                 }
@@ -142,11 +142,15 @@ class SafetyViewModel internal constructor(
             }
         }
         _state.update { it.copy(isPublished = owner.isPublished, activeTokenCount = owner.activeTokenCount) }
+        syncCachedCard(owner)
 
         // An unpublished card answers every scan with "not found", so publishing comes before reuse or mint.
         if (!owner.isPublished) {
             when (val res = apiCall(json) { sosApi.patchEmergencyProfile(EmergencyProfileUpdateBody(isPublished = true)).data }) {
-                is ApiResult.Success -> _state.update { it.copy(isPublished = true) }
+                is ApiResult.Success -> {
+                    _state.update { it.copy(isPublished = res.data.isPublished) }
+                    syncCachedCard(res.data)
+                }
                 is ApiResult.Failure -> return res.error.toUiText()
             }
         }
@@ -177,6 +181,14 @@ class SafetyViewModel internal constructor(
                 null
             }
             is ApiResult.Failure -> minted.error.toUiText()
+        }
+    }
+
+    private suspend fun syncCachedCard(owner: EmergencyProfileOwnerViewDto) {
+        if (owner.isPublished) {
+            safetyStore.saveCachedCard(owner.card)
+        } else {
+            safetyStore.clearCachedCard()
         }
     }
 

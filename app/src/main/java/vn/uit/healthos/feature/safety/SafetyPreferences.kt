@@ -48,6 +48,7 @@ interface SafetyStore {
     suspend fun saveQrToken(token: StoredQrToken)
     suspend fun clearQrToken(rejected: StoredQrToken)
     suspend fun saveCachedCard(card: PublicEmergencyCardDto)
+    suspend fun clearCachedCard()
 }
 
 @Singleton
@@ -157,6 +158,17 @@ class SafetyPreferences @Inject constructor(
             values[KEY_CARD_CONDITIONS] = card.chronicConditions.joinToString(", ")
             values[KEY_CARD_ICE_NAME] = ice?.name.orEmpty()
             values[KEY_CARD_ICE_PHONE] = ice?.phone.orEmpty()
+        }
+    }
+
+    override suspend fun clearCachedCard() {
+        context.safetyDataStore.edit { values ->
+            values.remove(KEY_CARD_NAME)
+            values.remove(KEY_CARD_BLOOD)
+            values.remove(KEY_CARD_ALLERGIES)
+            values.remove(KEY_CARD_CONDITIONS)
+            values.remove(KEY_CARD_ICE_NAME)
+            values.remove(KEY_CARD_ICE_PHONE)
         }
     }
 
