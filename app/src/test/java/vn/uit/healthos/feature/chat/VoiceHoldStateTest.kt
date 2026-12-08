@@ -133,4 +133,92 @@ class VoiceHoldStateTest {
         assertEquals(VoiceMicMode.Idle, cancelled.state.mode)
         assertEquals(listOf(VoiceMicEffect.CancelListening, VoiceMicEffect.RestoreDraft), cancelled.effects)
     }
+
+    @Test
+    fun `quick tap whose recognizer ends silently restores the draft and frees the mic`() {
+        val holding = reduceVoiceMic(VoiceMicState(), VoiceMicEvent.PressStart).state
+        val awaiting = reduceVoiceMic(holding, VoiceMicEvent.PressReleased).state
+        assertEquals(VoiceMicMode.AwaitingHoldResult, awaiting.mode)
+
+        val ended = reduceVoiceMic(awaiting, VoiceMicEvent.ListeningEnded)
+        assertEquals(VoiceMicMode.Idle, ended.state.mode)
+        assertEquals(listOf(VoiceMicEffect.RestoreDraft), ended.effects)
+
+        val nextPress = reduceVoiceMic(ended.state, VoiceMicEvent.PressStart)
+        assertEquals(VoiceMicMode.Holding, nextPress.state.mode)
+        assertEquals(listOf(VoiceMicEffect.HapticStart, VoiceMicEffect.StartListening), nextPress.effects)
+    }
+
+    @Test
+    fun `empty result after release sends the captured partial text`() {
+        val holding = reduceVoiceMic(VoiceMicState(), VoiceMicEvent.PressStart).state
+        val withPartial = reduceVoiceMic(holding, VoiceMicEvent.PartialResult("khó thở")).state
+        val awaiting = reduceVoiceMic(withPartial, VoiceMicEvent.PressReleased).state
+
+        val ended = reduceVoiceMic(awaiting, VoiceMicEvent.ListeningEnded)
+        assertEquals(VoiceMicMode.Idle, ended.state.mode)
+        assertEquals(listOf(VoiceMicEffect.SendTranscript("khó thở")), ended.effects)
+    }
+
+    @Test
+    fun `final result followed by the end signal sends only once`() {
+        val holding = reduceVoiceMic(VoiceMicState(), VoiceMicEvent.PressStart).state
+        val awaiting = reduceVoiceMic(holding, VoiceMicEvent.PressReleased).state
+        val finished = reduceVoiceMic(awaiting, VoiceMicEvent.FinalResult("ho khan"))
+        assertEquals(listOf(VoiceMicEffect.SendTranscript("ho khan")), finished.effects)
+
+        val ended = reduceVoiceMic(finished.state, VoiceMicEvent.ListeningEnded)
+        assertEquals(VoiceMicMode.Idle, ended.state.mode)
+        assertTrue(ended.effects.isEmpty())
+    }
+
+    @Test
+    fun `recognizer ending while still holding lets the release send or restore`() {
+        val holding = reduceVoiceMic(VoiceMicState(), VoiceMicEvent.PressStart).state
+        val endedEmpty = reduceVoiceMic(holding, VoiceMicEvent.ListeningEnded).state
+        assertEquals(VoiceMicMode.Holding, endedEmpty.mode)
+        val releasedEmpty = reduceVoiceMic(endedEmpty, VoiceMicEvent.PressReleased)
+        assertEquals(VoiceMicMode.Idle, releasedEmpty.state.mode)
+        assertEquals(listOf(VoiceMicEffect.RestoreDraft), releasedEmpty.effects)
+
+        val withPartial = reduceVoiceMic(holding, VoiceMicEvent.PartialResult("sốt nhẹ")).state
+        val endedWithPartial = reduceVoiceMic(withPartial, VoiceMicEvent.ListeningEnded).state
+        val releasedWithPartial = reduceVoiceMic(endedWithPartial, VoiceMicEvent.PressReleased)
+        assertEquals(VoiceMicMode.Idle, releasedWithPartial.state.mode)
+        assertEquals(listOf(VoiceMicEffect.SendTranscript("sốt nhẹ")), releasedWithPartial.effects)
+    }
+
+    @Test
+    fun `press while awaiting a result cancels it and starts a new hold`() {
+        val awaitingHold = VoiceMicState(mode = VoiceMicMode.AwaitingHoldResult, partialText = "đau bụng")
+        val restartedHold = reduceVoiceMic(awaitingHold, VoiceMicEvent.PressStart)
+        assertEquals(VoiceMicState(mode = VoiceMicMode.Holding), restartedHold.state)
+        assertEquals(
+            listOf(
+                VoiceMicEffect.CancelListening,
+                VoiceMicEffect.RestoreDraft,
+                VoiceMicEffect.HapticStart,
+                VoiceMicEffect.StartListening,
+            ),
+            restartedHold.effects,
+        )
+
+        val awaitingToggle = VoiceMicState(mode = VoiceMicMode.AwaitingToggleResult)
+        val restartedFromToggle = reduceVoiceMic(awaitingToggle, VoiceMicEvent.PressStart)
+        assertEquals(VoiceMicMode.Holding, restartedFromToggle.state.mode)
+        assertEquals(VoiceMicEffect.StartListening, restartedFromToggle.effects.last())
+    }
+
+    @Test
+    fun `toggle dictation that ends silently keeps the partial in the draft`() {
+        val listening = VoiceMicState(mode = VoiceMicMode.ToggleListening, partialText = "chóng mặt")
+        val ended = reduceVoiceMic(listening, VoiceMicEvent.ListeningEnded)
+        assertEquals(VoiceMicMode.Idle, ended.state.mode)
+        assertEquals(listOf(VoiceMicEffect.UpdateDraft("chóng mặt")), ended.effects)
+
+        val emptyAwaiting = VoiceMicState(mode = VoiceMicMode.AwaitingToggleResult)
+        val emptyEnded = reduceVoiceMic(emptyAwaiting, VoiceMicEvent.ListeningEnded)
+        assertEquals(VoiceMicMode.Idle, emptyEnded.state.mode)
+        assertEquals(listOf(VoiceMicEffect.RestoreDraft), emptyEnded.effects)
+    }
 }

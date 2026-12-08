@@ -192,7 +192,9 @@ fun ChatScreen(
             context = context,
             onPartialText = { partial -> currentDispatchVoice(VoiceMicEvent.PartialResult(partial)) },
             onFinalText = { finalText -> currentDispatchVoice(VoiceMicEvent.FinalResult(finalText)) },
-            onListeningChanged = {},
+            onListeningChanged = { listening ->
+                if (!listening) currentDispatchVoice(VoiceMicEvent.ListeningEnded)
+            },
             onError = { err -> currentDispatchVoice(VoiceMicEvent.Error(err)) },
         ).also { voiceInputHolder[0] = it }
     }
