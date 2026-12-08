@@ -1,3 +1,4 @@
+import java.net.URI
 import java.util.Properties
 
 plugins {
@@ -13,7 +14,13 @@ val localProps = Properties().apply {
     val file = rootProject.file("local.properties")
     if (file.exists()) file.inputStream().use { load(it) }
 }
-val healthOsBaseUrl: String = localProps.getProperty("HEALTHOS_BASE_URL", "http://10.0.2.2:8000/")
+val configuredBaseUrl: String? = if (project.hasProperty("HEALTHOS_BASE_URL")) {
+    project.property("HEALTHOS_BASE_URL")?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+} else {
+    localProps.getProperty("HEALTHOS_BASE_URL")?.trim()?.takeIf { it.isNotEmpty() }
+        ?: System.getenv("HEALTHOS_BASE_URL")?.trim()?.takeIf { it.isNotEmpty() }
+}
+val healthOsBaseUrl: String = (configuredBaseUrl ?: "http://10.0.2.2:8000/")
     .let { if (it.endsWith("/")) it else "$it/" }
 
 // Release signing comes from local.properties or, on CI, environment variables of the same names. The keystore and its
@@ -114,6 +121,30 @@ androidComponents {
             variant.manifestPlaceholders.put("usesCleartextTraffic", "true")
         }
     }
+}
+
+val verifyReleaseBaseUrl = tasks.register("verifyReleaseBaseUrl") {
+    group = "verification"
+    description = "Checks that HEALTHOS_BASE_URL is configured with https:// for release builds."
+    val rawUrl = configuredBaseUrl
+    doLast {
+        val url = rawUrl?.trim()
+        val parsed = url?.let { runCatching { URI(it) }.getOrNull() }
+        val validHttps = !url.isNullOrEmpty() &&
+            parsed != null &&
+            parsed.scheme.equals("https", ignoreCase = true) &&
+            !parsed.host.isNullOrBlank()
+        if (!validHttps) {
+            throw GradleException(
+                "Release builds require HEALTHOS_BASE_URL to be set to a valid https:// URL " +
+                    "(in local.properties, as an environment variable, or via -PHEALTHOS_BASE_URL).",
+            )
+        }
+    }
+}
+
+tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+    dependsOn(verifyReleaseBaseUrl)
 }
 
 ksp {
