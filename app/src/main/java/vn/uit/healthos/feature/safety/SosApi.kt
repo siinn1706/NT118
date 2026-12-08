@@ -90,7 +90,13 @@ data class SosEmailRequestBody(
 data class SosEmailResultDto(
     val emailed: Int = 0,
     @SerialName("skipped_no_email") val skippedNoEmail: Int = 0,
-)
+    val delivery: String? = null,
+) {
+    companion object {
+        const val DELIVERY_QUEUED = "queued"
+        const val DELIVERY_UNAVAILABLE = "unavailable"
+    }
+}
 
 interface SosApi {
     @GET("v1/users/me/emergency-profile")
