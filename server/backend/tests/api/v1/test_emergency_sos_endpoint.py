@@ -21,10 +21,11 @@ CARD_TOKEN = "t" * 43
 
 
 class FakeRedis:
-    """The few Redis calls the endpoint makes, kept in a dict."""
+    """In-memory Redis fake covering SOS idempotency and atomic Lua quota calls."""
 
     def __init__(self) -> None:
         self.values: dict[str, object] = {}
+        self.ttls: dict[str, int] = {}
 
     async def get(self, key):
         return self.values.get(key)
@@ -33,6 +34,8 @@ class FakeRedis:
         if nx and key in self.values:
             return None
         self.values[key] = value
+        if ex is not None:
+            self.ttls[key] = int(ex)
         return True
 
     async def incr(self, key):
@@ -44,13 +47,48 @@ class FakeRedis:
         return self.values[key]
 
     async def delete(self, key):
+        self.ttls.pop(key, None)
         return 1 if self.values.pop(key, None) is not None else 0
 
     async def expire(self, key, seconds):
-        return True
+        if key in self.values:
+            self.ttls[key] = int(seconds)
+            return True
+        return False
 
     async def ttl(self, key):
-        return 420
+        if key not in self.values:
+            return -2
+        return self.ttls.get(key, -1)
+
+    async def eval(self, script, numkeys, key, *args):
+        assert numkeys == 1
+        if "INCRBY" in script:
+            limit, window, cost = int(args[0]), int(args[1]), int(args[2])
+            current = int(self.values.get(key, 0))
+            ttl = self.ttls.get(key, -1) if key in self.values else -2
+            if current > 0 and ttl < 0:
+                ttl = window
+                self.ttls[key] = window
+            if current + cost > limit:
+                return [0, current, ttl if ttl > 0 else window]
+            next_val = current + cost
+            self.values[key] = next_val
+            if next_val == cost or self.ttls.get(key, -1) < 0:
+                self.ttls[key] = window
+            return [1, next_val, self.ttls[key]]
+        if "DECRBY" in script:
+            cost = int(args[0])
+            if key not in self.values:
+                return 0
+            current = int(self.values.get(key, 0))
+            if current <= cost:
+                self.values.pop(key, None)
+                self.ttls.pop(key, None)
+                return 0
+            self.values[key] = current - cost
+            return self.values[key]
+        raise AssertionError(f"Unexpected Lua script: {script[:60]}")
 
 
 class FakeResult:
@@ -224,7 +262,7 @@ async def test_sos_rate_limit_allows_three_new_alerts_per_window(client, sent):
     assert res.status_code == 429
     error = res.json()
     assert "RATE_LIMITED" in str(error)
-    assert "retry_after_s=420" in str(error)
+    assert f"retry_after_s={sos_svc.RATE_LIMIT_WINDOW_S}" in str(error)
     assert len(sent) == 6
     # A retry of an alert that already went out still gets its result.
     retry = await client.post("/v1/emergency/sos", json=sos_body("evt-rate-0000"))

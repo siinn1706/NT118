@@ -10,15 +10,99 @@ from app.models.core import User
 
 logger = logging.getLogger(__name__)
 
-# Atomic INCR + EXPIRE on first count — avoids a key without TTL if the process dies
-# between separate INCR and EXPIRE calls.
+# Atomic INCR + EXPIRE on first count (and self-heal if a key lost its TTL).
 _INCR_WITH_WINDOW_TTL_LUA = """
 local c = redis.call('INCR', KEYS[1])
-if c == 1 then
+if c == 1 or redis.call('TTL', KEYS[1]) < 0 then
   redis.call('EXPIRE', KEYS[1], tonumber(ARGV[1]))
 end
 return c
 """
+
+# Atomic quota check + increment with guaranteed TTL.
+# Returns {allowed (0|1), current_or_next_count, ttl_seconds}.
+_TAKE_QUOTA_WITH_TTL_LUA = """
+local key = KEYS[1]
+local limit = tonumber(ARGV[1])
+local window = tonumber(ARGV[2])
+local cost = tonumber(ARGV[3])
+local current = tonumber(redis.call('GET', key) or '0')
+local ttl = redis.call('TTL', key)
+if current > 0 and ttl < 0 then
+  redis.call('EXPIRE', key, window)
+  ttl = window
+end
+if current + cost > limit then
+  if ttl < 0 then
+    ttl = window
+  end
+  return {0, current, ttl}
+end
+local next_val = redis.call('INCRBY', key, cost)
+if next_val == cost or redis.call('TTL', key) < 0 then
+  redis.call('EXPIRE', key, window)
+  ttl = window
+else
+  ttl = redis.call('TTL', key)
+end
+return {1, next_val, ttl}
+"""
+
+# Atomic release: only decrement if the key exists, deleting when it reaches 0
+# so a missing/expired key is never recreated without a TTL.
+_RELEASE_QUOTA_IF_EXISTS_LUA = """
+local key = KEYS[1]
+local cost = tonumber(ARGV[1])
+if redis.call('EXISTS', key) == 0 then
+  return 0
+end
+local current = tonumber(redis.call('GET', key) or '0')
+if current <= cost then
+  redis.call('DEL', key)
+  return 0
+end
+return redis.call('DECRBY', key, cost)
+"""
+
+
+async def take_window_quota(
+    redis: Redis,
+    key: str,
+    *,
+    max_count: int,
+    window_seconds: int,
+    cost: int = 1,
+) -> tuple[bool, int]:
+    """Atomically reserve `cost` units from a fixed-window quota key with TTL.
+
+    Returns ``(allowed, retry_after_s)``.
+    """
+    raw = await redis.eval(
+        _TAKE_QUOTA_WITH_TTL_LUA,
+        1,
+        key,
+        str(max_count),
+        str(window_seconds),
+        str(cost),
+    )
+    allowed = int(raw[0]) == 1
+    ttl = int(raw[2])
+    return allowed, max(1, ttl if ttl > 0 else window_seconds)
+
+
+async def release_window_quota(
+    redis: Redis,
+    key: str,
+    *,
+    cost: int = 1,
+) -> None:
+    """Atomically return `cost` units to an existing quota key without creating it."""
+    await redis.eval(
+        _RELEASE_QUOTA_IF_EXISTS_LUA,
+        1,
+        key,
+        str(cost),
+    )
 
 
 def ip_rate_limiter(max_requests: int, window_seconds: int, route_key: str):
