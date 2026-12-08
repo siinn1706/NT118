@@ -68,9 +68,21 @@ class OutboxRetentionTest {
                 },
             ),
             sessionUserId = { "user-b" },
+            nowMs = { 1_000L },
         )
 
         assertEquals(OutboxRunResult.HELD, processor.run())
         assertFalse(sent)
+    }
+
+    @Test
+    fun `SOS email expires at 24 hours while other types have no TTL`() {
+        val ttl = OutboxRetention.SOS_EMAIL_TTL_MS
+        assertEquals(24 * 60 * 60_000L, ttl)
+        assertFalse(OutboxRetention.isExpired(OUTBOX_TYPE_SOS_EMAIL, createdAtMs = 1_000L, nowMs = 1_000L + ttl - 1L))
+        assertTrue(OutboxRetention.isExpired(OUTBOX_TYPE_SOS_EMAIL, createdAtMs = 1_000L, nowMs = 1_000L + ttl))
+        assertTrue(OutboxRetention.isExpired(OUTBOX_TYPE_SOS_EMAIL, createdAtMs = 1_000L, nowMs = 1_000L + ttl + 60_000L))
+        assertFalse(OutboxRetention.isExpired(OUTBOX_TYPE_SOS_EMAIL, createdAtMs = 10_000L, nowMs = 5_000L))
+        assertFalse(OutboxRetention.isExpired("meal.create", createdAtMs = 0L, nowMs = 30 * 24 * 60 * 60_000L))
     }
 }

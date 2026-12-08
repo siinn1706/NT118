@@ -36,6 +36,7 @@ enum class OutboxRunResult {
  *   run (every later request would fail the same way), and a 403 holds that item until the next run. Held items wait
  *   for the next sign-in ([OutboxRepository.scheduleSync]) instead of spinning the worker.
  * - Items queued by another account are skipped until that account signs in again.
+ * - Items past their TTL (see [OutboxRetention.isExpired]) are dropped instead of delivering a stale alert.
  * - Permanent failures (other 4xx, unknown type, too many attempts) are dropped so one bad item cannot block the queue;
  *   the handler hears about it through [OutboxHandler.onDropped].
  */
@@ -45,6 +46,7 @@ class OutboxProcessor(
     private val sessionUserId: () -> String?,
     private val maxAttempts: Int = 20,
     private val batchSize: Int = 50,
+    private val nowMs: () -> Long = System::currentTimeMillis,
     private val log: (String) -> Unit = {},
 ) {
     private enum class Outcome { DONE, RETRY, HELD, STOP }
@@ -74,6 +76,12 @@ class OutboxProcessor(
     }
 
     private suspend fun process(item: OutboxEntity): Outcome {
+        if (OutboxRetention.isExpired(item.type, item.createdAt, nowMs())) {
+            log("Dropping expired outbox item ${item.id} (${item.type})")
+            store.delete(item.id)
+            handlers[item.type]?.let { notifyDropped(item, it) }
+            return Outcome.DONE
+        }
         val userId = sessionUserId() ?: return Outcome.STOP
         if (item.ownerUserId != null && item.ownerUserId != userId) return Outcome.HELD
         val handler = handlers[item.type]
