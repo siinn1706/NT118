@@ -53,6 +53,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.dismiss
@@ -69,6 +70,7 @@ import vn.uit.healthos.core.designsystem.glass.LocalGlassColors
 import vn.uit.healthos.core.designsystem.glass.LocalGlassOverlayHost
 import vn.uit.healthos.core.designsystem.glass.LocalInsideGlass
 import vn.uit.healthos.core.designsystem.glass.concentricRadius
+import vn.uit.healthos.core.designsystem.glass.glassDensity
 import vn.uit.healthos.core.designsystem.glass.liquidGlass
 import vn.uit.healthos.core.designsystem.glass.rememberInteractiveHighlight
 import vn.uit.healthos.core.designsystem.motion.GlassMorphAnchor
@@ -78,8 +80,12 @@ import vn.uit.healthos.core.designsystem.motion.glassMorphAnchor
 import vn.uit.healthos.core.designsystem.motion.rememberGlassMorphAnchor
 import vn.uit.healthos.core.designsystem.motion.rememberGlassMorphController
 import vn.uit.healthos.core.designsystem.motion.morphContentAlpha
+import vn.uit.healthos.core.designsystem.motion.morphNeckRadiusPx
+import vn.uit.healthos.core.designsystem.motion.morphPlatterRect
+import vn.uit.healthos.core.designsystem.motion.morphPlatterScale
 import vn.uit.healthos.core.designsystem.motion.originMorphLayer
 import vn.uit.healthos.core.designsystem.motion.placeBesideAnchor
+import vn.uit.healthos.core.designsystem.motion.sdfMorphNeck
 import kotlin.math.roundToInt
 
 private val PopoverRadius = 28.dp
@@ -184,6 +190,9 @@ private fun PopoverOverlay(
     val morphLayer = remember(controller, anchor) {
         originMorphLayer(origin = { anchor.boundsInWindow() }, target = { target.value }, pathT = { controller.pathT })
     }
+    val density = LocalDensity.current
+    val popoverRadiusPx = with(density) { PopoverRadius.toPx() }
+    val maxNeckRadiusPx = with(density) { GlassMorphController.MaxBlendRadius.toPx() }
     val insets = WindowInsets.safeDrawing
 
     Box(
@@ -206,6 +215,23 @@ private fun PopoverOverlay(
                     if (up != null && active) onDismissRequest()
                 }
             }
+            .clearAndSetSemantics {},
+    )
+    Box(
+        Modifier
+            .fillMaxSize()
+            .sdfMorphNeck(
+                trigger = { anchor.boundsInWindow()?.translate(-overlayOrigin.value) },
+                platter = {
+                    val originOffset = overlayOrigin.value
+                    val from = anchor.boundsInWindow()?.translate(-originOffset)
+                    val to = target.value?.translate(-originOffset)
+                    if (from != null && to != null) morphPlatterRect(from, to, controller.pathT) else null
+                },
+                platterCornerRadiusPx = { popoverRadiusPx * morphPlatterScale(controller.pathT) },
+                blendRadiusPx = { morphNeckRadiusPx(controller.pathT, maxNeckRadiusPx) },
+                density = { glassDensity(controller.glassProgress) },
+            )
             .clearAndSetSemantics {},
     )
     Layout(

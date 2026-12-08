@@ -31,4 +31,22 @@ class LiveUnionShapeTest {
         val shape = LiveUnionShape({ Rect(0f, 0f, 72f, 60f) }, { Rect(10f, 4f, 62f, 56f) }, { 0f })
         assertEquals(shape.current(), shape.current())
     }
+
+    @Test
+    fun `morph neck radius is zero at rest, peaks early, and shrinks to zero by completion`() {
+        val maxRadius = 28f
+        assertEquals(0f, morphNeckRadiusPx(-0.1f, maxRadius), 0f)
+        assertEquals(0f, morphNeckRadiusPx(0f, maxRadius), 0f)
+        assertEquals(maxRadius, morphNeckRadiusPx(0.12f, maxRadius), 1e-4f)
+
+        val r20 = morphNeckRadiusPx(0.20f, maxRadius)
+        val r50 = morphNeckRadiusPx(0.50f, maxRadius)
+        val r80 = morphNeckRadiusPx(0.80f, maxRadius)
+        assertEquals(true, r20 > r50 && r50 > r80 && r80 > 0f)
+
+        assertEquals(0f, morphNeckRadiusPx(0.95f, maxRadius), 0f)
+        assertEquals(0f, morphNeckRadiusPx(1f, maxRadius), 0f)
+        assertEquals(0f, morphNeckRadiusPx(1.03f, maxRadius), 0f)
+        assertEquals(0f, morphNeckRadiusPx(0.3f, 0f), 0f)
+    }
 }

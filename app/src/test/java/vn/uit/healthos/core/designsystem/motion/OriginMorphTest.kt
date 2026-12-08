@@ -49,6 +49,22 @@ class OriginMorphTest {
     }
 
     @Test
+    fun `morph platter rect starts centered inside trigger and settles on target`() {
+        val origin = Rect(300f, 40f, 348f, 88f)
+        val target = Rect(100f, 300f, 300f, 500f)
+
+        val start = morphPlatterRect(origin, target, 0f)
+        assertOffset(origin.center, start.center)
+        assertEquals(target.width * GlassMorphController.ClosedPlatterScale, start.width, 1e-3f)
+        assertEquals(target.height * GlassMorphController.ClosedPlatterScale, start.height, 1e-3f)
+
+        val end = morphPlatterRect(origin, target, 1f)
+        assertOffset(target.center, end.center)
+        assertEquals(target.width, end.width, 1e-3f)
+        assertEquals(target.height, end.height, 1e-3f)
+    }
+
+    @Test
     fun `labels only show once the glass is dense`() {
         assertEquals(0f, morphContentAlpha(0f), 0f)
         assertEquals(0f, morphContentAlpha(0.5f), 0f)
