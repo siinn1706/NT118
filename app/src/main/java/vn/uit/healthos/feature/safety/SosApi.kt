@@ -56,7 +56,7 @@ data class EmergencyShareTokenWithSecretDto(
 @Serializable
 data class EmergencyShareTokenCreateBody(
     val label: String,
-    @SerialName("acknowledge_low_completeness") val acknowledgeLowCompleteness: Boolean = true,
+    @SerialName("acknowledge_low_completeness") val acknowledgeLowCompleteness: Boolean,
 )
 
 @Serializable

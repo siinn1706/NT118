@@ -77,7 +77,7 @@ class MealOutboxHandlerTest {
         MealCreateOutboxPayload(
             localId = localId,
             idempotencyKey = "idem-$localId",
-            body = MealCreateBody(name = "Phở bò", ingredients = listOf(MealCreateIngredientBody(ingredientName = "Phở bò"))),
+            body = MealCreateBody(name = "Phở bò", ingredients = listOf(MealCreateIngredientBody(ingredientName = "Phở bò", grams = 100.0))),
         ),
     )
 
