@@ -3,3 +3,10 @@ sdk.dir=C\:\\Users\\<you>\\AppData\\Local\\Android\\Sdk
 
 # HealthOS Core API base URL, must end with "/". Defaults to http://10.0.2.2:8000/ (emulator -> laptop).
 HEALTHOS_BASE_URL=https://api.<your-domain>/
+
+# Release signing with the team keystore (keep the .jks outside git; *.jks is ignored). The path is relative to the repo
+# root or absolute. CI can set the same four names as environment variables instead.
+# RELEASE_STORE_FILE=keystore/healthos-release.jks
+# RELEASE_STORE_PASSWORD=
+# RELEASE_KEY_ALIAS=healthos
+# RELEASE_KEY_PASSWORD=

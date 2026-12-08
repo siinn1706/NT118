@@ -16,6 +16,16 @@ val localProps = Properties().apply {
 val healthOsBaseUrl: String = localProps.getProperty("HEALTHOS_BASE_URL", "http://10.0.2.2:8000/")
     .let { if (it.endsWith("/")) it else "$it/" }
 
+// Release signing comes from local.properties or, on CI, environment variables of the same names. The keystore and its
+// passwords never live in the repository; without all four values the release build stays unsigned.
+fun signingValue(name: String): String? = localProps.getProperty(name) ?: System.getenv(name)
+val releaseStoreFile = signingValue("RELEASE_STORE_FILE")
+val releaseStorePassword = signingValue("RELEASE_STORE_PASSWORD")
+val releaseKeyAlias = signingValue("RELEASE_KEY_ALIAS")
+val releaseKeyPassword = signingValue("RELEASE_KEY_PASSWORD")
+val hasReleaseSigning = listOf(releaseStoreFile, releaseStorePassword, releaseKeyAlias, releaseKeyPassword)
+    .all { !it.isNullOrBlank() }
+
 android {
     namespace = "vn.uit.healthos"
     compileSdk {
@@ -34,6 +44,17 @@ android {
         manifestPlaceholders["usesCleartextTraffic"] = "false"
     }
 
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = rootProject.file(releaseStoreFile!!)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         debug {
             manifestPlaceholders["usesCleartextTraffic"] = "true"
@@ -45,6 +66,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            if (hasReleaseSigning) signingConfig = signingConfigs.getByName("release")
         }
         // Release-like build for measuring real performance on a device: not debuggable (Compose runs without debug
         // checks and ART optimises the code), signed with the debug key so it installs over a debug build, and
