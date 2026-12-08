@@ -50,7 +50,9 @@ const TARGETS = {
         ],
       ],
       ["Service URLs", ["AI_WORKER_URL"]],
+      ["AI chat", ["AI_VISION_ENABLED"]],
       ["Email", ["SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASSWORD", "SMTP_FROM", "SMTP_USE_TLS"]],
+      ["SOS alert caps", ["SOS_DAILY_ALERT_CAP", "SOS_GLOBAL_HOURLY_ALERT_CAP"]],
     ],
   },
   frontend: {
@@ -290,6 +292,9 @@ const BACKWARD_COMPATIBLE_DEFAULTS = {
   EXPO_PUBLIC_APP_ENV: "",
   ANDROID_APP_LINK_PACKAGE_NAME: "com.nt208.healthos",
   ANDROID_APP_LINK_SHA256_CERT_FINGERPRINTS: "",
+  AI_VISION_ENABLED: "true",
+  SOS_DAILY_ALERT_CAP: "10",
+  SOS_GLOBAL_HOURLY_ALERT_CAP: "50",
 };
 
 export function applyEnvDefaults(env) {
