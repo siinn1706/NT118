@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.core.config import settings
+from app.core.config import Settings, settings
 from app.services import ai_chat_context, ai_chat_orchestrator, ai_chat_stream
 from app.services.medical_safety import MedicalSafetyLevel
 
@@ -500,7 +500,7 @@ async def test_stream_worker_payload_drops_images_and_adds_note_when_vision_disa
     async def fake_system_prompt(_locale: str) -> str:
         return "base-system"
 
-    monkeypatch.setenv("AI_VISION_ENABLED", "false")
+    monkeypatch.setattr(settings, "ai_vision_enabled", False)
     monkeypatch.setattr(ai_chat_orchestrator, "_load_recent_history", fake_history)
     monkeypatch.setattr(ai_chat_orchestrator, "_fetch_user_with_profile", fake_user)
     monkeypatch.setattr(ai_chat_context, "build_system_prompt", fake_system_prompt)
@@ -523,3 +523,19 @@ async def test_stream_worker_payload_drops_images_and_adds_note_when_vision_disa
     assert payload["messages"][-1] == {"role": "user", "content": "Xem ảnh giúp tôi"}
     assert "AI_VISION_ENABLED" in payload["system_prompt"]
     assert "cannot view the attached image" in payload["system_prompt"]
+
+
+def test_ai_vision_setting_loads_from_dotenv_and_defaults_to_enabled(monkeypatch, tmp_path):
+    monkeypatch.delenv("AI_VISION_ENABLED", raising=False)
+    assert Settings(_env_file=None).ai_vision_enabled is None
+
+    env_file = tmp_path / ".env"
+    env_file.write_text("AI_VISION_ENABLED=false\n", encoding="utf-8")
+    assert Settings(_env_file=env_file).ai_vision_enabled is False
+
+    monkeypatch.setattr(settings, "ai_vision_enabled", None)
+    assert ai_chat_stream.is_ai_vision_enabled() is True
+    monkeypatch.setattr(settings, "ai_vision_enabled", True)
+    assert ai_chat_stream.is_ai_vision_enabled() is True
+    monkeypatch.setattr(settings, "ai_vision_enabled", False)
+    assert ai_chat_stream.is_ai_vision_enabled() is False

@@ -147,6 +147,8 @@ class Settings(BaseSettings):
     ai_chat_user_rate_per_minute: int = 10
     ai_chat_max_concurrent_per_user: int = 1
     ai_chat_streaming_enabled: bool = True
+    # Forward chat image attachments to the vision model. Unset means enabled; false keeps chat text-only.
+    ai_vision_enabled: bool | None = None
     medical_rag_enabled: bool = True
     medical_rag_top_k: int = 3
     medical_rag_candidate_limit: int = 200

@@ -12,6 +12,7 @@ from httpx import ASGITransport, AsyncClient
 
 from app.adapters.database import get_db
 from app.api.v1.endpoints import conversations as conv_ep
+from app.core.config import settings
 from app.core.security import get_current_user
 from app.main import app
 from app.models.core import ConversationTypeEnum
@@ -406,7 +407,7 @@ async def test_stream_message_skips_image_load_when_ai_vision_disabled_and_still
         return bot_id
 
     async def fail_load_vision_image_parts(*_args, **_kwargs):
-        raise AssertionError("storage download must not run when AI_VISION_ENABLED=false")
+        raise AssertionError("storage download must not run when vision is disabled")
 
     captured: dict[str, object] = {}
 
@@ -418,7 +419,7 @@ async def test_stream_message_skips_image_load_when_ai_vision_disabled_and_still
 
         return generator()
 
-    monkeypatch.setenv("AI_VISION_ENABLED", "false")
+    monkeypatch.setattr(settings, "ai_vision_enabled", False)
     monkeypatch.setattr(conv_ep.chat_svc, "assert_member", fake_assert_member)
     monkeypatch.setattr(conv_ep.chat_svc, "send_message", fake_send_message)
     monkeypatch.setattr(conv_ep.ai_bot, "ensure_ai_bot_member", fake_ensure_ai_bot_member)
