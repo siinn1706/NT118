@@ -64,6 +64,7 @@ data class EmergencyProfileOwnerViewDto(
     @SerialName("is_published") val isPublished: Boolean = false,
     val card: PublicEmergencyCardDto = PublicEmergencyCardDto(),
     @SerialName("completeness_score") val completenessScore: Int = 0,
+    @SerialName("missing_critical_fields") val missingCriticalFields: List<String> = emptyList(),
     val tokens: List<EmergencyShareTokenDto> = emptyList(),
     @SerialName("active_token_count") val activeTokenCount: Int = 0,
 )
