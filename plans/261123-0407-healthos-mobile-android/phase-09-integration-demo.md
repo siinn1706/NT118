@@ -51,3 +51,14 @@ Verified: `./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug` p
 Still open (require physical Pixel 8 Pro, live laptop tunnel, and local signing keystore):
 - Signed release APK (`assembleRelease` with team's local keystore kept out of git).
 - Full on-device regression, airplane-mode sync verification, 20-reading pulse-oximeter PPG validation, and venue morning rehearsal.
+
+Verified on Pixel 8 (Android 17) on 2026-12-08, benchmark build against the backend running in Docker on the dev laptop:
+- Offline pass: with airplane mode on and the backend unreachable, a cold start showed Home from cache ("Ngoại tuyến · Dữ liệu lúc 10:00"); 250 ml water, a dose marked taken and a manual meal were saved locally. After reconnecting, the outbox sent all of them (`POST /v1/reminders/{id}/done` 200, `POST /v1/meals` 201) and the meal moved from "Đang chờ đồng bộ" to today's meals.
+- The first offline pass lost the manual meal: the app's Json leaves out properties equal to their Kotlin default, so `grams = 100.0` never reached the server, which rejected the meal with 400 and the outbox dropped it. An audit of every request body found four more fields lost the same way (`DeviceConnectBody.provider` and `scopes`, `HealthRecordIn.source_app`, `EmergencyShareTokenCreateBody.acknowledge_low_completeness`). All five now have no Kotlin default, and `RequiredRequestFieldsTest` checks the encoded JSON.
+- The backend logged rejected request bodies, passwords included, at ERROR through `get_db`'s rollback handler. Client errors (4xx, validation) now log only the exception type (`tests/adapters/test_database_rollback_logging.py`).
+- SOS: the confirm platter, the 5-second countdown and cancelling from the countdown work; a cancelled SOS sends nothing to the backend.
+
+Still open:
+- SOS dispatch end to end (SMS delivery to the contact and the email from the server), checked once in a quiet place; SMTP keys are not set on the dev backend yet.
+- Camera heart rate (PPG) against the pulse oximeter; it needs a finger on the camera.
+- Signed release APK with the team keystore.
