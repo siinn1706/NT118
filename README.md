@@ -26,6 +26,12 @@ Keep the team keystore outside git, fill the four `RELEASE_*` entries in `local.
 
 The signed APK is written under `app/build/outputs/apk/release/`. Without those entries the release APK is unsigned.
 
+A release build fails unless `HEALTHOS_BASE_URL` is a valid `https://` URL (`verifyReleaseBaseUrl` in `app/build.gradle.kts`). Gradle takes it from `-PHEALTHOS_BASE_URL=...` when that property is given, otherwise from `local.properties`, then from the `HEALTHOS_BASE_URL` environment variable:
+
+```powershell
+.\gradlew :app:assembleRelease "-PHEALTHOS_BASE_URL=https://api.<your-domain>/"
+```
+
 ## Checks
 
 ```powershell
