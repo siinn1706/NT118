@@ -9,7 +9,7 @@ dependencies: []
 
 # Phase 2: SOS email abuse limits
 
-> Status note: `completed` covers the server only. Still open outside the backend worktree: the app's `SosApi` DTO must accept the optional `delivery` field (`queued` | `unavailable`) and show the unavailable case on the device.
+> Status note: the server part is complete. The app part landed after it: `SosApi` accepts the optional `delivery` field (`queued` | `unavailable`), the countdown screen shows the unavailable case, and an SOS email dropped from the outbox after 24 h is marked undelivered. Still open: a live SOS on the device, with SMTP configured and without it.
 
 ## Goal
 Stop `POST /v1/emergency/sos` from being usable as an email relay, and make its rate limit atomic and its response honest.
