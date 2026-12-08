@@ -39,8 +39,10 @@ services:
   minio:
     <<: *default-logging
     # Official minio/minio images left Docker Hub; pgsty/minio is the
-    # community fork. Pin to an explicit release: https://hub.docker.com/r/pgsty/minio/tags
-    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
+    # community fork. Pinned by multi-arch index digest so a re-pushed tag cannot
+    # swap the image; when upgrading, update tag and digest together from
+    # `docker buildx imagetools inspect pgsty/minio:<tag>` (minio-init below too).
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372
     restart: unless-stopped
     command: server /data --console-address ":9001"
     environment:
@@ -56,7 +58,7 @@ services:
 
   minio-init:
     # The pgsty/minio image ships the mc client, so bucket setup reuses it.
-    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372
     depends_on:
       minio:
         condition: service_healthy
