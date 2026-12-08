@@ -5,8 +5,8 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-_PLAN_DIR = Path(__file__).parents[3] / "plans" / "260522-1931-backend-authz-idor-audit"
-REST_MATRIX_PATH = _PLAN_DIR / "idor-audit-matrix.md"
+_FIXTURES_DIR = Path(__file__).resolve().parents[1] / "fixtures"
+REST_MATRIX_PATH = _FIXTURES_DIR / "idor-audit-matrix.md"
 
 
 @dataclass
