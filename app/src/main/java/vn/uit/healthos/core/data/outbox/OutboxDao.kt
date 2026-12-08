@@ -38,6 +38,10 @@ interface OutboxDao : OutboxStore {
     @Query("DELETE FROM outbox WHERE dedupe_key = :key")
     suspend fun deleteByDedupeKey(key: String)
 
+    /** Drops every item that cannot be attributed to [userId]: ones queued by another account and ownerless ones. */
+    @Query("DELETE FROM outbox WHERE owner_user_id IS NULL OR owner_user_id != :userId")
+    suspend fun deleteNotOwnedBy(userId: String)
+
     @Query("SELECT EXISTS(SELECT 1 FROM outbox WHERE dedupe_key = :key)")
     suspend fun hasDedupeKey(key: String): Boolean
 

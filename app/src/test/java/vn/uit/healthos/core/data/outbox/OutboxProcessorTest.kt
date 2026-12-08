@@ -3,6 +3,7 @@ package vn.uit.healthos.core.data.outbox
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import vn.uit.healthos.core.network.ApiError
@@ -39,6 +40,9 @@ class OutboxProcessorTest {
     /** The signed-in account the processor sees; tests switch it to simulate sign-out and account changes. */
     private var session: String? = "user-a"
 
+    /** The clock the processor sees; item ids double as their creation time. */
+    private var clock: Long = 1_000L
+
     private fun processor(
         store: OutboxStore,
         handlers: Map<String, OutboxHandler>,
@@ -50,6 +54,7 @@ class OutboxProcessorTest {
         sessionUserId = { session },
         maxAttempts = maxAttempts,
         batchSize = batchSize,
+        now = { clock },
     )
 
     private val unauthorized = ApiResult.Failure(ApiError("HTTP_401", "expired", httpStatus = 401))
@@ -194,5 +199,54 @@ class OutboxProcessorTest {
     fun `SOS emails are kept when the account data is wiped`() {
         assertTrue(OUTBOX_TYPE_SOS_EMAIL in OutboxRetention.SESSION_INDEPENDENT_TYPES)
         assertFalse("dm.send" in OutboxRetention.SESSION_INDEPENDENT_TYPES)
+    }
+
+    @Test
+    fun `an SOS email older than a day is dropped unsent, even with no session`() = runTest {
+        val sosMaxAge = OutboxRetention.SOS_MAX_AGE_MILLIS
+        val store = FakeStore(
+            listOf(
+                item(1, type = OUTBOX_TYPE_SOS_EMAIL, owner = "user-a"),
+                item(2, type = OUTBOX_TYPE_SOS_EMAIL, owner = "user-a"),
+            ),
+        )
+        val sent = mutableListOf<String>()
+        val dropped = mutableListOf<String>()
+        val handler = object : OutboxHandler {
+            override suspend fun send(payloadJson: String): ApiResult<Unit> {
+                sent += payloadJson
+                return ApiResult.Success(Unit)
+            }
+
+            override suspend fun onDropped(payloadJson: String) {
+                dropped += payloadJson
+            }
+        }
+        // Item 1 is just past the limit, item 2 exactly at it.
+        clock = 2 + sosMaxAge
+        session = null
+
+        assertEquals(OutboxRunResult.HELD, processor(store, mapOf(OUTBOX_TYPE_SOS_EMAIL to handler)).run())
+        assertEquals(listOf(2L), store.items.map { it.id })
+        assertEquals(listOf("""{"id":1}"""), dropped)
+
+        session = "user-a"
+        assertEquals(OutboxRunResult.SUCCESS, processor(store, mapOf(OUTBOX_TYPE_SOS_EMAIL to handler)).run())
+        assertEquals(listOf("""{"id":2}"""), sent)
+    }
+
+    @Test
+    fun `types without a maximum age never expire`() = runTest {
+        val store = FakeStore(listOf(item(1)))
+        var calls = 0
+        clock = Long.MAX_VALUE
+
+        assertEquals(OutboxRunResult.SUCCESS, processor(store, mapOf("meal.create" to OutboxHandler {
+            calls++
+            ApiResult.Success(Unit)
+        })).run())
+        assertEquals(1, calls)
+        assertNull(OutboxRetention.maxAgeMillis("meal.create"))
+        assertEquals(24 * 60 * 60 * 1000L, OutboxRetention.maxAgeMillis(OUTBOX_TYPE_SOS_EMAIL))
     }
 }

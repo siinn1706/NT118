@@ -9,6 +9,7 @@ import androidx.work.WorkManager
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.Json
+import vn.uit.healthos.core.data.session.AppPreferencesRepository
 import vn.uit.healthos.core.data.session.TokenStore
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
@@ -20,13 +21,15 @@ class OutboxRepository @Inject constructor(
     private val workManager: WorkManager,
     private val json: Json,
     private val tokenStore: TokenStore,
+    private val preferences: AppPreferencesRepository,
 ) {
     val pendingCount: Flow<Int> = dao.observeCount()
 
     fun pendingCount(type: String): Flow<Int> = dao.observeCountByType(type)
 
     /**
-     * Queues [payload] for the signed-in account; with a [dedupeKey], older pending items carrying the same key are
+     * Queues [payload] for the signed-in account, or, while signed out (an SOS raised after the session expired), for
+     * the account the on-device data belongs to; with a [dedupeKey], older pending items carrying the same key are
      * dropped first.
      */
     suspend fun <T> enqueue(type: String, payload: T, serializer: KSerializer<T>, dedupeKey: String? = null) {
@@ -37,11 +40,14 @@ class OutboxRepository @Inject constructor(
                 payloadJson = json.encodeToString(serializer, payload),
                 createdAt = System.currentTimeMillis(),
                 dedupeKey = dedupeKey,
-                ownerUserId = tokenStore.current()?.userId,
+                ownerUserId = ownerFor(tokenStore.current()?.userId, preferences.localDataOwner()),
             ),
         )
         scheduleSync()
     }
+
+    /** Drops every queued item that [userId] did not queue, so none of it can go out under that account. */
+    suspend fun dropItemsNotOwnedBy(userId: String) = dao.deleteNotOwnedBy(userId)
 
     /** Whether an item queued with [dedupeKey] is still waiting to be sent. */
     suspend fun isQueued(dedupeKey: String): Boolean = dao.hasDedupeKey(dedupeKey)
@@ -57,5 +63,10 @@ class OutboxRepository @Inject constructor(
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
             .build()
         workManager.enqueueUniqueWork(OutboxWorker.UNIQUE_NAME, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
+    }
+
+    companion object {
+        /** The account an item belongs to: the signed-in one, else the owner of the on-device data, else none. */
+        internal fun ownerFor(sessionUserId: String?, localDataOwner: String?): String? = sessionUserId ?: localDataOwner
     }
 }
