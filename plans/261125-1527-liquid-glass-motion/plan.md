@@ -241,7 +241,7 @@ Nguyên nhân và cách sửa:
 
 - Mục tiêu "trung vị dưới 12 ms khi cuộn" đã đạt. Màn hình đứng yên không vẽ khung nào.
 - Đã thấy chạy đúng trên máy: thanh tab thu gọn thành viên 72 dp khi cuộn xuống và nở lại khi cuộn lên; menu "+" mọc từ nút và nút "+" tách khỏi nhóm khi menu mở; bảng xác nhận SOS mọc từ viên SOS và làm tối nền; màn An toàn mọc từ dòng trong màn Tôi.
-- Lần mở đầu tiên của màn An toàn giật vì màn này chưa có trong baseline profile. Hành trình sinh profile (`baselineprofile/.../HealthOsJourney.kt`) giờ mở thêm màn An toàn từ màn Tôi, chỉ xem chứ không bấm gì. Cần chạy lại `./gradlew :app:generateBaselineProfile` khi có điện thoại đã đăng nhập.
+- Lần mở đầu tiên của màn An toàn sau khi khởi động lạnh vẫn giật. Hành trình sinh profile (`baselineprofile/.../HealthOsJourney.kt`) giờ mở thêm màn An toàn (chỉ xem, không bấm gì) và profile đã được sinh lại trên Pixel 8: profile mới có 45 rule cho `SafetyScreen`, và các màn Home, Tôi, Bữa ăn, Thuốc, thanh tab đều có nhiều rule hơn trước. Dù vậy, đo lại hai lần khởi động lạnh vẫn thấy 17–26 % khung giật, p99 65–73 ms. Thiếu profile không phải nguyên nhân chính. Bước tiếp theo là chụp trace Perfetto lúc mở màn để xem phần nào tốn thời gian trong lần dựng đầu (kiểm tra quyền, tải hồ sơ khẩn cấp, dựng các thẻ kính).
 - Giao diện sáng: kính thanh tab và viên thu gọn chuyển sang tone sáng theo nội dung phía sau.
 - Giảm chuyển động (đặt tạm `animator_duration_scale` bằng 0 rồi trả lại): menu "+" nằm đúng chỗ 100 ms sau khi bấm, không bay ra; thanh tab chuyển thẳng sang viên thu gọn.
 - Video đã quay (không đưa vào repo): thanh tab thu gọn, menu "+", bảng SOS, mở màn An toàn, giao diện sáng, giảm chuyển động.

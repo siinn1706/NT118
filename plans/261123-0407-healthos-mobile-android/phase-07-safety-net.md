@@ -65,5 +65,8 @@ Added 2026-12-07:
 
 - Backend endpoint `POST /v1/emergency/sos` now lives in this repo (`server/backend/app/api/v1/endpoints/emergency_sos.py`, tests in `server/backend/tests/api/v1/test_emergency_sos_endpoint.py`, migration `051_emergency_sos_audit_event`). The app also sends its cached card share URL as `card_url`; the server quotes it only when it is an active token of the caller, because tokens are stored hashed.
 
+Checked on Pixel 8 on 2026-12-08: the Home confirm platter, the 5-second countdown with alarm, and cancelling from the countdown or its notification all work; a cancelled SOS sends nothing to the backend.
+
 Still open:
-- On-device verification on Pixel 8 Pro with SIM (cushion-drop test mode, SMS delivery, lock-screen tile & widget).
+- One live SOS in a quiet place: SMS delivery to the contact and the email from `POST /v1/emergency/sos` (needs SMTP on the backend).
+- Cushion-drop test mode, lock-screen tile and widget on the device.
