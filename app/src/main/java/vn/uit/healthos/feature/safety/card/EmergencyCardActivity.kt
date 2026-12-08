@@ -49,9 +49,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import dagger.hilt.android.AndroidEntryPoint
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.launch
 import vn.uit.healthos.R
 import vn.uit.healthos.core.designsystem.component.BentoCard
 import vn.uit.healthos.core.designsystem.component.PrimaryButton
@@ -82,39 +82,42 @@ class EmergencyCardActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val showWhenLocked = runBlocking(Dispatchers.IO) { safetyPreferences.current().showCardOnLockScreen }
-        setShowWhenLocked(showWhenLocked)
-        setTurnScreenOn(showWhenLocked)
         enableEdgeToEdge()
 
-        val keyguard = getSystemService(KeyguardManager::class.java)
-        val action = EmergencyCardLockPolicy.decide(
-            showWhenLockedEnabled = showWhenLocked,
-            isKeyguardLocked = keyguard?.isKeyguardLocked == true,
-        )
-        var unlocked by mutableStateOf(action == EmergencyCardLockAction.SHOW)
+        // The card stays hidden until the lock-screen opt-in is read. Until then the window is not allowed over the
+        // keyguard either, so nothing flashes on a locked screen.
+        var unlocked by mutableStateOf(false)
 
-        if (action == EmergencyCardLockAction.REQUEST_UNLOCK) {
-            if (keyguard == null) {
-                finish()
-                return
-            }
-            keyguard.requestDismissKeyguard(
-                this,
-                object : KeyguardManager.KeyguardDismissCallback() {
-                    override fun onDismissSucceeded() {
-                        unlocked = true
-                    }
+        lifecycleScope.launch {
+            val showWhenLocked = safetyPreferences.current().showCardOnLockScreen
+            setShowWhenLocked(showWhenLocked)
+            setTurnScreenOn(showWhenLocked)
 
-                    override fun onDismissCancelled() {
-                        finish()
-                    }
-
-                    override fun onDismissError() {
-                        finish()
-                    }
-                },
+            val keyguard = getSystemService(KeyguardManager::class.java)
+            val action = EmergencyCardLockPolicy.decide(
+                showWhenLockedEnabled = showWhenLocked,
+                isKeyguardLocked = keyguard?.isKeyguardLocked == true,
             )
+            when {
+                action == EmergencyCardLockAction.SHOW -> unlocked = true
+                keyguard == null -> finish()
+                else -> keyguard.requestDismissKeyguard(
+                    this@EmergencyCardActivity,
+                    object : KeyguardManager.KeyguardDismissCallback() {
+                        override fun onDismissSucceeded() {
+                            unlocked = true
+                        }
+
+                        override fun onDismissCancelled() {
+                            finish()
+                        }
+
+                        override fun onDismissError() {
+                            finish()
+                        }
+                    },
+                )
+            }
         }
 
         setContent {
