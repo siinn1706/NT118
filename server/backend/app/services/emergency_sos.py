@@ -39,6 +39,7 @@ DAILY_WINDOW_S = 24 * 60 * 60
 GLOBAL_HOURLY_WINDOW_S = 60 * 60
 IDEMPOTENCY_TTL_S = 24 * 60 * 60
 DISPLAY_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
+SOS_EMAIL_SUBJECT = "[SOS] Liên hệ khẩn cấp HealthOS cần hỗ trợ"
 
 _RATE_KEY = "rl:emerg:sos:{user_id}"
 _USER_DAILY_KEY = "rl:emerg:sos:daily:{user_id}"
@@ -214,7 +215,6 @@ def maps_url(lat: float, lng: float) -> str:
 def compose_email(
     owner_name: str, body: SosAlertRequest, card_url: Optional[str]
 ) -> SosEmail:
-    # One line: a line break in the name would be rejected as a header in the subject.
     owner_name = " ".join(owner_name.split())
     occurred = body.occurred_at
     if occurred.tzinfo is None:
@@ -279,7 +279,7 @@ def compose_email(
 """.strip()
 
     return SosEmail(
-        subject=f"[SOS] {owner_name} cần hỗ trợ",
+        subject=SOS_EMAIL_SUBJECT,
         text_body="\n".join(lines),
         html_body=html_body,
     )

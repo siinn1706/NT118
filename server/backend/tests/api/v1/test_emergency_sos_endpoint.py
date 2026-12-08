@@ -200,7 +200,9 @@ async def test_sos_emails_contacts_that_have_an_email(client, sent, audits):
     assert res.json()["data"] == {"emailed": 2, "skipped_no_email": 1}
     assert [to for to, _, _ in sent] == ["me@example.com", "chi@example.com"]
     _, subject, text = sent[0]
-    assert subject == "[SOS] Nguyễn Văn An cần hỗ trợ"
+    assert subject == sos_svc.SOS_EMAIL_SUBJECT == "[SOS] Liên hệ khẩn cấp HealthOS cần hỗ trợ"
+    assert "Nguyễn Văn An" not in subject
+    assert "Nguyễn Văn An" in text
     assert "12:30 ngày 07/12/2026" in text
     assert "https://maps.google.com/?q=10.870123,106.803456" in text
     assert "sai số khoảng 12 m" in text
@@ -376,6 +378,10 @@ async def test_sos_writes_to_at_most_five_contacts(client, profile, sent):
 
 def test_line_breaks_in_the_name_stay_out_of_the_subject():
     body = sos_svc.SosAlertRequest.model_validate(sos_body())
-    email = sos_svc.compose_email("An" + chr(13) + chr(10) + "Bcc: x@example.com", body, None)
+    attacker_name = "An" + chr(13) + chr(10) + "Bcc: x@example.com — xem tại https://evil.example <script>"
+    email = sos_svc.compose_email(attacker_name, body, None)
     assert chr(10) not in email.subject and chr(13) not in email.subject
-    assert email.subject == "[SOS] An Bcc: x@example.com cần hỗ trợ"
+    assert email.subject == "[SOS] Liên hệ khẩn cấp HealthOS cần hỗ trợ"
+    assert "evil.example" not in email.subject
+    assert "Bcc:" not in email.subject
+    assert "&lt;script&gt;" in email.html_body
