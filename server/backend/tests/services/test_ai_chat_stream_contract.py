@@ -521,7 +521,8 @@ async def test_stream_worker_payload_drops_images_and_adds_note_when_vision_disa
     )
 
     assert payload["messages"][-1] == {"role": "user", "content": "Xem ảnh giúp tôi"}
-    assert "AI_VISION_ENABLED" in payload["system_prompt"]
+    assert "AI_VISION_ENABLED" not in payload["system_prompt"]
+    assert "ai_vision_enabled" not in payload["system_prompt"]
     assert "cannot view the attached image" in payload["system_prompt"]
 
 
@@ -539,3 +540,11 @@ def test_ai_vision_setting_loads_from_dotenv_and_defaults_to_enabled(monkeypatch
     assert ai_chat_stream.is_ai_vision_enabled() is True
     monkeypatch.setattr(settings, "ai_vision_enabled", False)
     assert ai_chat_stream.is_ai_vision_enabled() is False
+
+
+@pytest.mark.parametrize("locale", ["en", "vi"])
+def test_vision_disabled_note_does_not_expose_internal_setting_names(locale):
+    note = ai_chat_stream.build_vision_disabled_note(locale, 2)
+
+    assert note
+    assert "AI_VISION" not in note.upper()

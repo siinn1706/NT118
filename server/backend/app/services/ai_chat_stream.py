@@ -352,13 +352,13 @@ def build_vision_disabled_note(locale: str, image_count: int) -> str:
     if normalized.startswith("en"):
         noun = "image" if image_count == 1 else f"{image_count} images"
         return (
-            f"NOTE: The user attached {noun}, but image analysis (AI_VISION_ENABLED) is currently disabled. "
+            f"NOTE: The user attached {noun}, but image analysis is currently unavailable. "
             "Briefly let the user know you cannot view the attached image(s) right now, answer from their text "
             "if possible, and invite them to describe what is in the image."
         )
     return (
         f"LƯU Ý: Người dùng có đính kèm {image_count} hình ảnh, nhưng tính năng phân tích ảnh "
-        "(AI_VISION_ENABLED) hiện đang tắt. Hãy nói rõ một cách lịch sự rằng bạn chưa thể xem hình ảnh lúc này, "
+        "hiện đang tắt. Hãy nói rõ một cách lịch sự rằng bạn chưa thể xem hình ảnh lúc này, "
         "trả lời theo phần chữ nếu có thể và gợi ý người dùng mô tả lại nội dung trong ảnh."
     )
 
