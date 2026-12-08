@@ -13,6 +13,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.resume
+import kotlin.math.roundToLong
 
 @Singleton
 class ClimateRepository @Inject constructor(
@@ -71,7 +72,7 @@ class ClimateRepository @Inject constructor(
             client.lastLocation
                 .addOnSuccessListener { loc ->
                     if (loc != null) {
-                        cont.resume(loc.latitude to loc.longitude)
+                        cont.resume(coarsenCoordinate(loc.latitude) to coarsenCoordinate(loc.longitude))
                     } else {
                         cont.resume(null)
                     }
@@ -84,3 +85,9 @@ class ClimateRepository @Inject constructor(
         const val CACHE_TTL_MS = 60 * 60_000L
     }
 }
+
+/**
+ * Rounds a coordinate to two decimals (about 1 km) before it is sent to the third-party weather service, which is
+ * precise enough for local weather and air quality without revealing where exactly the user is.
+ */
+internal fun coarsenCoordinate(degrees: Double): Double = (degrees * 100.0).roundToLong() / 100.0

@@ -28,7 +28,8 @@ fun interface UserDataCleanup {
  * - explicit sign-out wipes the account's local data but keeps its nutrition targets for the next sign-in;
  * - session expiry keeps everything, since the same user usually signs straight back in;
  * - a different account signing in wipes everything left by the previous one, targets included, and restarts the
- *   phone's step count at zero so the previous account's steps are never synced as the new one's.
+ *   phone's step count at zero so the previous account's steps are never synced as the new one's; queued outbox
+ *   items it did not queue itself are dropped, including the ones kept across sign-out.
  *
  * Widgets are refreshed after each change so they never keep showing the previous session's numbers.
  */
@@ -47,6 +48,12 @@ class SessionCleaner @Inject constructor(
         if (owner != null && owner != userId) {
             clearUserData()
             preferences.clearNutritionTargets()
+        }
+        if (owner != userId) {
+            // Retained items (a queued SOS email) left by another account, or queued before any account owned this
+            // device's data, would otherwise go out under this account: an alert about someone else sent to this
+            // account's contacts.
+            outboxRepository.dropItemsNotOwnedBy(userId)
         }
         if (StepServicePolicy.shouldResetStepsOnSignIn(previousOwner = owner, userId = userId)) {
             stepSession.onAccountChanged()
