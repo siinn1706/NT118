@@ -86,6 +86,7 @@ import vn.uit.healthos.core.designsystem.motion.morphPlatterScale
 import vn.uit.healthos.core.designsystem.motion.originMorphLayer
 import vn.uit.healthos.core.designsystem.motion.placeBesideAnchor
 import vn.uit.healthos.core.designsystem.motion.sdfMorphNeck
+import vn.uit.healthos.core.designsystem.theme.LocalReducedMotion
 import kotlin.math.roundToInt
 
 private val PopoverRadius = 28.dp
@@ -191,6 +192,7 @@ private fun PopoverOverlay(
         originMorphLayer(origin = { anchor.boundsInWindow() }, target = { target.value }, pathT = { controller.pathT })
     }
     val density = LocalDensity.current
+    val reducedMotion = controller.reducedMotion || LocalReducedMotion.current
     val popoverRadiusPx = with(density) { PopoverRadius.toPx() }
     val maxNeckRadiusPx = with(density) { GlassMorphController.MaxBlendRadius.toPx() }
     val insets = WindowInsets.safeDrawing
@@ -217,23 +219,25 @@ private fun PopoverOverlay(
             }
             .clearAndSetSemantics {},
     )
-    Box(
-        Modifier
-            .fillMaxSize()
-            .sdfMorphNeck(
-                trigger = { anchor.boundsInWindow()?.translate(-overlayOrigin.value) },
-                platter = {
-                    val originOffset = overlayOrigin.value
-                    val from = anchor.boundsInWindow()?.translate(-originOffset)
-                    val to = target.value?.translate(-originOffset)
-                    if (from != null && to != null) morphPlatterRect(from, to, controller.pathT) else null
-                },
-                platterCornerRadiusPx = { popoverRadiusPx * morphPlatterScale(controller.pathT) },
-                blendRadiusPx = { morphNeckRadiusPx(controller.pathT, maxNeckRadiusPx) },
-                density = { glassDensity(controller.glassProgress) },
-            )
-            .clearAndSetSemantics {},
-    )
+    if (!reducedMotion) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .sdfMorphNeck(
+                    trigger = { anchor.boundsInWindow()?.translate(-overlayOrigin.value) },
+                    platter = {
+                        val originOffset = overlayOrigin.value
+                        val from = anchor.boundsInWindow()?.translate(-originOffset)
+                        val to = target.value?.translate(-originOffset)
+                        if (from != null && to != null) morphPlatterRect(from, to, controller.pathT) else null
+                    },
+                    platterCornerRadiusPx = { popoverRadiusPx * morphPlatterScale(controller.pathT) },
+                    blendRadiusPx = { morphNeckRadiusPx(controller.pathT, maxNeckRadiusPx, reducedMotion = false) },
+                    density = { glassDensity(controller.glassProgress) },
+                )
+                .clearAndSetSemantics {},
+        )
+    }
     Layout(
         content = {
             PopoverPanel(

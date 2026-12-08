@@ -47,6 +47,7 @@ import vn.uit.healthos.core.designsystem.glass.LocalGlassLight
 import vn.uit.healthos.core.designsystem.glass.LiveShape
 import vn.uit.healthos.core.designsystem.glass.glassRendering
 import vn.uit.healthos.core.designsystem.glass.glassSurface
+import vn.uit.healthos.core.designsystem.theme.LocalReducedMotion
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
@@ -272,10 +273,14 @@ private fun capsule(rect: Rect): RoundRect = RoundRect(rect, CornerRadius(rect.m
 /**
  * Smooth-min SDF neck radius (in px) bridging a trigger and its morphing platter/menu at travel [progress]
  * (0 = at trigger, 1 = settled at destination). Ramps in briefly as the platter emerges, then shrinks smoothly to 0
- * as [progress] approaches 1, and returns 0 at rest (`<= 0` or `>= 1`).
+ * as [progress] approaches 1, and returns 0 at rest (`<= 0` or `>= 1`) or when [reducedMotion] is true.
  */
-fun morphNeckRadiusPx(progress: Float, maxRadiusPx: Float): Float {
-    if (maxRadiusPx <= 0f || progress <= 0f || progress >= 1f) return 0f
+fun morphNeckRadiusPx(
+    progress: Float,
+    maxRadiusPx: Float,
+    reducedMotion: Boolean = false,
+): Float {
+    if (reducedMotion || maxRadiusPx <= 0f || progress <= 0f || progress >= 1f) return 0f
     val rampIn = smoothstep01(progress / NeckRampInEnd)
     val shrinkOut = 1f - smoothstep01((progress - NeckRampInEnd) / (NeckShrinkEnd - NeckRampInEnd))
     return maxRadiusPx * rampIn * shrinkOut
@@ -300,6 +305,7 @@ fun Modifier.sdfMorphNeck(
     style: GlassStyle = GlassStyle.Chrome,
     backdrop: Backdrop? = LocalGlassBackdrops.current?.background,
 ): Modifier {
+    if (LocalReducedMotion.current) return this
     val rendering = glassRendering(backdrop)
     if (rendering != GlassRendering.Full || backdrop == null || !SdfNeckShaderAvailable) {
         return this

@@ -49,4 +49,11 @@ class LiveUnionShapeTest {
         assertEquals(0f, morphNeckRadiusPx(1.03f, maxRadius), 0f)
         assertEquals(0f, morphNeckRadiusPx(0.3f, 0f), 0f)
     }
+
+    @Test
+    fun `morph neck radius stays zero across the entire morph when reduced motion is enabled`() {
+        for (p in listOf(0f, 0.12f, 0.25f, 0.5f, 0.8f, 1f)) {
+            assertEquals("neck at $p", 0f, morphNeckRadiusPx(p, 28f, reducedMotion = true), 0f)
+        }
+    }
 }
