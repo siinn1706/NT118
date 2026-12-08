@@ -157,8 +157,24 @@ async def _build_conversation_dto(
     preloaded_last_message: Message | None = None,
     preloaded_unread_count: int | None = None,
     skip_db_lookups: bool = False,
+    preloaded_friend_ids: set[uuid.UUID] | None = None,
 ) -> ConversationDTO:
     """Enrich a Conversation ORM object into a full ConversationDTO."""
+    all_accepted = bool(conv.members) and all(m.is_accepted for m in conv.members)
+    accepted_friend_ids = preloaded_friend_ids if preloaded_friend_ids is not None else set()
+    if (
+        presence_map
+        and not all_accepted
+        and preloaded_friend_ids is None
+        and any(
+            m.user_id != current_user_id and presence_map.get(str(m.user_id), False)
+            for m in conv.members
+        )
+    ):
+        from app.services.friends import friend_ids
+
+        accepted_friend_ids = set(await friend_ids(db, current_user_id))
+
     # Participants
     participants = []
     current_member: ConversationMember | None = None
@@ -167,8 +183,12 @@ async def _build_conversation_dto(
             current_member = m
         if m.user:
             is_online = False
-            if presence_map:
-                is_online = presence_map.get(str(m.user_id), False)
+            if presence_map and (
+                m.user_id == current_user_id
+                or all_accepted
+                or m.user_id in accepted_friend_ids
+            ):
+                is_online = bool(presence_map.get(str(m.user_id), False))
             participants.append(
                 ParticipantDTO(
                     id=m.user_id,
@@ -410,6 +430,15 @@ async def get_conversations(
     conv_ids = [c.id for c in convs]
     last_messages, unread_counts = await _get_bulk_conversation_data(db, user_id, conv_ids)
 
+    accepted_friend_ids: set[uuid.UUID] | None = None
+    if presence_map and any(
+        not (bool(conv.members) and all(m.is_accepted for m in conv.members))
+        for conv in convs
+    ):
+        from app.services.friends import friend_ids
+
+        accepted_friend_ids = set(await friend_ids(db, user_id))
+
     dtos = []
     for conv in convs:
         dtos.append(
@@ -421,6 +450,7 @@ async def get_conversations(
                 preloaded_last_message=last_messages.get(conv.id),
                 preloaded_unread_count=unread_counts.get(conv.id, 0),
                 skip_db_lookups=True,
+                preloaded_friend_ids=accepted_friend_ids,
             )
         )
     return dtos
