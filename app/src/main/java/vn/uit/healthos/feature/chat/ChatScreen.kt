@@ -9,6 +9,8 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -44,6 +46,7 @@ import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -59,14 +62,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -96,6 +106,7 @@ import vn.uit.healthos.core.designsystem.glass.ScrollEdge
 import vn.uit.healthos.core.designsystem.glass.ScrollEdgeEffect
 import vn.uit.healthos.core.designsystem.glass.glassInset
 import vn.uit.healthos.core.designsystem.glass.liquidGlass
+import vn.uit.healthos.core.designsystem.theme.LocalReducedMotion
 import vn.uit.healthos.core.ui.BackgroundRefreshBar
 import vn.uit.healthos.core.ui.SkeletonList
 import vn.uit.healthos.core.ui.asString
@@ -127,22 +138,63 @@ fun ChatScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
     val listState = rememberLazyListState()
-    var isListening by remember { mutableStateOf(false) }
+    var voiceMicState by remember { mutableStateOf(VoiceMicState()) }
     var speakingMessageId by remember { mutableStateOf<String?>(null) }
     var voiceError by remember { mutableStateOf<Int?>(null) }
     // Dictation appends to what was already typed instead of replacing it.
     var voiceBase by remember { mutableStateOf("") }
+    var pendingPermissionFromToggle by remember { mutableStateOf(false) }
+
+    val currentInputText by rememberUpdatedState(state.inputText)
+    val currentOnInputChange by rememberUpdatedState(onInputChange)
+    val currentOnSendPrompt by rememberUpdatedState(onSendPrompt)
+    val voiceInputHolder = remember { arrayOfNulls<VoiceInput>(1) }
+
+    fun combineVoiceDraft(transcript: String): String {
+        val trimmed = transcript.trim()
+        return if (trimmed.isEmpty()) voiceBase.trimEnd() else voiceBase + trimmed
+    }
+
+    val dispatchVoiceEvent: (VoiceMicEvent) -> Unit = { event ->
+        if (event is VoiceMicEvent.PressStart || event is VoiceMicEvent.AccessibilityToggle) {
+            voiceError = null
+            if (!voiceMicState.isActive) {
+                voiceBase = currentInputText.trimEnd().let { if (it.isEmpty()) it else "$it " }
+            }
+        }
+        val transition = reduceVoiceMic(voiceMicState, event)
+        voiceMicState = transition.state
+        val sr = voiceInputHolder[0]
+        transition.effects.forEach { effect ->
+            when (effect) {
+                VoiceMicEffect.HapticStart -> haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                VoiceMicEffect.StartListening -> sr?.startListening()
+                VoiceMicEffect.StopListening -> sr?.stopListening()
+                VoiceMicEffect.CancelListening -> sr?.cancel()
+                is VoiceMicEffect.UpdateDraft -> currentOnInputChange(combineVoiceDraft(effect.text))
+                VoiceMicEffect.RestoreDraft -> currentOnInputChange(voiceBase.trimEnd())
+                is VoiceMicEffect.SendTranscript -> {
+                    val message = combineVoiceDraft(effect.text).trim()
+                    currentOnInputChange("")
+                    if (message.isNotEmpty()) currentOnSendPrompt(message)
+                }
+                is VoiceMicEffect.ShowError -> voiceError = effect.errorRes
+            }
+        }
+    }
+    val currentDispatchVoice by rememberUpdatedState(dispatchVoiceEvent)
 
     val voiceOutput = remember(context) { VoiceOutput(context) }
     val voiceInput = remember(context) {
         VoiceInput(
             context = context,
-            onPartialText = { partial -> onInputChange(voiceBase + partial) },
-            onFinalText = { finalText -> onInputChange(voiceBase + finalText) },
-            onListeningChanged = { listening -> isListening = listening },
-            onError = { err -> voiceError = err },
-        )
+            onPartialText = { partial -> currentDispatchVoice(VoiceMicEvent.PartialResult(partial)) },
+            onFinalText = { finalText -> currentDispatchVoice(VoiceMicEvent.FinalResult(finalText)) },
+            onListeningChanged = {},
+            onError = { err -> currentDispatchVoice(VoiceMicEvent.Error(err)) },
+        ).also { voiceInputHolder[0] = it }
     }
 
     // The reply stream belongs to the ViewModel, so leaving the composition (rotation, tab switch) does not stop it.
@@ -156,11 +208,17 @@ fun ChatScreen(
     val audioPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
-        if (granted) {
-            voiceBase = state.inputText.trimEnd().let { if (it.isEmpty()) it else "$it " }
-            voiceInput.startListening()
+        val fromToggle = pendingPermissionFromToggle
+        pendingPermissionFromToggle = false
+        if (granted && fromToggle) {
+            currentDispatchVoice(VoiceMicEvent.AccessibilityToggle)
         }
     }
+
+    fun hasRecordAudioPermission(): Boolean = ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.RECORD_AUDIO,
+    ) == PackageManager.PERMISSION_GRANTED
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia(),
@@ -338,7 +396,7 @@ fun ChatScreen(
 
                 Composer(
                     state = state,
-                    isListening = isListening,
+                    voiceMicState = voiceMicState,
                     backdrop = composerBackdrop,
                     onInputChange = onInputChange,
                     onSend = onSend,
@@ -350,21 +408,29 @@ fun ChatScreen(
                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
                         )
                     },
-                    onToggleVoice = {
-                        voiceError = null
-                        if (isListening) {
-                            voiceInput.stopListening()
+                    onVoicePressStart = {
+                        if (hasRecordAudioPermission()) {
+                            currentDispatchVoice(VoiceMicEvent.PressStart)
                         } else {
-                            val granted = ContextCompat.checkSelfPermission(
-                                context,
-                                Manifest.permission.RECORD_AUDIO,
-                            ) == PackageManager.PERMISSION_GRANTED
-                            if (granted) {
-                                voiceBase = state.inputText.trimEnd().let { if (it.isEmpty()) it else "$it " }
-                                voiceInput.startListening()
-                            } else {
-                                audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                            }
+                            pendingPermissionFromToggle = false
+                            audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        }
+                    },
+                    onVoiceDragDistance = { distancePx, thresholdPx ->
+                        currentDispatchVoice(VoiceMicEvent.DragMoved(distancePx, thresholdPx))
+                    },
+                    onVoicePressRelease = {
+                        currentDispatchVoice(VoiceMicEvent.PressReleased)
+                    },
+                    onVoicePressCancel = {
+                        currentDispatchVoice(VoiceMicEvent.PressCancelled)
+                    },
+                    onVoiceAccessibilityToggle = {
+                        if (voiceMicState.isActive || hasRecordAudioPermission()) {
+                            currentDispatchVoice(VoiceMicEvent.AccessibilityToggle)
+                        } else {
+                            pendingPermissionFromToggle = true
+                            audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                         }
                     },
                 )
@@ -436,7 +502,7 @@ private fun EmergencyBanner(onCall115: () -> Unit, onOpenSafety: () -> Unit, mod
 @Composable
 private fun Composer(
     state: ChatUiState,
-    isListening: Boolean,
+    voiceMicState: VoiceMicState,
     backdrop: Backdrop?,
     onInputChange: (String) -> Unit,
     onSend: () -> Unit,
@@ -444,7 +510,11 @@ private fun Composer(
     onStopStreaming: () -> Unit,
     onRemoveAttachment: (Int) -> Unit,
     onPickPhoto: () -> Unit,
-    onToggleVoice: () -> Unit,
+    onVoicePressStart: () -> Unit,
+    onVoiceDragDistance: (Float, Float) -> Unit,
+    onVoicePressRelease: () -> Unit,
+    onVoicePressCancel: () -> Unit,
+    onVoiceAccessibilityToggle: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     Box(
@@ -460,6 +530,20 @@ private fun Composer(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 SuggestedPrompts(onSelectPrompt = onSendPrompt)
+
+                if (voiceMicState.isActive) {
+                    val hint = when {
+                        voiceMicState.dragCancelled -> stringResource(R.string.chat_voice_hint_release_to_cancel)
+                        voiceMicState.isHolding -> stringResource(R.string.chat_voice_hint_holding)
+                        else -> stringResource(R.string.chat_voice_hint_toggle)
+                    }
+                    Text(
+                        text = hint,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (voiceMicState.dragCancelled) scheme.error else scheme.tertiary,
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                    )
+                }
 
                 if (state.pendingAttachments.isNotEmpty()) {
                     Row(
@@ -529,16 +613,15 @@ private fun Composer(
                         modifier = Modifier.weight(1f),
                     )
 
-                    GlassIconButton(
-                        onClick = onToggleVoice,
-                        contentDescription = stringResource(R.string.chat_voice_input),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Mic,
-                            contentDescription = null,
-                            tint = if (isListening) scheme.tertiary else scheme.onSurfaceVariant,
-                        )
-                    }
+                    HoldToTalkMicButton(
+                        voiceMicState = voiceMicState,
+                        enabled = !state.isStreaming,
+                        onPressStart = onVoicePressStart,
+                        onDragDistance = onVoiceDragDistance,
+                        onPressRelease = onVoicePressRelease,
+                        onPressCancel = onVoicePressCancel,
+                        onAccessibilityToggle = onVoiceAccessibilityToggle,
+                    )
 
                     if (state.isStreaming) {
                         GlassIconButton(
@@ -554,6 +637,99 @@ private fun Composer(
                 }
             }
         }
+    }
+}
+
+private val VoiceCancelThreshold = 56.dp
+
+@Composable
+private fun HoldToTalkMicButton(
+    voiceMicState: VoiceMicState,
+    enabled: Boolean,
+    onPressStart: () -> Unit,
+    onDragDistance: (Float, Float) -> Unit,
+    onPressRelease: () -> Unit,
+    onPressCancel: () -> Unit,
+    onAccessibilityToggle: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val reducedMotion = LocalReducedMotion.current
+    val cancelThresholdPx = with(LocalDensity.current) { VoiceCancelThreshold.toPx() }
+    val micLabel = stringResource(R.string.chat_voice_hold_cd)
+    val toggleActionLabel = stringResource(
+        if (voiceMicState.isActive) R.string.chat_voice_toggle_action_stop else R.string.chat_voice_toggle_action_start,
+    )
+    val stateDesc = when {
+        voiceMicState.dragCancelled -> stringResource(R.string.chat_voice_state_cancelling)
+        voiceMicState.isActive -> stringResource(R.string.chat_voice_state_listening)
+        else -> null
+    }
+    val currentPressStart by rememberUpdatedState(onPressStart)
+    val currentDragDistance by rememberUpdatedState(onDragDistance)
+    val currentPressRelease by rememberUpdatedState(onPressRelease)
+    val currentPressCancel by rememberUpdatedState(onPressCancel)
+    val currentAccessibilityToggle by rememberUpdatedState(onAccessibilityToggle)
+    val micTint = when {
+        !enabled -> scheme.onSurface.copy(alpha = 0.38f)
+        voiceMicState.dragCancelled -> scheme.error
+        voiceMicState.isActive -> scheme.tertiary
+        else -> scheme.onSurfaceVariant
+    }
+    val circleTint = when {
+        voiceMicState.dragCancelled -> scheme.errorContainer.copy(alpha = 0.7f)
+        voiceMicState.isActive -> scheme.tertiaryContainer.copy(alpha = 0.7f)
+        else -> androidx.compose.ui.graphics.Color.Unspecified
+    }
+
+    Box(
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .size(GlassTokens.NavButtonSize)
+            .graphicsLayer {
+                val scale = if (voiceMicState.isHolding && !reducedMotion) 1.08f else 1f
+                scaleX = scale
+                scaleY = scale
+            }
+            .glassInset(Capsule(), tint = circleTint)
+            .pointerInput(enabled, cancelThresholdPx) {
+                if (!enabled) return@pointerInput
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    down.consume()
+                    currentPressStart()
+                    val origin = down.position
+                    var released = false
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) {
+                            released = true
+                            break
+                        }
+                        change.consume()
+                        currentDragDistance((change.position - origin).getDistance(), cancelThresholdPx)
+                    }
+                    if (released) currentPressRelease() else currentPressCancel()
+                }
+            }
+            .semantics(mergeDescendants = true) {
+                role = Role.Button
+                contentDescription = micLabel
+                if (stateDesc != null) stateDescription = stateDesc
+                if (enabled) {
+                    onClick(label = toggleActionLabel) {
+                        currentAccessibilityToggle()
+                        true
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Mic,
+            contentDescription = null,
+            tint = micTint,
+        )
     }
 }
 
