@@ -65,10 +65,10 @@ class ChatRepository @Inject constructor(
     ): ApiResult<MessageListResponseDto> =
         apiCall(json) { api.getMessages(conversationId = conversationId, before = before, limit = limit) }
 
-    suspend fun uploadImage(jpegBytes: ByteArray): ApiResult<ChatAttachmentDto> {
+    suspend fun uploadImage(jpegBytes: ByteArray, conversationId: String? = null): ApiResult<ChatAttachmentDto> {
         val body = jpegBytes.toRequestBody("image/jpeg".toMediaType())
         val part = MultipartBody.Part.createFormData("image", "chat.jpg", body)
-        return apiCall(json) { api.uploadImage(part).data }
+        return apiCall(json) { api.uploadImage(part, conversationId = conversationId).data }
     }
 
     fun streamReply(conversationId: String, body: SendMessageBody): Flow<SseEvent> {

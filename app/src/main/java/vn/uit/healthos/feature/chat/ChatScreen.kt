@@ -10,6 +10,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,10 +26,13 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
@@ -55,6 +59,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -65,6 +70,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import coil3.compose.AsyncImage
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
@@ -94,11 +100,8 @@ import vn.uit.healthos.core.ui.BackgroundRefreshBar
 import vn.uit.healthos.core.ui.SkeletonList
 import vn.uit.healthos.core.ui.asString
 
-/**
- * The backend stores chat images but only sends message text to the model, so an attached photo would be
- * silently ignored. The entry point stays hidden until the backend forwards images.
- */
-private const val IMAGE_ATTACH_ENABLED = false
+/** Image attachments are uploaded to storage and forwarded by ID to the AI stream endpoint. */
+private const val IMAGE_ATTACH_ENABLED = true
 
 /** How far the bottom scroll edge reaches above the floating composer. */
 private val ComposerEdgeFade = 24.dp
@@ -114,7 +117,7 @@ fun ChatScreen(
     onRetryLast: () -> Unit,
     onLoadMore: () -> Unit,
     onAttachImage: (Uri) -> Unit,
-    onClearAttachment: () -> Unit,
+    onRemoveAttachment: (Int) -> Unit,
     onOpenQuickReminder: (String) -> Unit,
     onUpdateReminderDraft: (ReminderDraftUi) -> Unit,
     onDismissReminderDraft: () -> Unit,
@@ -341,7 +344,7 @@ fun ChatScreen(
                     onSend = onSend,
                     onSendPrompt = onSendPrompt,
                     onStopStreaming = onStopStreaming,
-                    onClearAttachment = onClearAttachment,
+                    onRemoveAttachment = onRemoveAttachment,
                     onPickPhoto = {
                         photoPickerLauncher.launch(
                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
@@ -439,7 +442,7 @@ private fun Composer(
     onSend: () -> Unit,
     onSendPrompt: (String) -> Unit,
     onStopStreaming: () -> Unit,
-    onClearAttachment: () -> Unit,
+    onRemoveAttachment: (Int) -> Unit,
     onPickPhoto: () -> Unit,
     onToggleVoice: () -> Unit,
 ) {
@@ -458,22 +461,44 @@ private fun Composer(
             ) {
                 SuggestedPrompts(onSelectPrompt = onSendPrompt)
 
-                state.pendingAttachment?.let { att ->
+                if (state.pendingAttachments.isNotEmpty()) {
                     Row(
                         modifier = Modifier
-                            .glassInset(Capsule(), tint = scheme.secondaryContainer.copy(alpha = 0.5f))
-                            .padding(start = 12.dp),
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = att.name,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = scheme.onSecondaryContainer,
-                        )
-                        GlassIconButton(
-                            onClick = onClearAttachment,
-                            contentDescription = stringResource(R.string.action_delete),
-                        ) { Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(18.dp)) }
+                        state.pendingAttachments.forEachIndexed { index, item ->
+                            Row(
+                                modifier = Modifier
+                                    .glassInset(Capsule(), tint = scheme.secondaryContainer.copy(alpha = 0.5f))
+                                    .padding(start = 6.dp, top = 4.dp, bottom = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                AsyncImage(
+                                    model = item.previewUri ?: item.attachment.url,
+                                    contentDescription = stringResource(R.string.chat_attached_image_cd),
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(RoundedCornerShape(10.dp)),
+                                )
+                                Text(
+                                    text = item.attachment.name,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = scheme.onSecondaryContainer,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.widthIn(max = 120.dp),
+                                )
+                                GlassIconButton(
+                                    onClick = { onRemoveAttachment(index) },
+                                    contentDescription = stringResource(R.string.chat_remove_attachment_cd),
+                                ) { Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(18.dp)) }
+                            }
+                        }
                     }
                 }
 
@@ -486,7 +511,9 @@ private fun Composer(
                         GlassIconButton(
                             onClick = onPickPhoto,
                             contentDescription = stringResource(R.string.chat_attach_photo),
-                            enabled = !state.uploadingImage && !state.isStreaming,
+                            enabled = !state.uploadingImage &&
+                                !state.isStreaming &&
+                                state.pendingAttachments.size < MAX_CHAT_ATTACHMENTS,
                         ) {
                             if (state.uploadingImage) {
                                 GlassSpinner(size = 20.dp)
@@ -520,7 +547,7 @@ private fun Composer(
                         ) { Icon(Icons.Rounded.Stop, contentDescription = null, tint = scheme.error) }
                     } else {
                         SendButton(
-                            enabled = state.inputText.isNotBlank() || state.pendingAttachment != null,
+                            enabled = state.inputText.isNotBlank() || state.pendingAttachments.isNotEmpty(),
                             onClick = onSend,
                         )
                     }
