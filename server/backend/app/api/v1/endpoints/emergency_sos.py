@@ -4,7 +4,7 @@
 
 Requires an authenticated session. Idempotent on `client_event_id` for 24
 hours, so the phone's offline outbox can retry freely; at most 3 new alerts
-per user every 10 minutes.
+per user every 10 minutes and, by default, 10 emailed alerts per user a day.
 """
 from __future__ import annotations
 
@@ -68,9 +68,9 @@ async def send_sos_alert(
     # From here on, any failure releases the claim (and the rate slot) so the
     # phone's retry of this event sends the alert instead of replaying a result.
     slot_taken = False
-    email_count = len(recipients)
+    has_recipients = bool(recipients)
     try:
-        await sos_svc.take_rate_slot(redis, current_user.id, email_count=email_count)
+        await sos_svc.take_rate_slot(redis, current_user.id, has_recipients=has_recipients)
         slot_taken = True
         email = None
         if recipients:
@@ -100,7 +100,7 @@ async def send_sos_alert(
     except Exception:
         await sos_svc.release_event(redis, current_user.id, body.client_event_id)
         if slot_taken:
-            await sos_svc.release_rate_slot(redis, current_user.id, email_count=email_count)
+            await sos_svc.release_rate_slot(redis, current_user.id, has_recipients=has_recipients)
         raise
 
     if email is not None:

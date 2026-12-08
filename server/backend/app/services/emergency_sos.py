@@ -110,61 +110,62 @@ async def release_event(redis: Redis, user_id: uuid.UUID, client_event_id: str) 
 
 
 async def take_rate_slot(
-    redis: Redis, user_id: uuid.UUID, email_count: int = 0
+    redis: Redis, user_id: uuid.UUID, *, has_recipients: bool = False
 ) -> None:
-    """Enforce per-user burst, per-user daily, and global hourly SOS limits.
+    """Enforce the per-user burst, per-user daily and global hourly SOS limits.
+
+    Every limit counts alerts (one per accepted SOS event), never emails, so a
+    user with five contacts gets the same number of alerts as a user with one.
+    The daily and global caps only apply to alerts that email someone. A
+    user's first alert in their 24 h window is never rejected by the global
+    cap, so a flood from other accounts cannot block someone's first real SOS;
+    it is still counted toward the global total.
 
     Raises SosRateLimited without leaving partial increments on earlier buckets
     when any limit is exceeded.
     """
     burst_key = _RATE_KEY.format(user_id=user_id)
-    allowed, retry_after_s = await take_window_quota(
-        redis,
-        burst_key,
-        max_count=RATE_LIMIT_MAX,
-        window_seconds=RATE_LIMIT_WINDOW_S,
-        cost=1,
+    burst = await take_window_quota(
+        redis, burst_key, max_count=RATE_LIMIT_MAX, window_seconds=RATE_LIMIT_WINDOW_S
     )
-    if not allowed:
-        raise SosRateLimited(retry_after_s)
+    if not burst.allowed:
+        raise SosRateLimited(burst.retry_after_s)
 
-    if email_count <= 0:
+    if not has_recipients:
         return
 
     daily_key = _USER_DAILY_KEY.format(user_id=user_id)
-    daily_allowed, daily_retry_s = await take_window_quota(
+    daily = await take_window_quota(
         redis,
         daily_key,
-        max_count=settings.sos_daily_email_cap,
+        max_count=settings.sos_daily_alert_cap,
         window_seconds=DAILY_WINDOW_S,
-        cost=email_count,
     )
-    if not daily_allowed:
-        await release_window_quota(redis, burst_key, cost=1)
-        raise SosRateLimited(daily_retry_s)
+    if not daily.allowed:
+        await release_window_quota(redis, burst_key)
+        raise SosRateLimited(daily.retry_after_s)
 
-    global_allowed, global_retry_s = await take_window_quota(
+    first_alert_today = daily.count == 1
+    global_quota = await take_window_quota(
         redis,
         _GLOBAL_HOURLY_KEY,
-        max_count=settings.sos_global_hourly_email_cap,
+        max_count=None if first_alert_today else settings.sos_global_hourly_alert_cap,
         window_seconds=GLOBAL_HOURLY_WINDOW_S,
-        cost=email_count,
     )
-    if not global_allowed:
-        await release_window_quota(redis, daily_key, cost=email_count)
-        await release_window_quota(redis, burst_key, cost=1)
-        raise SosRateLimited(global_retry_s)
+    if not global_quota.allowed:
+        await release_window_quota(redis, daily_key)
+        await release_window_quota(redis, burst_key)
+        raise SosRateLimited(global_quota.retry_after_s)
 
 
 async def release_rate_slot(
-    redis: Redis, user_id: uuid.UUID, email_count: int = 0
+    redis: Redis, user_id: uuid.UUID, *, has_recipients: bool = False
 ) -> None:
-    await release_window_quota(redis, _RATE_KEY.format(user_id=user_id), cost=1)
-    if email_count > 0:
-        await release_window_quota(
-            redis, _USER_DAILY_KEY.format(user_id=user_id), cost=email_count
-        )
-        await release_window_quota(redis, _GLOBAL_HOURLY_KEY, cost=email_count)
+    """Return the slots taken by `take_rate_slot` for an alert that did not go out."""
+    await release_window_quota(redis, _RATE_KEY.format(user_id=user_id))
+    if has_recipients:
+        await release_window_quota(redis, _USER_DAILY_KEY.format(user_id=user_id))
+        await release_window_quota(redis, _GLOBAL_HOURLY_KEY)
 
 
 def split_contacts(contacts: Optional[list[dict[str, Any]]]) -> tuple[list[SosRecipient], int]:

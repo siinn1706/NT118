@@ -1,5 +1,6 @@
 """IP-based fixed-window rate limiting dependency for FastAPI endpoints."""
 import logging
+from typing import NamedTuple, Optional
 
 from fastapi import Depends, HTTPException, Request, status
 from redis.asyncio import Redis
@@ -19,8 +20,8 @@ end
 return c
 """
 
-# Atomic quota check + increment with guaranteed TTL.
-# Returns {allowed (0|1), current_or_next_count, ttl_seconds}.
+# Atomic quota check + increment with guaranteed TTL. A negative limit only
+# counts (never rejects). Returns {allowed (0|1), current_or_next_count, ttl_seconds}.
 _TAKE_QUOTA_WITH_TTL_LUA = """
 local key = KEYS[1]
 local limit = tonumber(ARGV[1])
@@ -32,7 +33,7 @@ if current > 0 and ttl < 0 then
   redis.call('EXPIRE', key, window)
   ttl = window
 end
-if current + cost > limit then
+if limit >= 0 and current + cost > limit then
   if ttl < 0 then
     ttl = window
   end
@@ -65,29 +66,41 @@ return redis.call('DECRBY', key, cost)
 """
 
 
+class WindowQuota(NamedTuple):
+    allowed: bool
+    # Units used in the window after this call (unchanged when rejected).
+    count: int
+    retry_after_s: int
+
+
 async def take_window_quota(
     redis: Redis,
     key: str,
     *,
-    max_count: int,
+    max_count: Optional[int],
     window_seconds: int,
     cost: int = 1,
-) -> tuple[bool, int]:
+) -> WindowQuota:
     """Atomically reserve `cost` units from a fixed-window quota key with TTL.
 
-    Returns ``(allowed, retry_after_s)``.
+    ``max_count=None`` counts the units without ever rejecting them.
     """
+    if max_count is not None and max_count < 0:
+        raise ValueError("max_count must be non-negative")
     raw = await redis.eval(
         _TAKE_QUOTA_WITH_TTL_LUA,
         1,
         key,
-        str(max_count),
+        str(-1 if max_count is None else max_count),
         str(window_seconds),
         str(cost),
     )
-    allowed = int(raw[0]) == 1
     ttl = int(raw[2])
-    return allowed, max(1, ttl if ttl > 0 else window_seconds)
+    return WindowQuota(
+        allowed=int(raw[0]) == 1,
+        count=int(raw[1]),
+        retry_after_s=max(1, ttl if ttl > 0 else window_seconds),
+    )
 
 
 async def release_window_quota(

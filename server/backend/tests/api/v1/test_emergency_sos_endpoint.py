@@ -70,7 +70,7 @@ class FakeRedis:
             if current > 0 and ttl < 0:
                 ttl = window
                 self.ttls[key] = window
-            if current + cost > limit:
+            if limit >= 0 and current + cost > limit:
                 return [0, current, ttl if ttl > 0 else window]
             next_val = current + cost
             self.values[key] = next_val
@@ -346,12 +346,12 @@ async def test_sos_failure_after_claim_lets_the_retry_send_the_alert(client, me,
 
     assert retry.status_code == 200
     assert len(sent) == 2
-    # The failed attempt gave all its rate slots back.
+    # The failed attempt gave all its rate slots back; the caps count the one alert, not its emails.
     burst_key = sos_svc._RATE_KEY.format(user_id=me.id)
     daily_key = sos_svc._USER_DAILY_KEY.format(user_id=me.id)
     assert redis.values[burst_key] == 1
-    assert redis.values[daily_key] == 2
-    assert redis.values[sos_svc._GLOBAL_HOURLY_KEY] == 2
+    assert redis.values[daily_key] == 1
+    assert redis.values[sos_svc._GLOBAL_HOURLY_KEY] == 1
 
 
 @pytest.mark.asyncio
