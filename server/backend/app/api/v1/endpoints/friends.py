@@ -166,9 +166,12 @@ async def search_users(
     q: Annotated[
         str,
         Query(
-            min_length=friends_svc.SEARCH_MIN_LENGTH,
+            min_length=1,
             max_length=50,
-            description="Username or prefix",
+            description=(
+                "Username or prefix; fewer than "
+                f"{friends_svc.SEARCH_MIN_LENGTH} characters after trimming returns an empty list"
+            ),
         ),
     ],
     current_user: Annotated[User, Depends(get_current_user)],
