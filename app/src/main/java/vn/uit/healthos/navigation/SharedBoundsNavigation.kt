@@ -15,10 +15,18 @@ import vn.uit.healthos.core.designsystem.motion.SharedBoundsSource
 object SharedScreens {
     const val LEADERBOARD = "leaderboard"
     const val PPG = "ppg"
+    const val PPG_HEART_RATE_TILE = "ppg_heart_rate_tile"
     const val SAFETY = "safety"
     const val FRIENDS = "friends"
     const val SETTINGS = "settings"
 }
+
+/** Shared-bounds key for PPG when opened from the Home heart-rate tile, or null when opened from elsewhere on Home. */
+internal fun ppgSharedBoundsTarget(fromHeartRateTile: Boolean): String? =
+    if (fromHeartRateTile) SharedScreens.PPG_HEART_RATE_TILE else null
+
+internal fun sharedBoundsKey(origin: String?, target: String?): SharedBoundsKey? =
+    if (origin != null && target != null) SharedBoundsKey(origin = origin, target = target) else null
 
 /** The current and previous back stack entries, provided by AppNavHost. */
 internal class BackStackTop(
@@ -57,7 +65,7 @@ fun AnimatedContentScope.SharedBoundsOrigin(entry: NavBackStackEntry, content: @
 @Composable
 fun AnimatedContentScope.SharedBoundsScreen(
     entry: NavBackStackEntry,
-    target: String,
+    target: String?,
     content: @Composable () -> Unit,
 ) {
     val scope = this
@@ -75,7 +83,7 @@ fun AnimatedContentScope.SharedBoundsScreen(
         SharedBoundsEntry(
             visibilityScope = scope,
             route = null,
-            openedFrom = origin?.let { SharedBoundsKey(origin = it, target = target) },
+            openedFrom = sharedBoundsKey(origin = origin, target = target),
         )
     }
     CompositionLocalProvider(LocalSharedBoundsEntry provides value, content = content)

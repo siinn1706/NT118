@@ -85,6 +85,7 @@ import com.kyant.shapes.Capsule
 import vn.uit.healthos.R
 import vn.uit.healthos.core.designsystem.motion.SharedBoundsSource
 import vn.uit.healthos.navigation.SharedScreens
+import vn.uit.healthos.navigation.ppgSharedBoundsTarget
 import vn.uit.healthos.core.designsystem.component.AdaptiveColumns
 import vn.uit.healthos.core.designsystem.component.AdaptiveRow
 import vn.uit.healthos.core.designsystem.component.BentoCard
@@ -126,7 +127,8 @@ data class HomeNavigation(
     val onOpenLeaderboard: () -> Unit,
     val onOpenMeals: () -> Unit,
     val onOpenSnap: () -> Unit,
-    val onOpenPpg: () -> Unit,
+    /** Opens PPG; [source] names the shared-bounds card on Home (null for the quick-action chip). */
+    val onOpenPpg: (source: String?) -> Unit,
     val onOpenMeds: () -> Unit,
     /** Opens the AI doctor; a non-null prompt is prefilled in the composer, never sent automatically. */
     val onOpenChat: (prompt: String?) -> Unit,
@@ -229,7 +231,7 @@ fun HomeScreen(
             QuickActionsRow(
                 onSnap = navigation.onOpenSnap,
                 onAddCup = actions.onAddHydrationCup,
-                onMeasureHr = navigation.onOpenPpg,
+                onMeasureHr = { navigation.onOpenPpg(ppgSharedBoundsTarget(fromHeartRateTile = false)) },
                 onAskAi = { navigation.onOpenChat(null) },
                 onEmergencyCard = { context.startActivity(Intent(context, EmergencyCardActivity::class.java)) },
             )
@@ -558,16 +560,21 @@ private fun HomeTileContent(tile: HomeTile, state: HomeUiState, actions: HomeAct
             onClick = navigation.onOpenMeals,
             modifier = Modifier.fillMaxWidth(),
         )
-        HomeTile.HEART_RATE -> MetricTile(
-            label = stringResource(R.string.home_metric_hr),
-            value = state.restingHeartRate?.roundToInt()?.toString() ?: "—",
-            unit = stringResource(R.string.unit_bpm),
-            icon = Icons.Rounded.Favorite,
-            iconTint = MaterialTheme.colorScheme.tertiary,
-            caption = stringResource(R.string.home_hr_measure_caption),
-            onClick = navigation.onOpenPpg,
+        HomeTile.HEART_RATE -> SharedBoundsSource(
+            target = SharedScreens.PPG_HEART_RATE_TILE,
             modifier = Modifier.fillMaxWidth(),
-        )
+        ) {
+            MetricTile(
+                label = stringResource(R.string.home_metric_hr),
+                value = state.restingHeartRate?.roundToInt()?.toString() ?: "—",
+                unit = stringResource(R.string.unit_bpm),
+                icon = Icons.Rounded.Favorite,
+                iconTint = MaterialTheme.colorScheme.tertiary,
+                caption = stringResource(R.string.home_hr_measure_caption),
+                onClick = { navigation.onOpenPpg(ppgSharedBoundsTarget(fromHeartRateTile = true)) },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
         HomeTile.WATER -> HydrationCard(
             currentMl = state.hydrationMl,
             targetMl = state.climateAdvice.totalHydrationTargetMl,
