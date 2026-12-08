@@ -17,6 +17,8 @@ class RestMatrixRow:
     owner_mechanism: str
     fail_status: int
     notes: str
+    # "yes" only when the cross-user suite actually runs the row.
+    audited: str = ""
 
     @property
     def has_path_id(self) -> bool:
@@ -49,7 +51,7 @@ def load_rest_matrix(path: Path | None = None) -> list[RestMatrixRow]:
         parts = [p.strip() for p in line.strip("|").split("|")]
         if len(parts) < 8:
             continue
-        module, verb, path, _svc, owner, fail_status_raw, _audited, notes = parts[:8]
+        module, verb, path, _svc, owner, fail_status_raw, audited, notes = parts[:8]
         try:
             fail_status = int(re.search(r"\d{3}", fail_status_raw).group())
         except (AttributeError, ValueError):
@@ -61,6 +63,7 @@ def load_rest_matrix(path: Path | None = None) -> list[RestMatrixRow]:
             owner_mechanism=owner.strip(),
             fail_status=fail_status,
             notes=notes.strip(),
+            audited=audited.strip().lower(),
         ))
     return rows
 
