@@ -19,4 +19,6 @@
     <string name="safety_sos_perm_location_missing">Chưa cấp quyền vị trí: tin nhắn SOS sẽ không kèm vị trí.</string>
     <string name="safety_sos_perm_open_settings">Mở cài đặt</string>
     <string name="safety_fall_needs_notifications">Cần quyền thông báo để bạn có thể hủy cảnh báo té ngã. Hãy cấp quyền rồi bật lại.</string>
+    <string name="safety_card_lock_screen_title">Hiện thẻ trên màn hình khoá</string>
+    <string name="safety_card_lock_screen_desc">Cho phép xem thẻ y tế khẩn cấp từ ô cài đặt nhanh hoặc widget mà không cần mở khoá thiết bị.</string>
 </resources>

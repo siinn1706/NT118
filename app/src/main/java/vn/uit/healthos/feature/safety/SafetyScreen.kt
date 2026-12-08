@@ -71,6 +71,7 @@ fun SafetyScreen(
     state: SafetyUiState,
     onToggleFallDetection: (Boolean) -> Unit,
     onToggleTestMode: (Boolean) -> Unit,
+    onToggleShowCardOnLockScreen: (Boolean) -> Unit,
     onMintQrToken: () -> Unit,
     onEditContacts: () -> Unit,
     onBack: () -> Unit,
@@ -371,6 +372,32 @@ fun SafetyScreen(
                                 context.startActivity(Intent(context, EmergencyCardActivity::class.java))
                             },
                         )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = GlassTokens.MinTouchTarget)
+                            .toggleable(
+                                value = state.local.showCardOnLockScreen,
+                                role = Role.Switch,
+                                onValueChange = onToggleShowCardOnLockScreen,
+                            ),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.safety_card_lock_screen_title),
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                            Text(
+                                text = stringResource(R.string.safety_card_lock_screen_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        GlassSwitch(checked = state.local.showCardOnLockScreen, onCheckedChange = null)
                     }
                 }
             }
