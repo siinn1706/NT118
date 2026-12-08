@@ -23,7 +23,6 @@ import base64
 from dataclasses import dataclass
 import json
 import logging
-import os
 import re
 import uuid
 from typing import Any, AsyncGenerator, Awaitable, Callable
@@ -342,23 +341,9 @@ async def load_vision_image_parts(
     return parts
 
 
-_FALSE_ENV_VALUES = frozenset({"0", "false", "no", "off"})
-_TRUE_ENV_VALUES = frozenset({"1", "true", "yes", "on"})
-
-
 def is_ai_vision_enabled() -> bool:
-    """Whether chat image attachments should be forwarded to a vision model."""
-    configured = getattr(settings, "ai_vision_enabled", None)
-    if isinstance(configured, bool):
-        return configured
-    raw = os.environ.get("AI_VISION_ENABLED")
-    if raw is not None:
-        normalized = raw.strip().lower()
-        if normalized in _FALSE_ENV_VALUES:
-            return False
-        if normalized in _TRUE_ENV_VALUES:
-            return True
-    return True
+    """Whether chat image attachments should be forwarded to a vision model (unset means enabled)."""
+    return settings.ai_vision_enabled is not False
 
 
 def build_vision_disabled_note(locale: str, image_count: int) -> str:
