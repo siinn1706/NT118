@@ -12,6 +12,7 @@ import retrofit2.http.GET
 import retrofit2.http.Query
 import vn.uit.healthos.core.data.db.AppDatabase
 import vn.uit.healthos.core.network.DataEnvelope
+import vn.uit.healthos.feature.profile.LeaderboardVisibility
 import javax.inject.Singleton
 
 @Serializable
@@ -42,7 +43,7 @@ data class LeaderboardDto(
 /** Only the field this feature reads from `GET /v1/preferences/me`. */
 @Serializable
 data class LeaderboardPreferenceDto(
-    @SerialName("leaderboard_visibility") val leaderboardVisibility: String = "friends",
+    @SerialName("leaderboard_visibility") val leaderboardVisibility: String = LeaderboardVisibility.Default.apiValue,
 )
 
 interface LeaderboardApi {
