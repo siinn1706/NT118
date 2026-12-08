@@ -64,6 +64,12 @@ REST endpoints with path parameters audited for caller-scoped ownership checks.
 | devices | POST | /devices/{device_id}/sync | app.api.v1.endpoints.devices.sync_device | ConnectedDevice.user_id == current_user.id | 404 | yes | |
 | devices | GET | /devices/{device_id}/sync-state | app.api.v1.endpoints.devices.get_sync_state | ConnectedDevice.user_id == current_user.id | 404 | yes | |
 | devices | PUT | /devices/{device_id}/sync-state | app.api.v1.endpoints.devices.put_sync_state | ConnectedDevice.user_id == current_user.id | 404 | yes | |
+| emergency | POST | /emergency/sos | app.api.v1.endpoints.emergency_sos.send_sos_alert | N/A-no-resource-id | 200 | yes | Caller-scoped contacts and verified card_url |
+| emergency | DELETE | /users/me/emergency-profile/tokens/{token_id} | app.api.v1.endpoints.emergency.revoke_emergency_token | EmergencyShareToken.user_id == current_user.id | 404 | yes | |
+| friends | DELETE | /friends/requests/{request_id} | app.api.v1.endpoints.friends.cancel_request | Friendship.requester_id == current_user.id | 404 | yes | |
+| friends | POST | /friends/requests/{request_id}/accept | app.api.v1.endpoints.friends.accept_request | Friendship.addressee_id == current_user.id | 404 | yes | |
+| friends | POST | /friends/requests/{request_id}/decline | app.api.v1.endpoints.friends.decline_request | Friendship.addressee_id == current_user.id | 404 | yes | |
+| friends | DELETE | /friends/{user_id} | app.api.v1.endpoints.friends.unfriend | Friendship pair contains current_user.id | 404 | yes | |
 | health_goals | DELETE | /health-goals/{goal_id} | app.api.v1.endpoints.health_goals.delete_health_goal | HealthGoal.user_id == current_user.id | 404 | yes | |
 | health_goals | PATCH | /health-goals/{goal_id} | app.api.v1.endpoints.health_goals.update_health_goal | HealthGoal.user_id == current_user.id | 404 | yes | |
 | health_metrics | PATCH | /health-metrics/{metric_id} | app.api.v1.endpoints.health_metrics.update_metric | HealthMetric.user_id == current_user.id | 404 | yes | |
