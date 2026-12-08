@@ -222,7 +222,7 @@ fun reduceVoiceMic(state: VoiceMicState, event: VoiceMicEvent): VoiceMicTransiti
     is VoiceMicEvent.Error -> when (state.mode) {
         VoiceMicMode.Holding -> {
             if (state.dragCancelled) {
-                VoiceMicTransition(state = VoiceMicState())
+                VoiceMicTransition(state = VoiceMicState(), effects = listOf(VoiceMicEffect.RestoreDraft))
             } else {
                 VoiceMicTransition(
                     state = VoiceMicState(),

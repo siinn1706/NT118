@@ -221,4 +221,18 @@ class VoiceHoldStateTest {
         assertEquals(VoiceMicMode.Idle, emptyEnded.state.mode)
         assertEquals(listOf(VoiceMicEffect.RestoreDraft), emptyEnded.effects)
     }
+
+    @Test
+    fun `recognizer error after dragging to cancel restores the draft without an error message`() {
+        val holding = reduceVoiceMic(VoiceMicState(), VoiceMicEvent.PressStart).state
+        val withPartial = reduceVoiceMic(holding, VoiceMicEvent.PartialResult("mệt")).state
+        val dragged = reduceVoiceMic(
+            withPartial,
+            VoiceMicEvent.DragMoved(distancePx = 150f, cancelThresholdPx = 100f),
+        ).state
+
+        val errored = reduceVoiceMic(dragged, VoiceMicEvent.Error(errorRes = 42))
+        assertEquals(VoiceMicMode.Idle, errored.state.mode)
+        assertEquals(listOf(VoiceMicEffect.RestoreDraft), errored.effects)
+    }
 }
