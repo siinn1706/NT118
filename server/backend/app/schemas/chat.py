@@ -4,7 +4,7 @@ from __future__ import annotations
 import datetime
 import re
 import uuid
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -158,7 +158,7 @@ class SendMessageBody(BaseModel):
     client_message_id: str | None = Field(None, max_length=128)
     reply_to_id: uuid.UUID | None = None
     attachments: list[AttachmentDTO] | None = Field(None, max_length=10)
-    attachment_ids: list[str] | None = Field(None, max_length=3)
+    attachment_ids: list[Annotated[str, Field(max_length=255)]] | None = Field(None, max_length=3)
     locale: str | None = Field(None, max_length=16)
 
 

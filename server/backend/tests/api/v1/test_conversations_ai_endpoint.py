@@ -9,6 +9,7 @@ import pytest
 import pytest_asyncio
 from fastapi import HTTPException
 from httpx import ASGITransport, AsyncClient
+from pydantic import ValidationError
 
 from app.adapters.database import get_db
 from app.api.v1.endpoints import conversations as conv_ep
@@ -450,3 +451,11 @@ async def test_stream_message_skips_image_load_when_ai_vision_disabled_and_still
     assert response.status_code == 200
     assert "image_parts" not in captured
     assert captured["vision_ignored_count"] == 1
+
+
+def test_send_message_body_caps_attachment_id_length():
+    accepted = conv_ep.SendMessageBody(content="xem ảnh", attachment_ids=["a" * 255])
+    assert accepted.attachment_ids == ["a" * 255]
+
+    with pytest.raises(ValidationError):
+        conv_ep.SendMessageBody(content="xem ảnh", attachment_ids=["a" * 256])
