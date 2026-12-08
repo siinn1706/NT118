@@ -168,27 +168,63 @@ def _format_safety_context(safety_context: dict[str, Any] | None) -> str:
     )
 
 
-def _turn_content_to_openai(content: Any) -> str | list[dict[str, Any]]:
+def _turn_content_to_openai(
+    content: Any,
+    *,
+    allow_images: bool = True,
+) -> tuple[str | list[dict[str, Any]], int]:
     if isinstance(content, str):
-        return content
+        return content, 0
     parts: list[dict[str, Any]] = []
+    text_chunks: list[str] = []
+    dropped_images = 0
     for part in content:
         if isinstance(part, ChatTextContentPart):
             parts.append({"type": "text", "text": part.text})
+            if part.text:
+                text_chunks.append(part.text)
         elif isinstance(part, ChatImageUrlContentPart):
-            image_obj: dict[str, Any] = {"url": part.image_url.url}
-            if part.image_url.detail is not None:
-                image_obj["detail"] = part.image_url.detail
-            parts.append({"type": "image_url", "image_url": image_obj})
-    return parts
+            if allow_images:
+                image_obj: dict[str, Any] = {"url": part.image_url.url}
+                if part.image_url.detail is not None:
+                    image_obj["detail"] = part.image_url.detail
+                parts.append({"type": "image_url", "image_url": image_obj})
+            else:
+                dropped_images += 1
+    if not allow_images:
+        joined = "\n".join(text_chunks).strip()
+        return joined or "[Image attachment omitted]", dropped_images
+    return parts, 0
 
 
-def _history_to_openai(messages: list[ChatTurn]) -> list[dict[str, Any]]:
-    return [
-        {"role": turn.role, "content": _turn_content_to_openai(turn.content)}
-        for turn in messages
-        if turn.role in {"user", "assistant"}
-    ]
+def _history_to_openai(
+    messages: list[ChatTurn],
+    *,
+    allow_images: bool = True,
+) -> tuple[list[dict[str, Any]], int]:
+    converted: list[dict[str, Any]] = []
+    dropped_total = 0
+    for turn in messages:
+        if turn.role not in {"user", "assistant"}:
+            continue
+        turn_content, dropped = _turn_content_to_openai(turn.content, allow_images=allow_images)
+        dropped_total += dropped
+        converted.append({"role": turn.role, "content": turn_content})
+    return converted, dropped_total
+
+
+def _vision_disabled_note(locale: str, dropped_count: int) -> str:
+    normalized = (locale or "vi").strip().lower()
+    if normalized.startswith("en"):
+        noun = "image" if dropped_count == 1 else f"{dropped_count} images"
+        return (
+            f"NOTE: The user attached {noun}, but image analysis is disabled for the current model. "
+            "Briefly state that you cannot view attached images and answer from the text."
+        )
+    return (
+        f"LƯU Ý: Người dùng có đính kèm {dropped_count} hình ảnh nhưng chế độ xem ảnh đang tắt. "
+        "Hãy nêu ngắn gọn rằng bạn chưa xem được ảnh và trả lời theo phần chữ."
+    )
 
 
 def _resolve_model_name(request_model: str | None = None) -> str:
@@ -336,7 +372,14 @@ def _raise_if_blocked(finish_reason: str) -> None:
         raise LlmProxyBlockedError("AI proxy content filter blocked the response.")
 
 
-def _request_messages(request: ChatRequest) -> list[dict[str, Any]]:
+def _request_messages(
+    request: ChatRequest,
+    *,
+    model: str | None = None,
+) -> list[dict[str, Any]]:
+    resolved_model = _resolve_model_name(model or request.model)
+    allow_images = settings.is_vision_enabled(resolved_model)
+    history, dropped_images = _history_to_openai(request.messages, allow_images=allow_images)
     system_prompt = _build_system_prompt(
         request.system_prompt,
         request.user_context,
@@ -344,10 +387,13 @@ def _request_messages(request: ChatRequest) -> list[dict[str, Any]]:
         request.rag_context,
         request.safety_context,
     )
+    if dropped_images > 0:
+        note = _vision_disabled_note(request.locale, dropped_images)
+        system_prompt = f"{system_prompt}\n\n{note}" if system_prompt else note
     messages: list[dict[str, Any]] = (
         [{"role": "system", "content": system_prompt}] if system_prompt else []
     )
-    messages.extend(_history_to_openai(request.messages))
+    messages.extend(history)
     return messages
 
 
@@ -358,7 +404,7 @@ async def generate_chat_reply(request: ChatRequest) -> ChatReply:
 
     model = _resolve_model_name(request.model)
     payload = _generation_payload(
-        messages=_request_messages(request),
+        messages=_request_messages(request, model=model),
         model=model,
         temperature=request.temperature,
         max_tokens=request.max_tokens,
@@ -395,7 +441,7 @@ async def stream_chat_reply(
 
     model = _resolve_model_name(request.model)
     payload = _generation_payload(
-        messages=_request_messages(request),
+        messages=_request_messages(request, model=model),
         model=model,
         temperature=request.temperature,
         max_tokens=request.max_tokens,
