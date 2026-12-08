@@ -19,8 +19,9 @@ Before rehearsal, note what is not ready yet: the named tunnel is not set up (se
 ## 3. Context-Aware AI Doctor Chat (~1.5 min)
 
 1. Open **Bác sĩ AI**. Tap a context chip (e.g., *"Hôm nay tôi ăn gì?"*) to show token-by-token SSE streaming grounded in the user's own HealthOS data.
-2. Tap the microphone button and ask a follow-up question in Vietnamese (live partial transcription), then tap the speaker icon to hear Vietnamese TTS and *"Tạo nhắc nhở"* to create a prefilled reminder.
-3. Type an emergency phrase (*"đau ngực dữ dội, khó thở"*) → server short-circuits immediately and the red banner (**Gọi 115** + **Mở SOS**) appears.
+2. Hold the microphone button and ask a follow-up question in Vietnamese (live partial transcription), then release to send it (drag away before releasing to cancel). Tap the speaker icon to hear Vietnamese TTS and *"Tạo nhắc nhở"* to create a prefilled reminder.
+3. Tap the paperclip (**Đính kèm ảnh**), attach a prepared photo (e.g. a medicine label, up to 3 per message) and ask about it → a thumbnail appears above the input before sending, and the reply describes the photo. If the backend runs with `AI_VISION_ENABLED=false`, the image is not sent to the model, which is told to say it cannot view the photo and answer from the text.
+4. Type an emergency phrase (*"đau ngực dữ dội, khó thở"*) → server short-circuits immediately and the red banner (**Gọi 115** + **Mở SOS**) appears.
 
 ## 4. Medications & Exact Lock-Screen Alarms (~1 min)
 
@@ -29,10 +30,10 @@ Before rehearsal, note what is not ready yet: the named tunnel is not set up (se
 
 ## 5. Safety Net — Fall Detection, SOS & Emergency QR (~2 min)
 
-1. Open **Tôi → An toàn**, enable **Chế độ thử nghiệm (demo)** and fall detection. (Shortcut from Home: long-press the red SOS pill to open the SOS confirm platter; a plain tap opens the An toàn screen.)
+1. Open **Tôi → An toàn**, enable **Chế độ thử nghiệm (demo)** and fall detection. (Shortcut from Home: long-press the red SOS pill to open the SOS confirm platter; a plain tap opens the An toàn screen.) Under **Thẻ y tế khẩn cấp**, tap **Tạo mã QR**: if the emergency profile is missing fields, a dialog lists them first, with **Bổ sung hồ sơ** and **Vẫn tạo mã**. Then turn on **Hiện thẻ trên màn hình khoá** (off by default) so step 4 works without unlocking.
 2. Lock the screen and gently drop the Pixel onto a cushion → full-screen **30 s SOS countdown** wakes the screen with alarm + vibration. Demonstrate **"Tôi ổn — Hủy"** first.
 3. Tap **Gửi SOS khẩn cấp** (5 s countdown) and let it expire → show the per-contact dispatch report and show the backup phone receiving the Vietnamese multipart SMS with the live Google Maps GPS link and public Emergency Card link (`<app>/e/{token}`), plus the SOS email in the inbox.
-4. From the lock screen, pull down Quick Settings and tap the **Thẻ y tế khẩn** tile → scan the ZXing QR code with the second phone to open the public Emergency Health Card.
+4. From the lock screen, pull down Quick Settings and tap the **Thẻ y tế khẩn** tile (with the lock-screen switch off, the phone asks to unlock first) → scan the ZXing QR code with the second phone to open the public Emergency Health Card.
 
 ## 6. Camera Heart Rate (PPG) (~1.5 min)
 
@@ -55,11 +56,11 @@ Before rehearsal, note what is not ready yet: the named tunnel is not set up (se
 |---|---|---|
 | Activity & Steps | Step counter | Live `TYPE_STEP_COUNTER` foreground service (reboot & midnight safe) + deduped backend ingest |
 | Food Scan | Meal photo calorie estimate | CameraX snap + HealthOS AI worker + Vietnamese portion options + bilingual ingredient search + offline manual entry |
-| AI Health Assistant | Generic chat | Context-aware SSE streaming AI Doctor grounded in user records & medical RAG + Vietnamese voice I/O + emergency short-circuit |
+| AI Health Assistant | Generic chat | Context-aware SSE streaming AI Doctor grounded in user records & medical RAG + hold-to-talk Vietnamese voice I/O + photo questions + emergency short-circuit |
 | Medication Reminders | Basic notifications | `AlarmManager.setAlarmClock` exact alarms surviving reboot + lock-screen Taken/Skip/Snooze 10m + offline sync + adherence breakdown |
 | Exercise & Profile/TDEE | Static tips + BMI | Mifflin–St Jeor TDEE breakdown + backend exercise suggestions + weight goal sync |
 | Weather | Basic weather display | Open-Meteo Climate Coach (heat +500 ml hydration adjustment, US AQI > 150 & UV ≥ 8 outdoor warnings) |
-| **Signature: Safety Net** | — | 50 Hz accelerometer 3-stage fall detection, lock-screen SOS countdown, GPS + UCS-2 SMS + SOS email, lock-screen QR tile & Glance widget |
+| **Signature: Safety Net** | — | 50 Hz accelerometer 3-stage fall detection, lock-screen SOS countdown, GPS + UCS-2 SMS + SOS email, opt-in lock-screen QR tile & Glance widget |
 | **Signature: Camera Heart Rate** | — | Rear-camera PPG (Butterworth 0.7–3.5 Hz, SQI rejection, live waveform); validation against a pulse oximeter is pending |
 
 ## Venue Fallback Plan

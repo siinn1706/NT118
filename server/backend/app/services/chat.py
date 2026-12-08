@@ -6,7 +6,6 @@ No direct SQLAlchemy queries in endpoints.
 """
 from __future__ import annotations
 
-import asyncio
 import datetime
 import logging
 import uuid
@@ -37,11 +36,14 @@ from app.schemas.chat import (
     ReplyPreviewDTO,
     UserLookupResult,
 )
-from app.services.user_visibility import LIKE_ESCAPE_CHAR, discoverable_user_clause, escape_like
+from app.services.user_visibility import (
+    LIKE_ESCAPE_CHAR,
+    SEARCH_MIN_LENGTH,
+    discoverable_user_clause,
+    escape_like,
+)
 
 AI_CONVERSATION_TITLE = "HealthOS AI Assistant"
-# Shorter lookups match almost every display name and would list the user base.
-USER_LOOKUP_MIN_LENGTH = 3
 
 _LOGGER = logging.getLogger("healthos.chat")
 
@@ -152,51 +154,6 @@ async def _get_unread_count(
     return result.scalar_one()
 
 
-async def visible_presence_map(
-    db: AsyncSession,
-    viewer_id: uuid.UUID,
-    presence_map: dict[str, bool] | None,
-) -> dict[str, bool]:
-    """Narrow the live presence map to what ``viewer_id`` may see.
-
-    Online status is shown to accepted friends only (and to the viewer about
-    themself). Sharing a conversation is not enough: a stranger could open a
-    direct conversation and poll it to learn when someone comes online.
-    """
-    if not presence_map:
-        return {}
-    viewer_key = str(viewer_id)
-    visible = {viewer_key: True} if presence_map.get(viewer_key) else {}
-    if not any(online and uid != viewer_key for uid, online in presence_map.items()):
-        return visible
-    # Local import: the friends service imports this module.
-    from app.services.friends import friend_ids
-
-    for fid in await friend_ids(db, viewer_id):
-        if presence_map.get(str(fid)):
-            visible[str(fid)] = True
-    return visible
-
-
-_PRESENCE_AUDIENCE_TIMEOUT_S = 2.0
-
-
-async def presence_audience(db: AsyncSession, subject_id: uuid.UUID) -> set[str]:
-    """User ids allowed to receive live online/offline events about ``subject_id``: accepted friends only.
-
-    Presence is best effort: if the friend lookup fails or the pool is slow, nobody is told,
-    so a socket connect or disconnect never waits on it and presence never leaks to strangers.
-    """
-    from app.services.friends import friend_ids
-
-    try:
-        ids = await asyncio.wait_for(friend_ids(db, subject_id), _PRESENCE_AUDIENCE_TIMEOUT_S)
-    except Exception:  # noqa: BLE001 - presence must not break the socket lifecycle
-        _LOGGER.warning("presence audience lookup failed for user=%s", subject_id, exc_info=True)
-        return set()
-    return {str(fid) for fid in ids}
-
-
 async def _build_conversation_dto(
     db: AsyncSession,
     conv: Conversation,
@@ -205,15 +162,24 @@ async def _build_conversation_dto(
     preloaded_last_message: Message | None = None,
     preloaded_unread_count: int | None = None,
     skip_db_lookups: bool = False,
+    preloaded_friend_ids: set[uuid.UUID] | None = None,
 ) -> ConversationDTO:
-    """Enrich a Conversation ORM object into a full ConversationDTO.
+    """Enrich a Conversation ORM object into a full ConversationDTO."""
+    all_accepted = bool(conv.members) and all(m.is_accepted for m in conv.members)
+    accepted_friend_ids = preloaded_friend_ids if preloaded_friend_ids is not None else set()
+    if (
+        presence_map
+        and not all_accepted
+        and preloaded_friend_ids is None
+        and any(
+            m.user_id != current_user_id and presence_map.get(str(m.user_id), False)
+            for m in conv.members
+        )
+    ):
+        from app.services.friends import friend_ids
 
-    ``presence_map`` is the raw live map; it is narrowed to friends here. With
-    ``skip_db_lookups`` the caller must pass a map already narrowed by
-    ``visible_presence_map`` (done once for a whole list).
-    """
-    if not skip_db_lookups:
-        presence_map = await visible_presence_map(db, current_user_id, presence_map)
+        accepted_friend_ids = set(await friend_ids(db, current_user_id))
+
     # Participants
     participants = []
     current_member: ConversationMember | None = None
@@ -222,8 +188,12 @@ async def _build_conversation_dto(
             current_member = m
         if m.user:
             is_online = False
-            if presence_map:
-                is_online = presence_map.get(str(m.user_id), False)
+            if presence_map and (
+                m.user_id == current_user_id
+                or all_accepted
+                or m.user_id in accepted_friend_ids
+            ):
+                is_online = bool(presence_map.get(str(m.user_id), False))
             participants.append(
                 ParticipantDTO(
                     id=m.user_id,
@@ -464,19 +434,28 @@ async def get_conversations(
     convs = list(result.scalars().unique().all())
     conv_ids = [c.id for c in convs]
     last_messages, unread_counts = await _get_bulk_conversation_data(db, user_id, conv_ids)
-    presence_map = await visible_presence_map(db, user_id, presence_map)
+
+    accepted_friend_ids: set[uuid.UUID] | None = None
+    if presence_map and any(
+        not (bool(conv.members) and all(m.is_accepted for m in conv.members))
+        for conv in convs
+    ):
+        from app.services.friends import friend_ids
+
+        accepted_friend_ids = set(await friend_ids(db, user_id))
 
     dtos = []
     for conv in convs:
         dtos.append(
             await _build_conversation_dto(
-                db,
-                conv,
-                user_id,
+                db, 
+                conv, 
+                user_id, 
                 presence_map,
                 preloaded_last_message=last_messages.get(conv.id),
                 preloaded_unread_count=unread_counts.get(conv.id, 0),
                 skip_db_lookups=True,
+                preloaded_friend_ids=accepted_friend_ids,
             )
         )
     return dtos
@@ -1503,7 +1482,7 @@ async def lookup_users(
     accounts and actively banned accounts are never returned.
     """
     needle = query.strip()
-    if len(needle) < USER_LOOKUP_MIN_LENGTH:
+    if len(needle) < SEARCH_MIN_LENGTH:
         return []
     pattern = f"%{escape_like(needle)}%"
     exact_email = needle.lower()

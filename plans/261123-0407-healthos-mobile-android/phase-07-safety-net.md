@@ -71,8 +71,10 @@ Added 2026-12-08, backend: `pytest tests/api/v1/test_emergency_sos_endpoint.py`,
 
 Checked on Pixel 8 on 2026-12-08: the Home confirm platter, the 5-second countdown with alarm, and cancelling from the countdown or its notification all work; a cancelled SOS sends nothing to the backend.
 
+Added 2026-12-08, owner decisions: the emergency card is no longer shown over the lock screen by default. The Safety screen has a "Hiện thẻ trên màn hình khoá" switch (default off); while it is off, opening the card from the tile or widget on a locked phone asks for device unlock first (`EmergencyCardActivity`, `EmergencyCardLockPolicy`). Minting the QR for an incomplete emergency profile now first shows the missing fields with "Bổ sung hồ sơ" and "Vẫn tạo mã", and only the second choice sends `acknowledge_low_completeness=true` ([plan](../261208-1516-review-findings-and-remaining-work/phase-07-safety-opt-ins.md)).
+
 Still open:
 - One live SOS in a quiet place: SMS delivery to a second phone with a working Maps link, and the email from `POST /v1/emergency/sos` in the contact's inbox. `SMTP_USER` and `SMTP_PASSWORD` are still empty in the backend env, so the email cannot be sent yet.
 - Cushion-drop test mode on the device: countdown on the lock screen, then cancel. Fall detection is so far covered only by `FallDetectorTest`.
-- The Quick Settings emergency card tile on the lock screen and the Glance widget with its SOS button, checked on the device.
+- The Quick Settings emergency card tile on the lock screen (with the lock-screen switch on, and the unlock prompt with it off) and the Glance widget with its SOS button, checked on the device.
 - Airplane mode with SIM signal: the SMS still goes out and the email is sent from the outbox after reconnecting. The outbox path is covered by `SosOutboxHandlerTest` only; the 2026-12-08 offline pass covered water, doses and meals, not SOS.

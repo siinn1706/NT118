@@ -1,3 +1,4 @@
+import java.net.URI
 import java.util.Properties
 
 plugins {
@@ -13,16 +14,20 @@ val localProps = Properties().apply {
     val file = rootProject.file("local.properties")
     if (file.exists()) file.inputStream().use { load(it) }
 }
-// Debug and benchmark builds fall back to the emulator's view of the laptop; a release build must name its server.
-val configuredBaseUrl: String? = localProps.getProperty("HEALTHOS_BASE_URL")?.trim()?.takeIf { it.isNotEmpty() }
+val configuredBaseUrl: String? = if (project.hasProperty("HEALTHOS_BASE_URL")) {
+    project.property("HEALTHOS_BASE_URL")?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+} else {
+    localProps.getProperty("HEALTHOS_BASE_URL")?.trim()?.takeIf { it.isNotEmpty() }
+        ?: System.getenv("HEALTHOS_BASE_URL")?.trim()?.takeIf { it.isNotEmpty() }
+}
 val healthOsBaseUrl: String = (configuredBaseUrl ?: "http://10.0.2.2:8000/")
     .let { if (it.endsWith("/")) it else "$it/" }
 
 // Release signing comes from local.properties or, on CI, environment variables of the same names. The keystore and its
-// passwords never live in the repository; without all four values the release build stays unsigned.
-// A key left empty in local.properties counts as missing, so it does not hide the environment variable.
+// passwords never live in the repository; without all four values the release build stays unsigned. A key left blank in
+// local.properties (as copied from the example file) counts as missing, so the environment variable still applies.
 fun signingValue(name: String): String? =
-    localProps.getProperty(name)?.takeIf { it.isNotBlank() } ?: System.getenv(name)?.takeIf { it.isNotBlank() }
+    localProps.getProperty(name)?.takeIf { it.isNotBlank() } ?: System.getenv(name)
 val releaseStoreFile = signingValue("RELEASE_STORE_FILE")
 val releaseStorePassword = signingValue("RELEASE_STORE_PASSWORD")
 val releaseKeyAlias = signingValue("RELEASE_KEY_ALIAS")
@@ -118,17 +123,28 @@ androidComponents {
     }
 }
 
-// A release build without HEALTHOS_BASE_URL would ship pointing at http://10.0.2.2:8000/, which no phone can reach.
-tasks.matching { it.name == "preReleaseBuild" }.configureEach {
-    val baseUrlMissing = configuredBaseUrl == null
-    doFirst {
-        if (baseUrlMissing) {
+val verifyReleaseBaseUrl = tasks.register("verifyReleaseBaseUrl") {
+    group = "verification"
+    description = "Checks that HEALTHOS_BASE_URL is configured with https:// for release builds."
+    val rawUrl = configuredBaseUrl
+    doLast {
+        val url = rawUrl?.trim()
+        val parsed = url?.let { runCatching { URI(it) }.getOrNull() }
+        val validHttps = !url.isNullOrEmpty() &&
+            parsed != null &&
+            parsed.scheme.equals("https", ignoreCase = true) &&
+            !parsed.host.isNullOrBlank()
+        if (!validHttps) {
             throw GradleException(
-                "HEALTHOS_BASE_URL is not set. Add it to local.properties (see local.properties.example) " +
-                    "before building a release.",
+                "Release builds require HEALTHOS_BASE_URL to be set to a valid https:// URL " +
+                    "(in local.properties, as an environment variable, or via -PHEALTHOS_BASE_URL).",
             )
         }
     }
+}
+
+tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+    dependsOn(verifyReleaseBaseUrl)
 }
 
 ksp {

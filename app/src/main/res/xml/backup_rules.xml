@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-   Backup rules for Android 11 and lower, where allowBackup="false" already turns backup off. Every domain is excluded
-   too, so the health data, SOS payloads, messages and emergency card link stay on the device if backup is re-enabled.
+    Backup rules for Android 11 and lower (API < 31), mirroring data_extraction_rules.xml: no app data is backed up.
+    See https://developer.android.com/guide/topics/data/autobackup
 -->
 <full-backup-content>
     <exclude domain="root" path="." />

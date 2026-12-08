@@ -11,7 +11,7 @@ How a score is computed (PostgreSQL):
   4. The period score is the sum of daily values (day = today, week = ISO week
      from Monday through today).
 
-Privacy (`user_preferences.leaderboard_visibility`, missing row = 'friends'):
+Privacy (`user_preferences.leaderboard_visibility`, missing row = 'off'):
   * 'off'     — never shown to anyone (the viewer still sees the board, `me` is null).
   * 'friends' — shown on friends boards only.
   * 'global'  — shown on friends boards and the global board.
@@ -42,7 +42,7 @@ LEADERBOARD_TZ = "Asia/Ho_Chi_Minh"
 # Mirrors the Android StepDeltaCalculator daily cap; protects the board from
 # corrupted or hostile uploads.
 DAILY_STEP_CAP = 200_000
-DEFAULT_VISIBILITY = "friends"
+DEFAULT_VISIBILITY = "off"
 _NIL_UUID = uuid.UUID(int=0)
 
 T = TypeVar("T")

@@ -72,7 +72,10 @@ class RequiredRequestFieldsTest {
 
     @Test
     fun `emergency token request always sends the completeness acknowledgement`() {
-        val body = encode(EmergencyShareTokenCreateBody(label = "app", acknowledgeLowCompleteness = true))
-        assertEquals("true", body.getValue("acknowledge_low_completeness").jsonPrimitive.content)
+        val acked = encode(EmergencyShareTokenCreateBody(label = "app", acknowledgeLowCompleteness = true))
+        assertEquals("true", acked.getValue("acknowledge_low_completeness").jsonPrimitive.content)
+
+        val unacked = encode(EmergencyShareTokenCreateBody(label = "app", acknowledgeLowCompleteness = false))
+        assertEquals("false", unacked.getValue("acknowledge_low_completeness").jsonPrimitive.content)
     }
 }

@@ -28,9 +28,8 @@ class OutboxRepository @Inject constructor(
     fun pendingCount(type: String): Flow<Int> = dao.observeCountByType(type)
 
     /**
-     * Queues [payload] for the signed-in account, or, while signed out (an SOS raised after the session expired), for
-     * the account the on-device data belongs to; with a [dedupeKey], older pending items carrying the same key are
-     * dropped first.
+     * Queues [payload] for the signed-in account (or, with no session, the last account whose data is on the phone;
+     * see [OutboxRetention.ownerOf]); with a [dedupeKey], older pending items carrying the same key are dropped first.
      */
     suspend fun <T> enqueue(type: String, payload: T, serializer: KSerializer<T>, dedupeKey: String? = null) {
         if (dedupeKey != null) dao.deleteByDedupeKey(dedupeKey)
@@ -40,14 +39,11 @@ class OutboxRepository @Inject constructor(
                 payloadJson = json.encodeToString(serializer, payload),
                 createdAt = System.currentTimeMillis(),
                 dedupeKey = dedupeKey,
-                ownerUserId = ownerFor(tokenStore.current()?.userId, preferences.localDataOwner()),
+                ownerUserId = OutboxRetention.ownerOf(tokenStore.current()?.userId, preferences.localDataOwner()),
             ),
         )
         scheduleSync()
     }
-
-    /** Drops every queued item that [userId] did not queue, so none of it can go out under that account. */
-    suspend fun dropItemsNotOwnedBy(userId: String) = dao.deleteNotOwnedBy(userId)
 
     /** Whether an item queued with [dedupeKey] is still waiting to be sent. */
     suspend fun isQueued(dedupeKey: String): Boolean = dao.hasDedupeKey(dedupeKey)
@@ -63,10 +59,5 @@ class OutboxRepository @Inject constructor(
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
             .build()
         workManager.enqueueUniqueWork(OutboxWorker.UNIQUE_NAME, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
-    }
-
-    companion object {
-        /** The account an item belongs to: the signed-in one, else the owner of the on-device data, else none. */
-        internal fun ownerFor(sessionUserId: String?, localDataOwner: String?): String? = sessionUserId ?: localDataOwner
     }
 }

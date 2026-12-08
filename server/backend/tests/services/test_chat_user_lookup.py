@@ -45,6 +45,16 @@ def _sql(stmt) -> str:
     return str(stmt.compile(dialect=postgresql.dialect())).lower()
 
 
+class _MemoryRedis:
+    def __init__(self) -> None:
+        self.values: dict[str, str] = {}
+
+    async def eval(self, _script: str, _numkeys: int, key: str, *_args):
+        count = int(self.values.get(key, "0")) + 1
+        self.values[key] = str(count)
+        return count
+
+
 @pytest.mark.asyncio
 async def test_email_is_matched_exactly_not_by_substring():
     db = _CapturingSession([])
@@ -88,13 +98,6 @@ async def test_blank_query_returns_nothing_without_querying():
     assert db.statements == []
 
 
-class _CountingRedis:
-    """Answers the per-user lookup limiter, which counts hits with one atomic script."""
-
-    async def eval(self, *_args):
-        return 1
-
-
 @pytest.mark.asyncio
 @pytest.mark.parametrize("path", ["/v1/users/lookup", "/v1/chat/users/search"])
 async def test_lookup_endpoints_keep_email_field_as_null(monkeypatch, path):
@@ -107,9 +110,10 @@ async def test_lookup_endpoints_keep_email_field_as_null(monkeypatch, path):
         yield SimpleNamespace()
 
     monkeypatch.setattr(chat_svc, "lookup_users", fake_lookup)
+    redis = _MemoryRedis()
     app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(id=uuid.uuid4())
     app.dependency_overrides[get_db] = override_db
-    app.dependency_overrides[get_redis] = lambda: _CountingRedis()
+    app.dependency_overrides[get_redis] = lambda: redis
     try:
         transport = ASGITransport(app=app)
         async with AsyncClient(transport=transport, base_url="http://test") as client:
@@ -121,6 +125,36 @@ async def test_lookup_endpoints_keep_email_field_as_null(monkeypatch, path):
     item = res.json()["data"][0]
     assert set(item) == {"id", "display_name", "email", "avatar_url"}
     assert item["email"] is None
+
+
+@pytest.mark.asyncio
+async def test_lookup_routes_enforce_shared_per_user_rate_limit(monkeypatch):
+    async def fake_lookup(*_args, **_kwargs):
+        return []
+
+    async def override_db():
+        yield SimpleNamespace()
+
+    monkeypatch.setattr(chat_svc, "lookup_users", fake_lookup)
+    redis = _MemoryRedis()
+    uid = uuid.uuid4()
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(id=uid)
+    app.dependency_overrides[get_db] = override_db
+    app.dependency_overrides[get_redis] = lambda: redis
+    try:
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            for i in range(30):
+                path = "/v1/users/lookup" if i % 2 == 0 else "/v1/chat/users/search"
+                res = await client.get(path, params={"q": f"user{i}@example.com"})
+                assert res.status_code == 200
+
+            for blocked_path in ("/v1/users/lookup", "/v1/chat/users/search"):
+                blocked = await client.get(blocked_path, params={"q": "victim@example.com"})
+                assert blocked.status_code == 429
+                assert blocked.json()["error"]["code"] == "RATE_LIMIT_EXCEEDED"
+    finally:
+        app.dependency_overrides.clear()
 
 
 # ── Real Postgres ─────────────────────────────────────────────────────────────

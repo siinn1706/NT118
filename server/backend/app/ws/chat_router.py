@@ -49,6 +49,7 @@ from app.models.core import Conversation, ConversationMember, ConversationTypeEn
 from app.services import ai_chat_orchestrator, chat as chat_svc
 from app.services.events import EventEmitter
 from app.ws.handlers import ConnectionManager
+from app.ws.presence import broadcast_user_status
 
 event_emitter = EventEmitter()
 _LOGGER = logging.getLogger("healthos.ws.chat")
@@ -157,18 +158,10 @@ async def handle_ws_event(
             "timestamp": ts_now(),
         })
 
-        # Online status goes to friends in this room only, never to strangers sharing it.
-        presence = manager.get_presence(user_id_str)
-        audience = await chat_svc.presence_audience(db, user_id)
-        await manager.broadcast(room, {
-            "event": "user.status",
-            "payload": {
-                "user_id": user_id_str,
-                "is_online": True,
-                "last_seen_at": presence.get("last_seen_at"),
-            },
-            "timestamp": ts_now(),
-        }, exclude_ws=ws, audience=audience)
+        # Online status goes only to the room members allowed to see it.
+        await broadcast_user_status(
+            db, manager, user_id, is_online=True, conversation_ids=[conv_id], exclude_ws=ws
+        )
 
     # ── Send message ───────────────────────────────────────────────────────────
     elif event_type in {"msg:send", "chat.message.send"}:

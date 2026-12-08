@@ -1,6 +1,6 @@
 # Kế hoạch: chuyển động Liquid Glass cho HealthOS
 
-Trạng thái: xong nhưng còn việc mở. Phase 0 đến 5 đã xong phần code; phase 2 đến 5 đã kiểm tra trên Pixel 8 ngày 08/12/2026. Còn chờ đo thời lượng mở và đóng theo khung hình, quay thêm một số video, chạy TalkBack trên máy và hai quyết định của chủ dự án (xem mục 8). Nhánh: `feat/liquid-glass-ui`, PR #2 (đang mở). Ngày lập: 25/11/2026.
+Trạng thái: xong nhưng còn việc mở. Phase 0 đến 5 đã xong phần code; phase 2 đến 5 đã kiểm tra trên Pixel 8 ngày 08/12/2026. Còn chờ đo thời lượng mở và đóng theo khung hình, quay thêm một số video, chạy TalkBack trên máy, và video trên máy cho cổ SDF giữa nút và bảng cùng shared bounds của thẻ nhịp tim (hai phần này chủ dự án quyết định làm ngày 08/12/2026, đã xong code và unit test; xem mục 8). Nhánh: `feat/liquid-glass-ui`, PR #2 (đang mở). Ngày lập: 25/11/2026.
 
 ## 1. Mục tiêu
 
@@ -69,8 +69,8 @@ Tính năng mới, backend, widget. Các tính năng đó đã nằm sẵn trên
 | 0 | Sửa hai lỗi còn lại: viên SOS hiện "SOS SOS", biểu tượng thanh trạng thái không đổi màu theo theme tối của app. Commit và push để PR có bản mới nhất. | 20 phút | Ảnh chụp sáng và tối | Xong |
 | 1 | Nền tảng chuyển động (mục 4.1), kèm unit test cho phần toán lò xo: thời gian ổn định và độ vọt quá khớp bảng ±15 %. | 3–4 giờ | Test qua; trang demo trong Thư viện giao diện | Xong |
 | 2 | Thanh tab thu gọn và nhập SDF (mục 4.2). | 2–3 giờ | Video cuộn Home: thu gọn và nở lại | Xong (còn chờ đo thời lượng thu gọn và nở lại theo khung hình) |
-| 3 | Menu, bảng và hộp thoại đổi hình từ nút (mục 4.3). | 3 giờ | Video mở và đóng; đo thời lượng theo khung hình | Xong (còn chờ video GlassDialog mọc từ nút, đo thời lượng theo khung hình, và quyết định về cổ SDF giữa nút và bảng) |
-| 4 | Nhóm nút trên thanh công cụ và chuyển màn (mục 4.4 và 4.5). | 3 giờ | Video | Xong (còn chờ video nút làm mới quay rồi tách, đo thời lượng theo khung hình, và quyết định về shared bounds cho thẻ nhịp tim trên Home) |
+| 3 | Menu, bảng và hộp thoại đổi hình từ nút (mục 4.3). | 3 giờ | Video mở và đóng; đo thời lượng theo khung hình | Xong (còn chờ video GlassDialog mọc từ nút, đo thời lượng theo khung hình, và video cổ SDF giữa nút và bảng) |
+| 4 | Nhóm nút trên thanh công cụ và chuyển màn (mục 4.4 và 4.5). | 3 giờ | Video | Xong (còn chờ video nút làm mới quay rồi tách, đo thời lượng theo khung hình, và video shared bounds của thẻ nhịp tim trên Home) |
 | 5 | Kính thích nghi (mục 4.6) và hoàn thiện giảm chuyển động / giảm trong suốt. | 2 giờ | Video nền sáng/tối; video bật giảm chuyển động | Xong (còn chờ video kính thanh tab đổi tone khi nội dung phía sau chuyển từ sáng sang tối, và video chế độ giảm trong suốt) |
 
 Sau mỗi phase sẽ có:
@@ -188,7 +188,7 @@ Nguyên nhân và cách sửa:
 - Giảm chuyển động: bảng nằm yên tại chỗ và kính hiện dần trong 150 ms, giống cách `GlassMorphController` đang làm. Nút không giật.
 - Hiệu năng: giá trị animation chỉ được đọc trong layer và draw, và chỉ đổi trạng thái mở hoặc đóng mới recompose. Kính lấy mẫu nền chỉ khi bảng đang hiện. Màn hình đứng yên không có khung vẽ thêm.
 - Từ Android 12 trở xuống, `glassMaterialize` dùng đường dự phòng sẵn có.
-- Chưa làm: cổ SDF nối giữa nút và bảng. Nút nằm trong màn hình còn bảng nằm trong overlay, nên không vẽ chung một vùng SDF được. Đây là quyết định còn mở của chủ dự án (xem mục 8), chưa phải mục đã cắt.
+- Cổ SDF nối giữa nút và bảng (thêm ngày 08/12/2026): nút nằm trong màn hình còn bảng nằm trong overlay, nên `GlassMorphPopover` vẽ cổ ngay trong overlay bằng `sdfMorphNeck`, lấy vị trí nút trong cửa sổ và khung bảng đang bay (`morphPlatterRect`). Khi bật giảm chuyển động thì không vẽ cổ. Test: `OriginMorphTest`, `LiveUnionShapeTest`, `GlassMorphControllerTest`. Còn chờ video trên máy.
 - Đã kiểm tra: `assembleDebug`, `testDebugUnitTest` (thêm 11 test trong `OriginMorphTest`) và `lintDebug` đều BUILD SUCCESSFUL.
 - Video menu "+" và bảng SOS cùng số đo `dumpsys gfxinfo` khi mở và đóng menu "+" đã có trong mục kiểm tra trên Pixel 8 bên dưới.
 - Còn chờ: video `GlassDialog` mọc từ nút và thu về nút, và đo thời lượng mở và đóng của bảng, menu và hộp thoại theo khung hình để so với ngưỡng ±15 %.
@@ -204,7 +204,7 @@ Nguyên nhân và cách sửa:
   - Màn con mọc ra từ thẻ được chạm, khi quay lại thì thu về thẻ đó. Nút quay lại hình tròn cũng đổi hình từ chính thẻ. Lò xo: mở dùng OpenPlatter, thu về dùng ClosePlatter.
   - Đã gắn: Home (thẻ bước chân sang Bảng xếp hạng) và Tôi (các dòng Bạn bè, Bảng xếp hạng, An toàn, Đo nhịp tim, Cài đặt).
   - Khóa có kèm route của màn gốc, nên khi crossfade giữa hai tab, thẻ của hai tab không đổi hình sang nhau. Đổi tab vẫn là crossfade 150 ms; riêng các màn mọc từ thẻ dùng crossfade 420 ms.
-  - Thẻ nhịp tim trên Home chưa gắn, vì nút "Đo nhịp tim" trong hàng thao tác nhanh mở cùng màn đó và màn con sẽ mọc nhầm từ thẻ. Hiện trên Home chỉ thẻ bước chân có shared bounds. Làm hay bỏ phần này là quyết định còn mở của chủ dự án (xem mục 8).
+  - Thẻ nhịp tim trên Home (thêm ngày 08/12/2026): màn đo nhịp tim mọc ra từ thẻ nhờ khóa riêng `SharedScreens.PPG_HEART_RATE_TILE`. Nút "Đo nhịp tim" ở hàng thao tác nhanh mở cùng màn đó nhưng không mang khóa (`PpgRoute(source = null)`), nên chỉ crossfade, không mọc nhầm từ thẻ. Test: `SharedBoundsOriginTest`. Còn chờ video trên máy.
 - Giảm chuyển động: nút không quay, tách và nhập nhảy thẳng, màn con chỉ crossfade như cũ.
 - Hiệu năng: giá trị animation chỉ đọc trong layer và draw, chỉ đổi giữa dạng gộp và dạng tách mới recompose. Khi đứng yên không có khung vẽ thêm. Shared bounds chỉ vẽ trong overlay trong lúc chuyển màn. `SharedTransitionLayout` bật lookahead cho cây màn hình, nên cần đo lại khi cuộn và chuyển tab trên máy.
 - Từ Android 12 trở xuống, `GlassMorphPair` dùng đường hình học sẵn có.
@@ -258,7 +258,6 @@ Cần làm trên Pixel 8:
 - Đo thời lượng mở và đóng theo khung hình (quay bằng `adb screenrecord` rồi đếm khung) cho bảng, menu, hộp thoại và thanh tab, so với ngưỡng ±15 % ở mục 3. Hiện mới có unit test giải tích cho phần lò xo và một lần đo bảng mở trên máy thật ở phase 1.
 - Quay thêm các video còn thiếu: `GlassDialog` mọc từ nút, nút làm mới quay rồi tách khỏi nhóm, kính thanh tab đổi tone khi nội dung phía sau chuyển từ sáng sang tối, và chế độ giảm trong suốt.
 - Bật TalkBack chạy thử trên máy. Các nhãn TalkBack nêu ở phase 2 đến 4 mới chỉ được rà trong code.
+- Quay video cổ SDF giữa nút và bảng hoặc menu (bảng SOS, menu "+"), và màn đo nhịp tim mọc ra từ thẻ nhịp tim trên Home.
 
-Quyết định còn mở của chủ dự án (chưa làm, cũng chưa cắt):
-- Cổ SDF nối giữa nút kích hoạt và bảng hoặc menu khi đổi hình. Nút nằm trong màn hình còn bảng nằm trong overlay, nên muốn làm thì phải vẽ hai bề mặt trong cùng một vùng.
-- Shared bounds cho thẻ nhịp tim trên Home. Nút "Đo nhịp tim" ở hàng thao tác nhanh mở cùng màn đó, nên cần chọn cách tách khóa hoặc bỏ phần này.
+Hai quyết định trước đây còn mở đã chốt ngày 08/12/2026: chủ dự án chọn làm cả cổ SDF giữa nút và bảng lẫn shared bounds cho thẻ nhịp tim. Cả hai đã xong code và unit test (xem phase 3 và phase 4 ở trên); chỉ còn video trên máy.

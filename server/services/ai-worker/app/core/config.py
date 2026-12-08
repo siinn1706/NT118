@@ -19,6 +19,21 @@ _DEFAULT_CALORIECLIP_MODEL_PATH = _SERVICE_ROOT / "models" / "calorieclip"
 _DEFAULT_CLASS_NAMES_PATH = _SERVICE_ROOT / "data" / "class_names.py"
 
 
+_TEXT_ONLY_MODEL_MARKERS = (
+    "deepseek-r1",
+    "deepseek-reasoner",
+    "o1-mini",
+    "text-embedding",
+)
+
+
+def model_supports_vision(model: str | None) -> bool:
+    normalized = (model or "").strip().lower()
+    if not normalized:
+        return True
+    return not any(marker in normalized for marker in _TEXT_ONLY_MODEL_MARKERS)
+
+
 class Settings(BaseSettings):
     """Runtime settings loaded from worker env."""
 
@@ -59,6 +74,7 @@ class Settings(BaseSettings):
     ai_class_names_path: str = str(_DEFAULT_CLASS_NAMES_PATH)
     ai_proxy_base_url: str = "http://localhost:20128/v1"
     ai_proxy_model: str = "oc/deepseek-v4-flash-free"
+    ai_vision_enabled: bool | None = None
     ai_proxy_api_key: str = ""
     ai_proxy_thinking_mode: str = "disabled"
     ai_proxy_reasoning_effort: str = "high"
@@ -110,6 +126,11 @@ class Settings(BaseSettings):
     @property
     def ai_proxy_base_url_normalized(self) -> str:
         return self.ai_proxy_base_url.rstrip("/")
+
+    def is_vision_enabled(self, model: str | None = None) -> bool:
+        if self.ai_vision_enabled is not None:
+            return bool(self.ai_vision_enabled)
+        return model_supports_vision(model or self.ai_proxy_model)
 
 
 settings = Settings()

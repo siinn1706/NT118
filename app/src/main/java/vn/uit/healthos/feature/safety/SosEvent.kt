@@ -65,6 +65,17 @@ data class SosContactRow(
     val phoneKey: String get() = SosEvents.phoneKey(phone)
 }
 
+/** Outcome reported by the backend for SOS alert email delivery. */
+@Serializable
+enum class SosEmailDelivery { PENDING, QUEUED, UNAVAILABLE }
+
+internal fun sosEmailDeliveryOf(delivery: String?): SosEmailDelivery =
+    if (delivery == SosEmailResultDto.DELIVERY_UNAVAILABLE) {
+        SosEmailDelivery.UNAVAILABLE
+    } else {
+        SosEmailDelivery.QUEUED
+    }
+
 /** One SOS incident, persisted so countdown and dispatch survive Activity and process recreation. */
 @Serializable
 data class SosEvent(
@@ -77,6 +88,7 @@ data class SosEvent(
     val locationResolved: Boolean = false,
     val contacts: List<SosContactRow> = emptyList(),
     val emailQueued: Boolean = false,
+    val emailDelivery: SosEmailDelivery = SosEmailDelivery.PENDING,
     val contactsRefreshed: Boolean = false,
     val finishedAtMs: Long? = null,
 ) {
@@ -137,6 +149,16 @@ object SosEvents {
     fun markEmailQueued(current: SosEvent?, id: String): SosEvent? = current.ifDispatching(id) {
         it.copy(emailQueued = true)
     }
+
+    /** Records the server's email delivery status even if dispatch already moved to DONE. */
+    fun recordEmailDelivery(current: SosEvent?, id: String, delivery: SosEmailDelivery): SosEvent? =
+        current.ifTarget(id) { event ->
+            if (event.phase != SosPhase.DISPATCHING && event.phase != SosPhase.DONE) {
+                event
+            } else {
+                event.copy(emailDelivery = delivery)
+            }
+        }
 
     fun markContactsRefreshed(current: SosEvent?, id: String): SosEvent? = current.ifDispatching(id) {
         it.copy(contactsRefreshed = true)

@@ -4,6 +4,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.double
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -135,6 +139,43 @@ class MealOutboxHandlerTest {
 
         assertTrue(result is ApiResult.Failure)
         assertTrue((result as ApiResult.Failure).error.isRetryable)
+    }
+
+    @Test
+    fun decodesLegacyOutboxPayloadWithoutGramsAndEncodesDefault100Grams() = runTest {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(201)
+                .setBody(
+                    """{"data":{"id":"m-legacy","name":"Phở bò","status":"manual","logged_at":"2026-11-23T05:00:00Z"}}""",
+                ),
+        )
+        val fakeDao = FakePendingMealDao()
+        val handler = MealOutboxHandler(api, fakeDao, json)
+        val legacyPayloadJson = """
+            {
+              "localId": "loc-legacy",
+              "idempotencyKey": "idem-legacy",
+              "body": {
+                "name": "Phở bò",
+                "ingredients": [
+                  {
+                    "ingredient_name": "Phở bò",
+                    "calories": 420.0
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+
+        val result = handler.send(legacyPayloadJson)
+
+        assertTrue(result is ApiResult.Success)
+        assertEquals(listOf("loc-legacy"), fakeDao.deletedIds)
+        val recorded = server.takeRequest()
+        val sentBody = json.parseToJsonElement(recorded.body.readUtf8()).jsonObject
+        val ingredients = sentBody["ingredients"]!!.jsonArray
+        assertEquals(100.0, ingredients[0].jsonObject["grams"]!!.jsonPrimitive.double, 0.0)
     }
 
     private class FakePendingMealDao : PendingMealDao {

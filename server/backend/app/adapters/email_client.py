@@ -5,6 +5,11 @@ import smtplib
 from app.core.config import settings
 
 
+def is_smtp_configured() -> bool:
+    """Return True when SMTP host, user, and password are all configured."""
+    return bool(settings.smtp_host and settings.smtp_user and settings.smtp_password)
+
+
 def send_email(
     to_email: str,
     subject: str,
@@ -17,7 +22,7 @@ def send_email(
     ``attachments`` is an optional list of ``(filename, content_bytes, maintype,
     subtype)`` tuples — e.g. ``("report.pdf", b"...", "application", "pdf")``.
     """
-    if not settings.smtp_host or not settings.smtp_user or not settings.smtp_password:
+    if not is_smtp_configured():
         raise RuntimeError("SMTP is not configured. Please set SMTP_* env variables.")
 
     msg = EmailMessage()

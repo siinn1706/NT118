@@ -286,7 +286,6 @@
     <string name="meds_alarm_title">Đến giờ uống thuốc</string>
     <string name="meds_alarm_body">Đã đến giờ uống %1$s</string>
     <string name="meds_alarm_body_with_strength">Đã đến giờ uống %1$s (%2$s)</string>
-    <string name="meds_alarm_public_body">Mở ứng dụng để xem liều thuốc</string>
     <string name="meds_action_taken">Đã uống</string>
     <string name="meds_action_skip">Bỏ qua</string>
     <string name="meds_action_snooze">Hoãn 10 phút</string>

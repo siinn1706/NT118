@@ -17,8 +17,6 @@ logger = logging.getLogger(__name__)
 
 
 def _is_client_error(exc: BaseException) -> bool:
-    # A bare pydantic ValidationError is raised by server code (it becomes a 500),
-    # so it keeps its traceback; only request validation and 4xx responses are client errors.
     if isinstance(exc, RequestValidationError):
         return True
     return isinstance(exc, HTTPException) and exc.status_code < 500
@@ -36,17 +34,12 @@ def _log_rollback(exc: BaseException) -> None:
         logger.exception("Transaction rolled back")
 
 
-# Statement errors and echo logs would otherwise quote bound parameters
-# (emails, health values) into the logs; the SQL text alone is enough to debug.
-_HIDE_PARAMETERS = True
-
-
 def _build_async_engine_options(app_settings):
     options = {
         "echo": app_settings.debug,
-        "hide_parameters": _HIDE_PARAMETERS,
         "pool_pre_ping": True,
         "pool_recycle": 300,
+        "hide_parameters": True,
     }
     if app_settings.db_disable_pool:
         options["poolclass"] = NullPool
@@ -56,13 +49,12 @@ def _build_async_engine_options(app_settings):
 
 
 def _build_sync_engine_options():
-    """Options for the sync engine used by Celery tasks."""
     return {
         "pool_size": 20,
         "max_overflow": 10,
         "pool_pre_ping": True,
         "pool_recycle": 300,
-        "hide_parameters": _HIDE_PARAMETERS,
+        "hide_parameters": True,
     }
 
 

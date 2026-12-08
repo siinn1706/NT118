@@ -17,10 +17,10 @@ data class OutboxEntity(
     @ColumnInfo(name = "dedupe_key") val dedupeKey: String? = null,
     /**
      * The account that queued the item. It is only ever sent while that account is signed in, so an item kept across
-     * a sign-out (see [OutboxRetention]) can never be delivered under someone else's session. While signed out the
-     * item is attributed to the account the on-device data belongs to. Null only when no account ever signed in on
-     * this device, or for rows written before the column existed; a sign-in by an account other than the previous
-     * data owner drops those, together with every other account's items, before anything is sent.
+     * a sign-out (see [OutboxRetention]) can never be delivered under someone else's session. Items queued without a
+     * session take the last account whose data is on the phone. Null only for rows written before the column existed
+     * or before any account signed in on the phone; kept types with no owner are deleted when an account other than
+     * the phone's data owner signs in, and the rest go out under whoever signs in.
      */
     @ColumnInfo(name = "owner_user_id") val ownerUserId: String? = null,
 )

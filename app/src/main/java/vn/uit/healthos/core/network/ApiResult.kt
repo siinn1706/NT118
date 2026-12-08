@@ -3,6 +3,7 @@ package vn.uit.healthos.core.network
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import retrofit2.HttpException
 import java.io.IOException
 
@@ -11,6 +12,7 @@ data class ApiError(
     val message: String,
     val httpStatus: Int? = null,
     val fieldErrors: Map<String, String> = emptyMap(),
+    val details: JsonElement? = null,
 ) {
     val isNetwork: Boolean get() = code == NETWORK
     val isRetryable: Boolean get() = isNetwork || (httpStatus != null && (httpStatus >= 500 || httpStatus == 429))
@@ -53,5 +55,6 @@ fun HttpException.toApiError(json: Json): ApiError {
         message = detail?.message ?: message(),
         httpStatus = code(),
         fieldErrors = detail?.fieldErrors.orEmpty(),
+        details = detail?.details,
     )
 }

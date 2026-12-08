@@ -26,7 +26,7 @@ Mode: **parallel**, two developers (Dev A: data/API-heavy features, Dev B: devic
 | 2 | [Auth & Onboarding](./phase-02-auth-onboarding.md) | A | 11-26 → 11-28 | Done (on-device check of sign-up OTP, onboarding draft resume, biometric prompt and logout pending) |
 | 3 | [Home, Steps & Climate Coach](./phase-03-home-steps-climate.md) | B | 11-26 → 11-30 | Done (on-device walk test pending; offline Home from cache checked on Pixel 8; Health Connect read optional and not built) |
 | 4 | [Meals Snap](./phase-04-meals-snap.md) | A | 11-29 → 12-02 | Done (on-device photo snap test against the AI worker pending) |
-| 5 | [AI Doctor Chat](./phase-05-ai-doctor-chat.md) | A | 12-03 → 12-06 | Done (tunnel streaming latency, live Vietnamese voice and emergency phrase on device pending; image attachment and hold-to-talk mic are open owner decisions) |
+| 5 | [AI Doctor Chat](./phase-05-ai-doctor-chat.md) | A | 12-03 → 12-06 | Done (tunnel streaming latency, live Vietnamese voice and emergency phrase on device pending; image attachment and hold-to-talk mic now built, see Owner decisions) |
 | 6 | [Medications & Alarms](./phase-06-medications-alarms.md) | A | 12-07 → 12-09 | Done (screen-off alarm, airplane-mode taken sync and post-reboot alarm on device pending) |
 | 7 | [Safety Net](./phase-07-safety-net.md) | B | 12-01 → 12-05 | Done (UI and cancel checked on Pixel 8; live SMS/email send, airplane-mode SOS, cushion-drop test mode, lock-screen tile and widget pending; SMS split now falls back to UCS-2 parts when the platform splitter is refused) |
 | 8 | [Camera Heart Rate](./phase-08-camera-heart-rate.md) | B | 12-06 → 12-09 | Done (3-reading on-device check, 20 paired readings against a pulse oximeter and `tools/ppg_validation.py` pending) |
@@ -58,11 +58,13 @@ FCM push, appointments, visit-prep, PDF reports, achievements, Pill Scanner, AI 
 - Plan files stay in English.
 - Open `[UNVERIFIED]` items to confirm at the start of their phase: OTP sign-up order and emergency-contacts write path (Phase 2), meal analysis response shape (Phase 4), emergency flag in the stream final event (Phase 5), reminder id in `/medications/today` (Phase 6).
 
-## Open decisions for the owner
+## Owner decisions (2026-12-08)
 
-- Chat image attachment: the upload code exists but is hidden behind `IMAGE_ATTACH_ENABLED = false` in `ChatScreen.kt`, because the backend sends only text to the model. Either keep it hidden for the demo or make the backend pass images to a vision model and turn the flag on.
-- Chat mic: it is tap-to-toggle, not the hold-to-talk mic described in Phase 5. Either keep tap-to-toggle and record that choice, or change it to hold-to-talk.
-- Liquid glass motion: the SDF neck between a trigger and its platter or menu is not built, and the Home heart-rate card has no shared bounds (only the steps card does). Either build them or record them as dropped.
+The owner decided to build all four items that were open here. They are implemented with unit tests on branch `fix/review-findings-and-remaining-work` ([plan](../261208-1516-review-findings-and-remaining-work/plan.md)); the on-device checks are still pending.
+
+- Chat image attachment: the attach button is on (`IMAGE_ATTACH_ENABLED = true` in `ChatScreen.kt`), and the backend forwards the conversation's own image attachments to the vision model. The backend setting `AI_VISION_ENABLED=false` keeps chat text-only.
+- Chat mic: hold-to-talk (release sends, drag away cancels), with a tap toggle kept for TalkBack.
+- Liquid glass motion: the SDF neck between a trigger and its popover or menu (off under reduced motion), and shared bounds from the Home heart-rate tile to the PPG screen. See the [liquid glass motion plan](../261125-1527-liquid-glass-motion/plan.md).
 
 ## Repositories
 

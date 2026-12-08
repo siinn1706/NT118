@@ -243,10 +243,17 @@ async def test_declined_request_can_be_resent(pg_db):
     await db.commit()
     assert await friends_svc.list_requests(db, bob.id, "incoming") == []
 
-    # The requester has to wait out the cooldown after a decline.
-    first.responded_at = first.responded_at - friends_svc.RESEND_COOLDOWN
-    await db.commit()
+    # Immediate re-send by the original sender is blocked during the 7-day cooldown.
+    with pytest.raises(ApiException) as blocked:
+        await friends_svc.send_request(db, alice.id, user_id=bob.id)
+    assert blocked.value.status_code == 409
+    assert blocked.value.detail["code"] == "FRIEND_REQUEST_COOLDOWN"
 
+    # After 7 days, the original sender may re-send.
+    first.responded_at = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(
+        days=7, minutes=1
+    )
+    await db.commit()
     resent, auto = await friends_svc.send_request(db, alice.id, user_id=bob.id)
     await db.commit()
     assert auto is False
@@ -256,7 +263,7 @@ async def test_declined_request_can_be_resent(pg_db):
 
     await friends_svc.decline_request(db, first.id, bob.id)
     await db.commit()
-    # The decliner may also reach out later; the row flips direction.
+    # The decliner may still reach out immediately; the row flips direction.
     reversed_req, _ = await friends_svc.send_request(db, bob.id, user_id=alice.id)
     await db.commit()
     assert reversed_req.id == first.id
@@ -352,6 +359,10 @@ async def test_search_excludes_hidden_accounts_and_escapes_wildcards(pg_db):
 
     # "%" is literal too: no username contains it.
     assert await friends_svc.search_users(db, me.id, f"{prefix}%", limit=5) == []
+
+    # Queries shorter than SEARCH_MIN_LENGTH after trimming never return directory matches.
+    assert await friends_svc.search_users(db, me.id, prefix[:2], limit=5) == []
+    assert await friends_svc.search_users(db, me.id, f" {prefix[0]} ", limit=5) == []
 
 
 async def test_lookup_users_is_hardened_but_keeps_shape(pg_db):

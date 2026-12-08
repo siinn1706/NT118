@@ -62,16 +62,13 @@ data class MealListEnvelope(
     val data: List<MealResponseDto> = emptyList(),
 )
 
-/**
- * [grams] keeps its default so meals queued offline by older app versions, whose stored payload left out a 100 g
- * portion, still decode; it is always encoded because the server requires it.
- */
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class MealCreateIngredientBody(
     @SerialName("ingredient_name") val ingredientName: String,
     @SerialName("ingredient_id") val ingredientId: String? = null,
-    @EncodeDefault(EncodeDefault.Mode.ALWAYS) val grams: Double = 100.0,
+    @EncodeDefault(EncodeDefault.Mode.ALWAYS)
+    val grams: Double = 100.0,
     @SerialName("manual_calories") val manualCalories: Double? = null,
     val calories: Double? = null,
     @SerialName("carbs_g") val carbsG: Double? = null,

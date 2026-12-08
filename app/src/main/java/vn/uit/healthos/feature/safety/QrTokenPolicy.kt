@@ -1,5 +1,10 @@
 package vn.uit.healthos.feature.safety
 
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
@@ -49,6 +54,11 @@ object QrTokenPolicy {
         if (iso.isNullOrBlank()) return null
         return runCatchingParse { OffsetDateTime.parse(iso).toInstant().toEpochMilli() }
             ?: runCatchingParse { LocalDateTime.parse(iso).toInstant(ZoneOffset.UTC).toEpochMilli() }
+    }
+
+    fun parseMissingCriticalFields(details: JsonElement?): List<String> {
+        val array = (details as? JsonObject)?.get("missing_critical_fields") as? JsonArray ?: return emptyList()
+        return array.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank) }
     }
 
     private inline fun runCatchingParse(parse: () -> Long): Long? = try {
