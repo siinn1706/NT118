@@ -24,7 +24,7 @@ from app.adapters.database import AsyncSessionLocal, get_db
 from app.adapters.storage import upload_file
 from app.core.config import settings
 from app.core.metrics import record_ws_fanout_failure
-from app.core.rate_limit import rate_limit_conversation_create
+from app.core.rate_limit import rate_limit_conversation_create, rate_limit_user_lookup
 from app.core.security import get_current_user
 from app.exceptions import ApiException
 from app.models.core import (
@@ -1052,8 +1052,9 @@ async def transfer_ownership(
 @router.get(
     "/users/lookup",
     response_model=UserLookupResponse,
-    responses={401: {"model": ErrorResponse}},
+    responses={401: {"model": ErrorResponse}, 429: {"model": ErrorResponse}},
     summary="Search users by display name or exact email to start a conversation",
+    dependencies=[Depends(rate_limit_user_lookup)],
 )
 async def lookup_users(
     q: Annotated[str, Query(min_length=1, max_length=100, description="Search query")],
