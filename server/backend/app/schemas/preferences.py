@@ -28,7 +28,7 @@ class UserPreferenceData(BaseModel):
     accent_color: Optional[str] = None
     locale: str = "en"
     appearance: AppearanceData = Field(default_factory=AppearanceData)
-    leaderboard_visibility: LeaderboardVisibility = "friends"
+    leaderboard_visibility: LeaderboardVisibility = "off"
 
 
 class UserPreferenceResponse(DataResponse[UserPreferenceData]):

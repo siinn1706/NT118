@@ -7655,7 +7655,7 @@ components:
         appearance:
           $ref: '#/components/schemas/AppearanceData'
         leaderboard_visibility:
-          default: friends
+          default: 'off'
           enum:
           - 'off'
           - friends
@@ -16604,11 +16604,11 @@ paths:
       description: 'Days are local days in Asia/Ho_Chi_Minh; a week starts on Monday.
 
 
-        Users who set `leaderboard_visibility` to `off` are hidden (the caller still
+        New users default to `off` (opt-in) and remain hidden until they choose
 
-        sees the board, with `me` null). The global board only lists users who opted
+        `friends` or `global` (the caller still sees the board, with `me` null).
 
-        in with `global`.'
+        The global board only lists users who opted in with `global`.'
       operationId: steps_leaderboard_v1_leaderboard_steps_get
       parameters:
       - in: query
