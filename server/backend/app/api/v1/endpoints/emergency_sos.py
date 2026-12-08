@@ -52,7 +52,13 @@ async def send_sos_alert(
 
     owner_name, contacts = await sos_svc.load_owner(db, current_user)
     recipients, skipped = sos_svc.split_contacts(contacts)
-    result = SosAlertResult(emailed=len(recipients), skipped_no_email=skipped)
+    if not sos_svc.is_smtp_configured():
+        return SosAlertResponse(
+            data=SosAlertResult(emailed=0, skipped_no_email=skipped, delivery="unavailable")
+        )
+    result = SosAlertResult(
+        emailed=len(recipients), skipped_no_email=skipped, delivery="queued"
+    )
 
     if not await sos_svc.claim_event(redis, current_user.id, body.client_event_id, result):
         # A concurrent retry of the same event won the claim and sends the emails.

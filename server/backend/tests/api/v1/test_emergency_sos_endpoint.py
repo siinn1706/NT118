@@ -131,6 +131,9 @@ def sent(monkeypatch):
     def fake_send_email(to_email, subject, text_body, html_body=None, attachments=None):
         emails.append((to_email, subject, text_body))
 
+    monkeypatch.setattr(settings, "smtp_host", "smtp.test")
+    monkeypatch.setattr(settings, "smtp_user", "sos@test")
+    monkeypatch.setattr(settings, "smtp_password", "test-password")
     monkeypatch.setattr(sos_svc.email_client, "send_email", fake_send_email)
     return emails
 
@@ -197,7 +200,7 @@ async def test_sos_emails_contacts_that_have_an_email(client, sent, audits):
     res = await client.post("/v1/emergency/sos", json=sos_body())
 
     assert res.status_code == 200
-    assert res.json()["data"] == {"emailed": 2, "skipped_no_email": 1}
+    assert res.json()["data"] == {"emailed": 2, "skipped_no_email": 1, "delivery": "queued"}
     assert [to for to, _, _ in sent] == ["me@example.com", "chi@example.com"]
     _, subject, text = sent[0]
     assert subject == sos_svc.SOS_EMAIL_SUBJECT == "[SOS] Liên hệ khẩn cấp HealthOS cần hỗ trợ"
@@ -237,7 +240,7 @@ async def test_sos_with_no_contacts_sends_nothing(client, profile, sent, audits)
     res = await client.post("/v1/emergency/sos", json=sos_body())
 
     assert res.status_code == 200
-    assert res.json()["data"] == {"emailed": 0, "skipped_no_email": 0}
+    assert res.json()["data"] == {"emailed": 0, "skipped_no_email": 0, "delivery": "queued"}
     assert sent == []
     assert len(audits) == 1
 
@@ -385,3 +388,40 @@ def test_line_breaks_in_the_name_stay_out_of_the_subject():
     assert "evil.example" not in email.subject
     assert "Bcc:" not in email.subject
     assert "&lt;script&gt;" in email.html_body
+
+
+@pytest.mark.asyncio
+async def test_sos_returns_unavailable_without_claiming_when_smtp_unconfigured(
+    client, sent, audits, monkeypatch, redis
+):
+    monkeypatch.setattr(settings, "smtp_host", None)
+    monkeypatch.setattr(settings, "smtp_user", None)
+    monkeypatch.setattr(settings, "smtp_password", None)
+
+    res = await client.post("/v1/emergency/sos", json=sos_body("evt-nosmtp-0001"))
+
+    assert res.status_code == 200
+    assert res.json()["data"] == {
+        "emailed": 0,
+        "skipped_no_email": 1,
+        "delivery": "unavailable",
+    }
+    assert sent == []
+    assert audits == []
+    assert redis.values == {}
+
+    # Once SMTP is configured, retrying the same event sends normally.
+    monkeypatch.setattr(settings, "smtp_host", "smtp.test")
+    monkeypatch.setattr(settings, "smtp_user", "sos@test")
+    monkeypatch.setattr(settings, "smtp_password", "test-password")
+
+    retry = await client.post("/v1/emergency/sos", json=sos_body("evt-nosmtp-0001"))
+
+    assert retry.status_code == 200
+    assert retry.json()["data"] == {
+        "emailed": 2,
+        "skipped_no_email": 1,
+        "delivery": "queued",
+    }
+    assert len(sent) == 2
+    assert len(audits) == 1
