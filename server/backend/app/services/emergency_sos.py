@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters import email_client
 from app.core.config import settings
+from app.core.rate_limit import release_window_quota, take_window_quota
 from app.models.core import User, UserProfile
 from app.schemas.emergency import SosAlertRequest, SosAlertResult
 from app.services import emergency_profile as emergency_svc
@@ -101,17 +102,19 @@ async def release_event(redis: Redis, user_id: uuid.UUID, client_event_id: str) 
 async def take_rate_slot(redis: Redis, user_id: uuid.UUID) -> None:
     """Count one new alert; raise SosRateLimited (without counting it) past the limit."""
     key = _RATE_KEY.format(user_id=user_id)
-    # Create the bucket with its expiry first, so the counter can never outlive the window.
-    await redis.set(key, 0, ex=RATE_LIMIT_WINDOW_S, nx=True)
-    current = await redis.incr(key)
-    if current > RATE_LIMIT_MAX:
-        await redis.decr(key)
-        ttl = await redis.ttl(key)
-        raise SosRateLimited(int(ttl) if ttl and ttl > 0 else RATE_LIMIT_WINDOW_S)
+    allowed, retry_after_s = await take_window_quota(
+        redis,
+        key,
+        max_count=RATE_LIMIT_MAX,
+        window_seconds=RATE_LIMIT_WINDOW_S,
+        cost=1,
+    )
+    if not allowed:
+        raise SosRateLimited(retry_after_s)
 
 
 async def release_rate_slot(redis: Redis, user_id: uuid.UUID) -> None:
-    await redis.decr(_RATE_KEY.format(user_id=user_id))
+    await release_window_quota(redis, _RATE_KEY.format(user_id=user_id), cost=1)
 
 
 def split_contacts(contacts: Optional[list[dict[str, Any]]]) -> tuple[list[SosRecipient], int]:
