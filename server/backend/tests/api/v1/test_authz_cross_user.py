@@ -346,6 +346,84 @@ _SEEDERS = {
 }
 
 
+# ── Matrix rows the cross-user suite does not run ─────────────────────────────
+# Every non-public row with a path id must have a seeder above or be listed here
+# with a one-line reason, so a new route can never be skipped silently. Rows
+# listed here are marked "Audited: no" in the matrix.
+
+_ADMIN_ONLY = "admin-only route behind require_admin, not owner-scoped; non-admin 403 is tested in test_admin_endpoints.py"
+_NO_CONVERSATION_SEEDER = (
+    "no conversation seeder yet; member and role checks are covered at service level "
+    "in test_conversations_group.py and over WS in tests/ws/test_authz_cross_user_ws.py"
+)
+_NO_OAUTH_LINK_SEEDER = "no OAuth link seeder yet; owner check not exercised cross-user"
+_NO_EXPORT_SEEDER = "no export request seeder yet; owner check not exercised cross-user"
+_NO_VISIT_BRIEF_SEEDER = (
+    "no visit brief seeder yet; test_visit_briefs_contract.py covers auth only, not ownership"
+)
+
+_UNSEEDED_ROWS: dict[tuple[str, str], str] = {
+    ("PATCH", "/admin/subscription-plans/{plan_id}"): _ADMIN_ONLY,
+    ("GET", "/admin/users/{user_id}"): _ADMIN_ONLY,
+    ("POST", "/admin/users/{user_id}/ban"): _ADMIN_ONLY,
+    ("GET", "/admin/users/{user_id}/subscription"): _ADMIN_ONLY,
+    ("PATCH", "/admin/users/{user_id}/subscription"): _ADMIN_ONLY,
+    ("POST", "/admin/users/{user_id}/unban"): _ADMIN_ONLY,
+    ("DELETE", "/auth/oauth/links/{link_id}"): _NO_OAUTH_LINK_SEEDER,
+    ("GET", "/chat/conversations/{conversation_id}"): _NO_CONVERSATION_SEEDER,
+    ("POST", "/chat/conversations/{conversation_id}/accept"): _NO_CONVERSATION_SEEDER,
+    ("GET", "/chat/conversations/{conversation_id}/messages"): _NO_CONVERSATION_SEEDER,
+    ("POST", "/chat/conversations/{conversation_id}/messages"): _NO_CONVERSATION_SEEDER,
+    ("DELETE", "/chat/conversations/{conversation_id}/messages/{message_id}"): _NO_CONVERSATION_SEEDER,
+    ("PATCH", "/chat/conversations/{conversation_id}/messages/{message_id}"): _NO_CONVERSATION_SEEDER,
+    ("DELETE", "/chat/conversations/{conversation_id}/messages/{message_id}/pin"): _NO_CONVERSATION_SEEDER,
+    ("POST", "/chat/conversations/{conversation_id}/messages/{message_id}/pin"): _NO_CONVERSATION_SEEDER,
+    ("POST", "/chat/conversations/{conversation_id}/messages/{message_id}/reactions"): _NO_CONVERSATION_SEEDER,
+    ("GET", "/chat/conversations/{conversation_id}/pinned"): _NO_CONVERSATION_SEEDER,
+    ("POST", "/chat/conversations/{conversation_id}/read"): _NO_CONVERSATION_SEEDER,
+    ("POST", "/chat/conversations/{conversation_id}/reject"): _NO_CONVERSATION_SEEDER,
+    ("PATCH", "/chat/conversations/{conversation_id}/settings"): _NO_CONVERSATION_SEEDER,
+    ("GET", "/conversations/{conversation_id}"): _NO_CONVERSATION_SEEDER,
+    ("PATCH", "/conversations/{conversation_id}"): _NO_CONVERSATION_SEEDER,
+    ("POST", "/conversations/{conversation_id}/accept"): _NO_CONVERSATION_SEEDER,
+    ("POST", "/conversations/{conversation_id}/leave"): _NO_CONVERSATION_SEEDER,
+    ("POST", "/conversations/{conversation_id}/members"): _NO_CONVERSATION_SEEDER,
+    ("DELETE", "/conversations/{conversation_id}/members/{user_id}"): _NO_CONVERSATION_SEEDER,
+    ("POST", "/conversations/{conversation_id}/members/{user_id}/role"): _NO_CONVERSATION_SEEDER,
+    ("GET", "/conversations/{conversation_id}/messages"): _NO_CONVERSATION_SEEDER,
+    ("POST", "/conversations/{conversation_id}/messages"): _NO_CONVERSATION_SEEDER,
+    ("POST", "/conversations/{conversation_id}/messages/stream"): _NO_CONVERSATION_SEEDER,
+    ("DELETE", "/conversations/{conversation_id}/messages/{message_id}"): _NO_CONVERSATION_SEEDER,
+    ("PATCH", "/conversations/{conversation_id}/messages/{message_id}"): _NO_CONVERSATION_SEEDER,
+    ("POST", "/conversations/{conversation_id}/messages/{message_id}/reactions"): _NO_CONVERSATION_SEEDER,
+    ("GET", "/conversations/{conversation_id}/pinned"): _NO_CONVERSATION_SEEDER,
+    ("DELETE", "/conversations/{conversation_id}/pinned/{message_id}"): _NO_CONVERSATION_SEEDER,
+    ("POST", "/conversations/{conversation_id}/pinned/{message_id}"): _NO_CONVERSATION_SEEDER,
+    ("POST", "/conversations/{conversation_id}/read"): _NO_CONVERSATION_SEEDER,
+    ("POST", "/conversations/{conversation_id}/reject"): _NO_CONVERSATION_SEEDER,
+    ("PATCH", "/conversations/{conversation_id}/settings"): _NO_CONVERSATION_SEEDER,
+    ("POST", "/conversations/{conversation_id}/transfer-owner"): _NO_CONVERSATION_SEEDER,
+    ("GET", "/reports/export-pdf/{request_id}"): _NO_EXPORT_SEEDER,
+    ("GET", "/reports/export-pdf/{request_id}/download"): _NO_EXPORT_SEEDER,
+    ("GET", "/users/me/export/{request_id}"): _NO_EXPORT_SEEDER,
+    ("GET", "/users/me/export/{request_id}/download"): _NO_EXPORT_SEEDER,
+    ("DELETE", "/visit-briefs/{brief_id}"): _NO_VISIT_BRIEF_SEEDER,
+    ("GET", "/visit-briefs/{brief_id}"): _NO_VISIT_BRIEF_SEEDER,
+    ("PATCH", "/visit-briefs/{brief_id}"): _NO_VISIT_BRIEF_SEEDER,
+    ("POST", "/visit-briefs/{brief_id}/attach"): _NO_VISIT_BRIEF_SEEDER,
+    ("DELETE", "/visit-briefs/{brief_id}/attach/{link_id}"): _NO_VISIT_BRIEF_SEEDER,
+    ("POST", "/visit-briefs/{brief_id}/finalize"): _NO_VISIT_BRIEF_SEEDER,
+    ("GET", "/visit-briefs/{brief_id}/pdf"): _NO_VISIT_BRIEF_SEEDER,
+    ("PATCH", "/visit-briefs/{brief_id}/questions"): _NO_VISIT_BRIEF_SEEDER,
+    ("GET", "/visit-briefs/{brief_id}/questions/suggested"): _NO_VISIT_BRIEF_SEEDER,
+    ("POST", "/visit-briefs/{brief_id}/route-now"): _NO_VISIT_BRIEF_SEEDER,
+    ("POST", "/visit-briefs/{brief_id}/symptoms"): _NO_VISIT_BRIEF_SEEDER,
+    ("DELETE", "/visit-briefs/{brief_id}/symptoms/{symptom_id}"): _NO_VISIT_BRIEF_SEEDER,
+    ("PATCH", "/visit-briefs/{brief_id}/symptoms/{symptom_id}"): _NO_VISIT_BRIEF_SEEDER,
+    ("GET", "/visit-briefs/{brief_id}/triage-history"): _NO_VISIT_BRIEF_SEEDER,
+}
+
+
 # ── Path and payload helpers ──────────────────────────────────────────────────
 
 def _build_path(row: RestMatrixRow, seeded: dict[str, uuid.UUID | str]) -> str:
@@ -403,6 +481,43 @@ def _idor_candidates() -> list[RestMatrixRow]:
 
 _MATRIX_ROWS = _idor_candidates()
 _GET_MATRIX_ROWS = [row for row in _MATRIX_ROWS if row.method == "GET"]
+
+
+# ── Matrix coverage honesty ───────────────────────────────────────────────────
+
+def _owner_scoped_rows() -> list[RestMatrixRow]:
+    return [row for row in load_rest_matrix() if row.has_path_id and not row.is_public]
+
+
+def test_every_owner_scoped_row_is_seeded_or_allowlisted():
+    rows = _owner_scoped_rows()
+    keys = {(row.method, row.path) for row in rows}
+    silent = [
+        f"{row.method} {row.path}"
+        for row in rows
+        if row.module not in _SEEDERS and (row.method, row.path) not in _UNSEEDED_ROWS
+    ]
+    double = [
+        f"{row.method} {row.path}"
+        for row in rows
+        if row.module in _SEEDERS and (row.method, row.path) in _UNSEEDED_ROWS
+    ]
+    stale = sorted(f"{method} {path}" for method, path in _UNSEEDED_ROWS.keys() - keys)
+    assert not silent, f"rows with neither a seeder nor an allowlist reason: {silent}"
+    assert not double, f"rows that have a seeder but are still allowlisted: {double}"
+    assert not stale, f"allowlisted rows missing from the matrix: {stale}"
+    assert all(reason.strip() and "\n" not in reason for reason in _UNSEEDED_ROWS.values())
+
+
+def test_matrix_marks_audited_only_rows_that_run():
+    running = {(row.method, row.path) for row in _MATRIX_ROWS}
+    wrong = [
+        f"{row.method} {row.path}: Audited={row.audited!r}"
+        for row in _owner_scoped_rows()
+        if (row.audited == "yes") != ((row.method, row.path) in running)
+        or row.audited not in ("yes", "no")
+    ]
+    assert not wrong, f"Audited column must be 'yes' exactly for rows this suite runs: {wrong}"
 
 
 # ── Cross-user denial test ────────────────────────────────────────────────────
