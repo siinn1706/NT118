@@ -59,7 +59,6 @@ On the device (owner):
 
 Infra and backend:
 - Docker runtime check of the digest-pinned `pgsty/minio` image: `curl` and `mc` present, and `minio` / `minio-init` start (the Docker daemon was off when the pin landed).
-- `AI_VISION_ENABLED`, `SOS_DAILY_ALERT_CAP` and `SOS_GLOBAL_HOURLY_ALERT_CAP` are not copied from `.env.master` by `infra/scripts/render-env.mjs`, so they must be added to `backend/.env` by hand after each render (marked "not rendered" in `server/infra/env/backend.env.example`).
 - Cross-user authorization: 58 matrix rows still have no seeder (admin, chat REST, OAuth links, exports, visit briefs); see the phase 4 note.
 - Backend test suite: 32 failed, 8 errors, same set as before this branch (to be confirmed by the verification run).
 - Emergency-contact email confirmation (double opt-in) stays out of scope, see below.
