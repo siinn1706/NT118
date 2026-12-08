@@ -8,7 +8,12 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import vn.uit.healthos.R
 
-/** Wraps Android [SpeechRecognizer] for Vietnamese (`vi-VN`) partial and final voice dictation. */
+/**
+ * Wraps Android [SpeechRecognizer] for Vietnamese (`vi-VN`) partial and final voice dictation.
+ *
+ * When the recognizer ends a session on its own, the final text or error is delivered first and
+ * `onListeningChanged(false)` follows, so callers waiting for a result always learn that none is coming.
+ */
 class VoiceInput(
     private val context: Context,
     private val onPartialText: (String) -> Unit,
@@ -38,16 +43,20 @@ class VoiceInput(
                     release()
                     when (error) {
                         SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> onError(R.string.chat_voice_no_match)
+                        // A stop right after start (quick tap) ends here without a message; the end signal below
+                        // still lets the caller leave its waiting state.
                         SpeechRecognizer.ERROR_CLIENT -> Unit
                         SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> onError(R.string.chat_voice_network)
                         else -> onError(R.string.chat_voice_failed)
                     }
+                    onListeningChanged(false)
                 }
 
                 override fun onResults(results: Bundle?) {
                     val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
                     release()
                     if (!text.isNullOrBlank()) onFinalText(text)
+                    onListeningChanged(false)
                 }
 
                 override fun onPartialResults(partialResults: Bundle?) {
@@ -72,7 +81,10 @@ class VoiceInput(
         recognizer?.stopListening()
     }
 
-    /** Drops the session without a result, e.g. when the screen goes away. */
+    /**
+     * Drops the session without a result, e.g. when the screen goes away. The caller asked for this, so it is not
+     * reported back through onListeningChanged.
+     */
     fun cancel() {
         recognizer?.cancel()
         release()
@@ -81,6 +93,5 @@ class VoiceInput(
     private fun release() {
         recognizer?.destroy()
         recognizer = null
-        onListeningChanged(false)
     }
 }

@@ -33,6 +33,9 @@ sealed interface VoiceMicEvent {
     data class PartialResult(val text: String) : VoiceMicEvent
     data class FinalResult(val text: String) : VoiceMicEvent
     data class Error(val errorRes: Int) : VoiceMicEvent
+
+    /** The recognizer finished on its own, possibly without any final result or error callback. */
+    data object ListeningEnded : VoiceMicEvent
 }
 
 sealed interface VoiceMicEffect {
@@ -55,6 +58,8 @@ data class VoiceMicTransition(
  * Pure state machine for the chat voice button:
  * - Touch hold starts listening with haptics, dragging past [cancelThresholdPx] cancels, and releasing sends.
  * - TalkBack / switch-access toggle starts and stops dictation into the composer draft without auto-sending.
+ * - A recognizer that ends silently (quick tap, empty result) never leaves the button stuck waiting, and a new press
+ *   while waiting for a result abandons that result and starts over.
  */
 fun reduceVoiceMic(state: VoiceMicState, event: VoiceMicEvent): VoiceMicTransition = when (event) {
     VoiceMicEvent.PressStart -> when (state.mode) {
@@ -62,10 +67,19 @@ fun reduceVoiceMic(state: VoiceMicState, event: VoiceMicEvent): VoiceMicTransiti
             state = VoiceMicState(mode = VoiceMicMode.Holding),
             effects = listOf(VoiceMicEffect.HapticStart, VoiceMicEffect.StartListening),
         )
-        VoiceMicMode.Holding,
         VoiceMicMode.AwaitingHoldResult,
-        VoiceMicMode.ToggleListening,
         VoiceMicMode.AwaitingToggleResult,
+        -> VoiceMicTransition(
+            state = VoiceMicState(mode = VoiceMicMode.Holding),
+            effects = listOf(
+                VoiceMicEffect.CancelListening,
+                VoiceMicEffect.RestoreDraft,
+                VoiceMicEffect.HapticStart,
+                VoiceMicEffect.StartListening,
+            ),
+        )
+        VoiceMicMode.Holding,
+        VoiceMicMode.ToggleListening,
         -> VoiceMicTransition(state)
     }
 
@@ -245,6 +259,34 @@ fun reduceVoiceMic(state: VoiceMicState, event: VoiceMicEvent): VoiceMicTransiti
                     effects = listOf(VoiceMicEffect.RestoreDraft, VoiceMicEffect.ShowError(event.errorRes)),
                 )
             }
+        }
+        VoiceMicMode.Idle -> VoiceMicTransition(state)
+    }
+
+    VoiceMicEvent.ListeningEnded -> when (state.mode) {
+        // The finger is still down: remember what was heard so the release sends it (or restores the draft).
+        VoiceMicMode.Holding -> VoiceMicTransition(
+            state.copy(pendingFinalText = state.pendingFinalText ?: state.partialText.trim()),
+        )
+        VoiceMicMode.AwaitingHoldResult -> {
+            val fallback = state.partialText.trim()
+            val effect = if (fallback.isNotEmpty()) {
+                VoiceMicEffect.SendTranscript(fallback)
+            } else {
+                VoiceMicEffect.RestoreDraft
+            }
+            VoiceMicTransition(state = VoiceMicState(), effects = listOf(effect))
+        }
+        VoiceMicMode.ToggleListening,
+        VoiceMicMode.AwaitingToggleResult,
+        -> {
+            val fallback = state.partialText.trim()
+            val effect = if (fallback.isNotEmpty()) {
+                VoiceMicEffect.UpdateDraft(fallback)
+            } else {
+                VoiceMicEffect.RestoreDraft
+            }
+            VoiceMicTransition(state = VoiceMicState(), effects = listOf(effect))
         }
         VoiceMicMode.Idle -> VoiceMicTransition(state)
     }
