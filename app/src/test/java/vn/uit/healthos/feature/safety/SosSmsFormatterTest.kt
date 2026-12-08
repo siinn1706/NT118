@@ -39,4 +39,41 @@ class SosSmsFormatterTest {
         assertEquals("[SOS HealthOS] Người dùng kích hoạt SOS khẩn cấp lúc 12:30 23/11.", msg)
         assertFalse(msg.contains("Vị trí"))
     }
+
+    @Test
+    fun shortVietnameseTextStaysOneUcs2Message() {
+        val text = "[SOS HealthOS] Tôi cần giúp đỡ ngay."
+        assertEquals(listOf(text), SosSmsFormatter.splitUcs2(text))
+    }
+
+    @Test
+    fun longVietnameseSosSplitsIntoUcs2PartsThatRebuildTheMessage() {
+        val msg = SosSmsFormatter.formatMessage(
+            userName = "Nguyễn Thị Hoàng Yến",
+            trigger = SosTrigger.FALL.apiValue,
+            occurredAt = Instant.parse("2026-12-08T15:42:00Z"),
+            location = SosLocation(lat = 10.870112, lng = 106.803089, accuracyM = 12f),
+            cardUrl = "https://healthos.example/card/3f9c2a7e",
+            zone = saigon,
+        )
+
+        val parts = SosSmsFormatter.splitUcs2(msg)
+
+        assertTrue(msg.length > SosSmsFormatter.UCS2_SINGLE_LIMIT)
+        assertEquals((msg.length + 66) / 67, parts.size)
+        assertTrue(parts.all { it.length <= SosSmsFormatter.UCS2_PART_LIMIT })
+        assertEquals(msg, parts.joinToString(separator = ""))
+    }
+
+    @Test
+    fun splitNeverCutsASurrogatePair() {
+        val ambulance = "🚑"
+        val msg = "a".repeat(66) + ambulance + "b".repeat(10)
+
+        val parts = SosSmsFormatter.splitUcs2(msg)
+
+        assertEquals("a".repeat(66), parts[0])
+        assertTrue(parts[1].startsWith(ambulance))
+        assertEquals(msg, parts.joinToString(separator = ""))
+    }
 }
