@@ -6847,6 +6847,13 @@ components:
       type: object
     SosAlertResult:
       properties:
+        delivery:
+          default: queued
+          enum:
+          - queued
+          - unavailable
+          title: Delivery
+          type: string
         emailed:
           default: 0
           title: Emailed
