@@ -118,3 +118,21 @@ def test_server_errors_keep_the_traceback(caplog):
 
     assert "database exploded" in caplog.text
     assert any(record.exc_info is not None for record in caplog.records)
+
+
+def test_bare_pydantic_validation_error_is_a_server_error_with_traceback(caplog):
+    # Request bodies are validated by FastAPI (RequestValidationError); a bare
+    # ValidationError comes from server code and surfaces as a 500.
+    with caplog.at_level(logging.DEBUG, logger=database.logger.name):
+        try:
+            raise _pydantic_error()
+        except ValidationError as raised:
+            database._log_rollback(raised)
+
+    assert any(record.levelno == logging.ERROR for record in caplog.records)
+    assert any(record.exc_info is not None for record in caplog.records)
+
+
+def test_http_5xx_is_a_server_error():
+    assert database._is_client_error(ApiException(503, "UNAVAILABLE", "down")) is False
+    assert database._is_client_error(ApiException(404, "NOT_FOUND", "missing")) is True
