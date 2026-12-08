@@ -71,7 +71,10 @@ Built on the Android Studio template already in the repo root. Deviations from t
 
 Verified: `assembleDebug`, `testDebugUnitTest` (13 tests), `lintDebug` pass; Design gallery checked on the emulator in light and dark.
 
-Still open (needs the team's accounts/devices): run HealthOS + create the named tunnel per `docs/backend-tunnel.md`, then ping from the Pixel 8 Pro.
+Still open (needs the team's Cloudflare account and the device):
+- Create the named tunnel with the Core API and frontend hostnames per `docs/backend-tunnel.md`. The app still points at a local backend over the USB reverse route, and the backend's app URL is still localhost, so the emergency QR link does not open on another phone.
+- From the Pixel 8, call `GET /v1/health` through the tunnel and check that it returns OK.
+- Check the design gallery in light and dark on the Pixel 8; so far it has been checked only on the emulator.
 
 ## Risks
 

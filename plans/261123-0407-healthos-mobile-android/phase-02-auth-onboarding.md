@@ -1,6 +1,6 @@
 ---
 title: "Phase 2: Auth & Onboarding"
-status: done
+status: done-with-concerns
 priority: P1
 effort: 3d
 dependencies: [1]
@@ -56,4 +56,4 @@ Verified against `siinn1706/NT208_HealthOS` (`backend/app/api/v1/endpoints/{auth
 
 Verified: `./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug` passed (including new unit tests `TdeeCalculatorTest`, `AuthViewModelTest`, `AppLockTest`).
 
-Still open: on-device verification on the Pixel 8 Pro against the tunnelled backend (sign-up OTP, onboarding draft resume, biometric prompt after > 60 s in background, and logout).
+Still open: on-device verification on the Pixel 8 against the tunnelled backend (sign-up OTP, onboarding draft resume, biometric prompt after > 60 s in background, and logout clearing tokens). No Pixel run of these flows is recorded yet. A real sign-up OTP email also needs SMTP credentials, which are not yet set on the dev backend.
