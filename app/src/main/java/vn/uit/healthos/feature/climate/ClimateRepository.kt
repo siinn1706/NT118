@@ -10,9 +10,26 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.suspendCancellableCoroutine
+import java.math.BigDecimal
+import java.math.RoundingMode
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.resume
+
+/**
+ * Rounds coordinates to 2 decimal places (~1.1 km) before calling Open-Meteo, keeping weather and air quality
+ * accurate without sharing exact location with a third-party service.
+ */
+internal fun coarsenCoordinates(latitude: Double, longitude: Double): Pair<Double, Double> =
+    roundToTwoDecimals(latitude) to roundToTwoDecimals(longitude)
+
+private fun roundToTwoDecimals(value: Double): Double {
+    if (!value.isFinite()) return value
+    val rounded = BigDecimal.valueOf(value)
+        .setScale(2, RoundingMode.HALF_UP)
+        .toDouble()
+    return if (rounded == 0.0) 0.0 else rounded
+}
 
 @Singleton
 class ClimateRepository @Inject constructor(
@@ -43,12 +60,13 @@ class ClimateRepository @Inject constructor(
             return existing
         }
         if (!hasLocationPermission()) return existing
-        val coords = lastKnownCoordinates() ?: return existing
+        val rawCoords = lastKnownCoordinates() ?: return existing
+        val (lat, lon) = coarsenCoordinates(rawCoords.first, rawCoords.second)
 
         return runCatching {
             coroutineScope {
-                val weatherDef = async { forecastApi.currentForecast(coords.first, coords.second) }
-                val aqiDef = async { airQualityApi.currentAirQuality(coords.first, coords.second) }
+                val weatherDef = async { forecastApi.currentForecast(lat, lon) }
+                val aqiDef = async { airQualityApi.currentAirQuality(lat, lon) }
                 val weather = weatherDef.await().current ?: return@coroutineScope null
                 val aqi = aqiDef.await().current
                 ClimateConditions(
