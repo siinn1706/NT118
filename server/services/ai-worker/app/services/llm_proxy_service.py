@@ -10,7 +10,14 @@ from typing import Any
 import httpx
 
 from app.core.config import settings
-from app.schemas.chat import ChatReply, ChatRequest, ChatTurn, ChatUsage
+from app.schemas.chat import (
+    ChatImageUrlContentPart,
+    ChatReply,
+    ChatRequest,
+    ChatTextContentPart,
+    ChatTurn,
+    ChatUsage,
+)
 
 _LOGGER = logging.getLogger(__name__)
 _BLOCKED_FINISH_REASONS = {"content_filter", "safety", "blocked", "recitation"}
@@ -161,9 +168,24 @@ def _format_safety_context(safety_context: dict[str, Any] | None) -> str:
     )
 
 
-def _history_to_openai(messages: list[ChatTurn]) -> list[dict[str, str]]:
+def _turn_content_to_openai(content: Any) -> str | list[dict[str, Any]]:
+    if isinstance(content, str):
+        return content
+    parts: list[dict[str, Any]] = []
+    for part in content:
+        if isinstance(part, ChatTextContentPart):
+            parts.append({"type": "text", "text": part.text})
+        elif isinstance(part, ChatImageUrlContentPart):
+            image_obj: dict[str, Any] = {"url": part.image_url.url}
+            if part.image_url.detail is not None:
+                image_obj["detail"] = part.image_url.detail
+            parts.append({"type": "image_url", "image_url": image_obj})
+    return parts
+
+
+def _history_to_openai(messages: list[ChatTurn]) -> list[dict[str, Any]]:
     return [
-        {"role": turn.role, "content": turn.content}
+        {"role": turn.role, "content": _turn_content_to_openai(turn.content)}
         for turn in messages
         if turn.role in {"user", "assistant"}
     ]
@@ -213,7 +235,7 @@ def _merge_extra_body(payload: dict[str, Any], extra_body: dict[str, Any] | None
 
 def _generation_payload(
     *,
-    messages: list[dict[str, str]],
+    messages: list[dict[str, Any]],
     model: str,
     temperature: float | None,
     max_tokens: int | None,
@@ -314,7 +336,7 @@ def _raise_if_blocked(finish_reason: str) -> None:
         raise LlmProxyBlockedError("AI proxy content filter blocked the response.")
 
 
-def _request_messages(request: ChatRequest) -> list[dict[str, str]]:
+def _request_messages(request: ChatRequest) -> list[dict[str, Any]]:
     system_prompt = _build_system_prompt(
         request.system_prompt,
         request.user_context,
@@ -322,7 +344,9 @@ def _request_messages(request: ChatRequest) -> list[dict[str, str]]:
         request.rag_context,
         request.safety_context,
     )
-    messages = [{"role": "system", "content": system_prompt}] if system_prompt else []
+    messages: list[dict[str, Any]] = (
+        [{"role": "system", "content": system_prompt}] if system_prompt else []
+    )
     messages.extend(_history_to_openai(request.messages))
     return messages
 

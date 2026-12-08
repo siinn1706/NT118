@@ -34,6 +34,7 @@ class ParticipantDTO(BaseModel):
 
 
 class AttachmentDTO(BaseModel):
+    id: str | None = Field(default=None, max_length=255)
     # Restrict to https:// or relative paths to prevent XSS via javascript:/data: URLs
     url: str = Field(..., max_length=2048, pattern=r"^https?://")
     name: str = Field(..., max_length=255)
@@ -157,6 +158,7 @@ class SendMessageBody(BaseModel):
     client_message_id: str | None = Field(None, max_length=128)
     reply_to_id: uuid.UUID | None = None
     attachments: list[AttachmentDTO] | None = Field(None, max_length=10)
+    attachment_ids: list[str] | None = Field(None, max_length=3)
     locale: str | None = Field(None, max_length=16)
 
 

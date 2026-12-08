@@ -56,6 +56,7 @@ async def test_upload_chat_image_returns_attachment_metadata(authed_client, monk
 
     assert res.status_code == 201
     payload = res.json()["data"]
+    assert payload["id"] == str(captured["key"])
     assert payload["url"].startswith("http://storage.local/")
     assert payload["name"] == "chat.png"
     assert payload["size"] == len(PNG_BYTES)
@@ -63,6 +64,29 @@ async def test_upload_chat_image_returns_attachment_metadata(authed_client, monk
     assert captured["content_type"] == "image/png"
     assert captured["file_bytes"] == PNG_BYTES
     assert str(fake_user.id) in str(captured["key"])
+
+
+@pytest.mark.asyncio
+async def test_upload_chat_image_scopes_key_when_conversation_id_given(authed_client, monkeypatch):
+    client, fake_user = authed_client
+    conv_id = uuid.uuid4()
+    captured: dict[str, object] = {}
+
+    def fake_upload_file(*, bucket: str, key: str, file_bytes: bytes, content_type: str):
+        captured["key"] = key
+        return f"http://storage.local/{bucket}/{key}"
+
+    monkeypatch.setattr(conv_ep, "upload_file", fake_upload_file)
+
+    res = await client.post(
+        f"/v1/conversations/uploads/image?conversation_id={conv_id}",
+        files={"image": ("chat.png", PNG_BYTES, "image/png")},
+    )
+
+    assert res.status_code == 201
+    payload = res.json()["data"]
+    assert payload["id"].startswith(f"chat-images/{fake_user.id}/{conv_id}/")
+    assert payload["id"] == captured["key"]
 
 
 @pytest.mark.asyncio
