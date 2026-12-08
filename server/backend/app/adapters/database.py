@@ -6,12 +6,33 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy import create_engine
 from sqlalchemy.pool import NullPool
+from starlette.exceptions import HTTPException
+from fastapi.exceptions import RequestValidationError
+from pydantic import ValidationError
 
 from app.core.config import settings
 import app.models  # noqa: F401 — ensure all mappers register
 from app.models import Base
 
 logger = logging.getLogger(__name__)
+
+
+def _is_client_error(exc: BaseException) -> bool:
+    if isinstance(exc, (RequestValidationError, ValidationError)):
+        return True
+    return isinstance(exc, HTTPException) and exc.status_code < 500
+
+
+def _log_rollback(exc: BaseException) -> None:
+    """Logs a rolled-back transaction without the exception text of client errors.
+
+    Validation errors carry the rejected request body (passwords, health data) in their message and traceback,
+    so for 4xx outcomes only the exception type is logged.
+    """
+    if _is_client_error(exc):
+        logger.info("Transaction rolled back after client error %s", type(exc).__name__)
+    else:
+        logger.exception("Transaction rolled back")
 
 
 def _build_async_engine_options(app_settings):
@@ -75,8 +96,8 @@ async def get_db_context():
     async with AsyncSessionLocal() as session:
         try:
             yield session
-        except Exception:
-            logger.exception("Transaction rolled back")
+        except Exception as exc:
+            _log_rollback(exc)
             await session.rollback()
             raise
 
@@ -93,8 +114,8 @@ def get_sync_db_context():
     try:
         yield session
         session.commit()
-    except Exception:
-        logger.exception("Transaction rolled back")
+    except Exception as exc:
+        _log_rollback(exc)
         session.rollback()
         raise
     finally:
@@ -111,7 +132,7 @@ async def get_db() -> AsyncSession:
     async with AsyncSessionLocal() as session:
         try:
             yield session
-        except Exception:
-            logger.exception("Transaction rolled back")
+        except Exception as exc:
+            _log_rollback(exc)
             await session.rollback()
             raise

@@ -1,0 +1,67 @@
+"""Rolled-back transactions must not write rejected request bodies (passwords, health data) to the logs."""
+
+import logging
+
+import pytest
+from fastapi.exceptions import RequestValidationError
+from pydantic import BaseModel, ValidationError
+
+from app.adapters import database
+from app.exceptions import ApiException
+
+SECRET = "hunter2-do-not-log"
+
+
+class _Login(BaseModel):
+    identifier: str
+    password: int
+
+
+def _pydantic_error() -> ValidationError:
+    try:
+        _Login.model_validate({"identifier": "someone", "password": SECRET})
+    except ValidationError as exc:
+        return exc
+    raise AssertionError("expected a validation error")
+
+
+def _api_error_from_validation() -> ApiException:
+    try:
+        try:
+            _Login.model_validate({"identifier": "someone", "password": SECRET})
+        except ValidationError as exc:
+            raise ApiException(400, "VALIDATION_ERROR", "Invalid JSON body.") from exc
+    except ApiException as api_exc:
+        return api_exc
+    raise AssertionError("expected an api error")
+
+
+@pytest.mark.parametrize(
+    "exc",
+    [
+        RequestValidationError([{"type": "missing", "loc": ("body", "identifier"), "input": {"password": SECRET}}]),
+        _pydantic_error(),
+        _api_error_from_validation(),
+    ],
+)
+def test_client_errors_are_logged_without_request_data(caplog, exc):
+    with caplog.at_level(logging.DEBUG, logger=database.logger.name):
+        try:
+            raise exc
+        except Exception as raised:
+            database._log_rollback(raised)
+
+    assert SECRET not in caplog.text
+    assert all(record.exc_info is None for record in caplog.records)
+    assert type(exc).__name__ in caplog.text
+
+
+def test_server_errors_keep_the_traceback(caplog):
+    with caplog.at_level(logging.DEBUG, logger=database.logger.name):
+        try:
+            raise RuntimeError("database exploded")
+        except RuntimeError as raised:
+            database._log_rollback(raised)
+
+    assert "database exploded" in caplog.text
+    assert any(record.exc_info is not None for record in caplog.records)
