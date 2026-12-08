@@ -62,8 +62,9 @@ async def send_sos_alert(
     # From here on, any failure releases the claim (and the rate slot) so the
     # phone's retry of this event sends the alert instead of replaying a result.
     slot_taken = False
+    email_count = len(recipients)
     try:
-        await sos_svc.take_rate_slot(redis, current_user.id)
+        await sos_svc.take_rate_slot(redis, current_user.id, email_count=email_count)
         slot_taken = True
         email = None
         if recipients:
@@ -88,11 +89,12 @@ async def send_sos_alert(
             code="RATE_LIMITED",
             message="Too many SOS alerts. Please call your contacts directly.",
             details=f"retry_after_s={exc.retry_after_s}",
+            headers={"Retry-After": str(exc.retry_after_s)},
         ) from exc
     except Exception:
         await sos_svc.release_event(redis, current_user.id, body.client_event_id)
         if slot_taken:
-            await sos_svc.release_rate_slot(redis, current_user.id)
+            await sos_svc.release_rate_slot(redis, current_user.id, email_count=email_count)
         raise
 
     if email is not None:

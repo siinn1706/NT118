@@ -32,13 +32,17 @@ logger = logging.getLogger(__name__)
 
 RATE_LIMIT_MAX = 3
 # Contacts are typed by the account owner and never confirmed, so one alert
-# writes to a handful of them at most; the rate limit counts alerts, not emails.
+# writes to a handful of them at most.
 MAX_RECIPIENTS = 5
 RATE_LIMIT_WINDOW_S = 10 * 60
+DAILY_WINDOW_S = 24 * 60 * 60
+GLOBAL_HOURLY_WINDOW_S = 60 * 60
 IDEMPOTENCY_TTL_S = 24 * 60 * 60
 DISPLAY_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
 
 _RATE_KEY = "rl:emerg:sos:{user_id}"
+_USER_DAILY_KEY = "rl:emerg:sos:daily:{user_id}"
+_GLOBAL_HOURLY_KEY = "rl:emerg:sos:global:hourly"
 _EVENT_KEY = "emerg:sos:{user_id}:{event_id}"
 
 _TRIGGER_TEXT = {
@@ -99,12 +103,18 @@ async def release_event(redis: Redis, user_id: uuid.UUID, client_event_id: str) 
     await redis.delete(event_key(user_id, client_event_id))
 
 
-async def take_rate_slot(redis: Redis, user_id: uuid.UUID) -> None:
-    """Count one new alert; raise SosRateLimited (without counting it) past the limit."""
-    key = _RATE_KEY.format(user_id=user_id)
+async def take_rate_slot(
+    redis: Redis, user_id: uuid.UUID, email_count: int = 0
+) -> None:
+    """Enforce per-user burst, per-user daily, and global hourly SOS limits.
+
+    Raises SosRateLimited without leaving partial increments on earlier buckets
+    when any limit is exceeded.
+    """
+    burst_key = _RATE_KEY.format(user_id=user_id)
     allowed, retry_after_s = await take_window_quota(
         redis,
-        key,
+        burst_key,
         max_count=RATE_LIMIT_MAX,
         window_seconds=RATE_LIMIT_WINDOW_S,
         cost=1,
@@ -112,9 +122,43 @@ async def take_rate_slot(redis: Redis, user_id: uuid.UUID) -> None:
     if not allowed:
         raise SosRateLimited(retry_after_s)
 
+    if email_count <= 0:
+        return
 
-async def release_rate_slot(redis: Redis, user_id: uuid.UUID) -> None:
+    daily_key = _USER_DAILY_KEY.format(user_id=user_id)
+    daily_allowed, daily_retry_s = await take_window_quota(
+        redis,
+        daily_key,
+        max_count=settings.sos_daily_email_cap,
+        window_seconds=DAILY_WINDOW_S,
+        cost=email_count,
+    )
+    if not daily_allowed:
+        await release_window_quota(redis, burst_key, cost=1)
+        raise SosRateLimited(daily_retry_s)
+
+    global_allowed, global_retry_s = await take_window_quota(
+        redis,
+        _GLOBAL_HOURLY_KEY,
+        max_count=settings.sos_global_hourly_email_cap,
+        window_seconds=GLOBAL_HOURLY_WINDOW_S,
+        cost=email_count,
+    )
+    if not global_allowed:
+        await release_window_quota(redis, daily_key, cost=email_count)
+        await release_window_quota(redis, burst_key, cost=1)
+        raise SosRateLimited(global_retry_s)
+
+
+async def release_rate_slot(
+    redis: Redis, user_id: uuid.UUID, email_count: int = 0
+) -> None:
     await release_window_quota(redis, _RATE_KEY.format(user_id=user_id), cost=1)
+    if email_count > 0:
+        await release_window_quota(
+            redis, _USER_DAILY_KEY.format(user_id=user_id), cost=email_count
+        )
+        await release_window_quota(redis, _GLOBAL_HOURLY_KEY, cost=email_count)
 
 
 def split_contacts(contacts: Optional[list[dict[str, Any]]]) -> tuple[list[SosRecipient], int]:

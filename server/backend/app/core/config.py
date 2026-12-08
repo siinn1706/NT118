@@ -94,6 +94,8 @@ class Settings(BaseSettings):
     # Backwards-compatible aliases (e.g. other repos / old .env keys)
     smtp_pass: str | None = None  # SMTP_PASS
     from_email: str | None = None  # FROM_EMAIL
+    sos_daily_email_cap: int = 10
+    sos_global_hourly_email_cap: int = 200
 
     # Security / JWT
     secret_key: str = ""
