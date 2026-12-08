@@ -37,6 +37,12 @@ class _FakeSession:
     def __init__(self) -> None:
         self.commits = 0
 
+    async def flush(self) -> None:
+        return None
+
+    async def refresh(self, _obj) -> None:
+        return None
+
     async def commit(self) -> None:
         self.commits += 1
 
@@ -425,3 +431,79 @@ async def test_search_shape_has_no_email(client, monkeypatch):
     assert "email" not in item
     assert item["friendship_status"] == "incoming"
     assert item["request_id"] == str(request_id)
+
+
+@pytest.mark.asyncio
+async def test_send_request_cooldown_returns_409_and_allows_after_seven_days(
+    client, me, monkeypatch
+):
+    from app.exceptions import ApiException
+
+    target = SimpleNamespace(
+        id=uuid.uuid4(), username="lan_nguyen", display_name="Lan Nguyen", profile=None
+    )
+    existing = SimpleNamespace(
+        id=uuid.uuid4(),
+        requester_id=me.id,
+        addressee_id=target.id,
+        status=friends_svc.DECLINED,
+        responded_at=datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=2),
+        updated_at=datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=2),
+        created_at=NOW,
+    )
+
+    class _CooldownDb:
+        async def flush(self) -> None:
+            return None
+
+        async def refresh(self, _obj) -> None:
+            return None
+
+        async def commit(self) -> None:
+            return None
+
+    async def fake_resolve(_db, *, username=None, user_id=None):
+        return target
+
+    async def fake_pair(_db, _a, _b):
+        return existing
+
+    async def fake_load_user(_db, _uid):
+        return target
+
+    async def fake_notify(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr(friends_svc, "_resolve_target", fake_resolve)
+    monkeypatch.setattr(friends_svc, "_get_pair", fake_pair)
+    monkeypatch.setattr(friends_svc, "_load_user", fake_load_user)
+    monkeypatch.setattr(friends_svc, "notify_request_received", fake_notify)
+
+    db = _CooldownDb()
+    # Within 7 days, service raises 409 FRIEND_REQUEST_COOLDOWN and endpoint propagates it.
+    with pytest.raises(ApiException) as exc:
+        await friends_svc.send_request(db, me.id, username="lan_nguyen")
+    assert exc.value.status_code == 409
+    assert exc.value.detail["code"] == "FRIEND_REQUEST_COOLDOWN"
+
+    res = await client.post("/v1/friends/requests", json={"username": "lan_nguyen"})
+    assert res.status_code == 409
+    assert res.json()["error"]["code"] == "FRIEND_REQUEST_COOLDOWN"
+
+    # Decliner reaching out to original requester is not blocked by sender cooldown.
+    existing.requester_id = target.id
+    existing.addressee_id = me.id
+    reopened, auto = await friends_svc.send_request(db, me.id, username="lan_nguyen")
+    assert auto is False
+    assert reopened.status == friends_svc.PENDING
+    assert reopened.requester_id == me.id
+
+    # Original requester after 7 days is allowed again.
+    existing.status = friends_svc.DECLINED
+    existing.requester_id = me.id
+    existing.addressee_id = target.id
+    existing.responded_at = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(
+        days=7, seconds=5
+    )
+    res_ok = await client.post("/v1/friends/requests", json={"username": "lan_nguyen"})
+    assert res_ok.status_code == 201
