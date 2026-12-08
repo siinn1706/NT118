@@ -319,7 +319,8 @@ private fun contentMaterial(
         .clip(shape)
 }
 
-private fun fastOutlineShape(shape: Shape): Shape = when (shape) {
+/** A hardware-fast stand-in for [shape]: continuous corners become plain rounded corners of the same radius. */
+internal fun fastOutlineShape(shape: Shape): Shape = when (shape) {
     is RoundedRectangle -> RoundedCornerShape(shape.cornerRadius)
     is Capsule -> RoundedCornerShape(percent = 50)
     else -> shape
