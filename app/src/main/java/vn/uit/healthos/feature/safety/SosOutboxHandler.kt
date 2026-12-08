@@ -22,10 +22,24 @@ const val OUTBOX_TYPE_SOS_EMAIL = "sos.email"
  * reported as retryable: the alert stays queued (bounded by the outbox attempt limit) instead of being dropped.
  */
 @Singleton
-class SosOutboxHandler @Inject constructor(
+class SosOutboxHandler internal constructor(
     private val sosApi: SosApi,
     private val json: Json,
+    private val onDeliveryReported: (String, SosEmailDelivery) -> Unit,
 ) : OutboxHandler {
+
+    @Inject
+    constructor(
+        sosApi: SosApi,
+        store: SosEventStore,
+        json: Json,
+    ) : this(
+        sosApi = sosApi,
+        json = json,
+        onDeliveryReported = { eventId, delivery ->
+            store.update { SosEvents.recordEmailDelivery(it, eventId, delivery) }
+        },
+    )
 
     override suspend fun send(payloadJson: String): ApiResult<Unit> {
         val body = try {
@@ -35,8 +49,11 @@ class SosOutboxHandler @Inject constructor(
         } catch (e: IllegalArgumentException) {
             return ApiResult.Failure(ApiError(ApiError.PARSE, e.message ?: "Invalid SOS payload"))
         }
-        return when (val result = apiCall(json) { sosApi.sendSosEmail(body) }) {
-            is ApiResult.Success -> ApiResult.Success(Unit)
+        return when (val result = apiCall(json) { sosApi.sendSosEmail(body).data }) {
+            is ApiResult.Success -> {
+                onDeliveryReported(body.clientEventId, sosEmailDeliveryOf(result.data.delivery))
+                ApiResult.Success(Unit)
+            }
             is ApiResult.Failure -> ApiResult.Failure(retryWhileEndpointMissing(result.error))
         }
     }

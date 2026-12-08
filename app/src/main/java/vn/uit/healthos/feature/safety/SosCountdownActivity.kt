@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import androidx.annotation.StringRes
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -202,6 +203,14 @@ private fun SosCountdownContent(
                         textAlign = TextAlign.Center,
                     )
                     DispatchDetails(event)
+                    if (event.emailDelivery == SosEmailDelivery.UNAVAILABLE) {
+                        Text(
+                            text = stringResource(R.string.safety_sos_email_unavailable_notice),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
                     if (!event.contactsRefreshed) {
                         Text(
                             text = stringResource(R.string.safety_sos_contacts_not_refreshed),
@@ -326,8 +335,13 @@ private fun smsStatusLabel(status: SmsStatus): String = when (status) {
 }
 
 @Composable
-private fun emailStatusLabel(contact: SosContactRow, event: SosEvent): String = when {
-    contact.email.isNullOrBlank() -> stringResource(R.string.safety_status_skipped)
-    event.emailQueued -> stringResource(R.string.safety_status_email_queued)
-    else -> stringResource(R.string.safety_status_email_pending)
+private fun emailStatusLabel(contact: SosContactRow, event: SosEvent): String =
+    stringResource(emailStatusLabelRes(contact, event))
+
+@StringRes
+internal fun emailStatusLabelRes(contact: SosContactRow, event: SosEvent): Int = when {
+    contact.email.isNullOrBlank() -> R.string.safety_status_skipped
+    event.emailDelivery == SosEmailDelivery.UNAVAILABLE -> R.string.safety_status_email_unavailable
+    event.emailQueued || event.emailDelivery == SosEmailDelivery.QUEUED -> R.string.safety_status_email_queued
+    else -> R.string.safety_status_email_pending
 }

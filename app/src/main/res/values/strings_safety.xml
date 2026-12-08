@@ -31,4 +31,6 @@
     <string name="safety_missing_field_allergies">Thông tin dị ứng</string>
     <string name="safety_missing_field_chronic_conditions">Bệnh nền</string>
     <string name="safety_missing_field_medications">Thuốc đang dùng</string>
+    <string name="safety_status_email_unavailable">Chưa khả dụng</string>
+    <string name="safety_sos_email_unavailable_notice">Máy chủ chưa cấu hình gửi email cảnh báo; tin nhắn SMS vẫn được gửi trực tiếp từ điện thoại.</string>
 </resources>
