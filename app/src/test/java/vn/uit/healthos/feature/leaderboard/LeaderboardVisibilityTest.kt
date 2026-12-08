@@ -1,12 +1,18 @@
 package vn.uit.healthos.feature.leaderboard
 
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import vn.uit.healthos.core.network.ApiError
 import vn.uit.healthos.core.network.ApiResult
 
 class LeaderboardVisibilityTest {
+
+    private val json = Json {
+        ignoreUnknownKeys = true
+        coerceInputValues = true
+    }
 
     @Test
     fun `an unsent change from Settings wins over the stale server value`() = runTest {
@@ -41,5 +47,21 @@ class LeaderboardVisibilityTest {
 
         assertEquals(offline, result)
         assertEquals(0, flushes)
+    }
+
+    @Test
+    fun `a preferences reply without the field reads as hidden from boards`() {
+        val absent = json.decodeFromString(LeaderboardPreferenceDto.serializer(), "{}")
+        val nulled = json.decodeFromString(LeaderboardPreferenceDto.serializer(), """{"leaderboard_visibility":null}""")
+
+        assertEquals(LeaderboardUiState.VISIBILITY_OFF, absent.leaderboardVisibility)
+        assertEquals(LeaderboardUiState.VISIBILITY_OFF, nulled.leaderboardVisibility)
+    }
+
+    @Test
+    fun `a stored server value is kept as is`() {
+        val dto = json.decodeFromString(LeaderboardPreferenceDto.serializer(), """{"leaderboard_visibility":"friends"}""")
+
+        assertEquals("friends", dto.leaderboardVisibility)
     }
 }
