@@ -1,6 +1,6 @@
 ---
 title: "Phase 5: AI Doctor Chat"
-status: done
+status: done-with-concerns
 priority: P1
 effort: 4d
 dependencies: [1, 2]
@@ -51,8 +51,18 @@ Verified against `siinn1706/NT208_HealthOS` (`backend/app/api/v1/endpoints/conve
   - `POST /v1/conversations/{id}/messages/stream` emits SSE events `start`, `delta { text, seq }`, `ping`, `done { message_id, status, final_length }`, `aborted`, and `error`.
   - `_ai_metadata_from_stream_final` records `safety_blocked` (and RAG/usage fields) on the DB row; when `medical_safety.classify_by_rules` short-circuits an emergency, the server persists the message with `content_type = "system"` and emits `build_emergency_reply(...)` without adding a separate `emergency` boolean to the `done` SSE event.
   - Implemented `EmergencyDetector` to flag emergencies from all three signals: `content_type == "system"`, `ai_metadata.safety_blocked` / `emergency`, and the backend's exact Vietnamese/English emergency reply phrases — so both live SSE streams and reloaded history reliably show the red "Gọi 115" / "Mở SOS" banner.
-- **Attachments, voice & quick reminders**: Implemented image attachment upload (`POST /v1/conversations/uploads/image` with 1280 px downscaling), Vietnamese `SpeechRecognizer` (`vi-VN`) + `TextToSpeech`, and prefilled quick reminders (`POST /v1/reminders`). Added `RECORD_AUDIO` permission to `AndroidManifest.xml`.
+- **Voice & quick reminders**: Implemented Vietnamese `SpeechRecognizer` (`vi-VN`) + `TextToSpeech` and prefilled quick reminders (`POST /v1/reminders`). Added `RECORD_AUDIO` permission to `AndroidManifest.xml`.
+- **Image attachment (disabled)**: The upload path to `POST /v1/conversations/uploads/image` with 1280 px downscaling was written, but the attach button is hidden behind `IMAGE_ATTACH_ENABLED = false` in `ChatScreen.kt`, so users cannot attach a photo today. The reason is that the backend stores uploaded chat images but `ai_chat_stream.py` sends only the message text to the model, so an attached photo would be silently ignored.
+- **Mic interaction**: The mic is a tap-to-toggle button (`GlassIconButton(onClick = onToggleVoice)`), not the hold-to-talk mic described in task 4. The `vi-VN` speech recognition and text-to-speech code would stay the same with either button style.
 
-Verified: `./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug` passed (including `ChatStreamParserTest`).
+Verified: `./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug` passed (including `ChatStreamParserTest`). `ChatStreamParserTest` covers out-of-order `seq`, `ping`, emergency detection and error frames. The abrupt-close case from the Verification section has no unit test yet: `ChatViewModel` already calls `markStreamFailed` and sets `retryAvailable = true` when a stream ends without `done`, but no test in `app/src/test` exercises that path.
 
-Still open: on-device streaming latency check through Cloudflare tunnel, live Vietnamese voice transcription, and emergency phrase check ("đau ngực dữ dội, khó thở").
+Open decisions for the owner:
+
+- Image attachment: either record task 7 as cut for the demo (the Risks section allows it), or change the backend to forward the image to a vision model and then turn `IMAGE_ATTACH_ENABLED` on.
+- Mic: either keep tap-to-toggle and update task 4 to say so, or change the button to hold-to-talk.
+
+Still open:
+
+- On the Pixel 8: streaming latency check through the Cloudflare tunnel (first tokens in under 3 s), live Vietnamese voice transcription, and the emergency phrase check ("đau ngực dữ dội, khó thở"). These need the tunnel, which is not set up yet, and the AI worker answering through its AI proxy; `AI_PROXY_API_KEY` is currently empty in `server/infra/env/.env.master` and `server/services/ai-worker/.env`, and no chat reply from the real model has been checked yet.
+- A unit test for an SSE stream that closes without `done`, asserting the error state with Retry.

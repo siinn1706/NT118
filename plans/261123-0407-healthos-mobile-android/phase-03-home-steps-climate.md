@@ -1,6 +1,6 @@
 ---
 title: "Phase 3: Home, Steps & Climate Coach"
-status: done
+status: done-with-concerns
 priority: P1
 effort: 5d
 dependencies: [1]
@@ -61,4 +61,8 @@ Verified against `siinn1706/NT208_HealthOS` (`backend/app/api/v1/endpoints/{dash
 
 Verified: `./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug` passed (including new unit tests `StepDeltaCalculatorTest`, `ClimateCoachTest`, `VitalScoreTest`).
 
-Still open: on-device walk test and airplane-mode check on Pixel 8 Pro; optional Health Connect read if a wearable is borrowed.
+Checked on Pixel 8 on 2026-12-08 (see phase 9): with airplane mode on, a cold start rendered Home from cache with the offline label and data timestamp.
+
+Still open:
+- On-device walk test on the Pixel 8: walk about 100 steps, Home updates within a few seconds, and after sync `GET /v1/health-metrics?metric_type=steps` returns the value.
+- Optional Health Connect read of steps and heart rate, only if a wearable is borrowed. It is not built: the library is declared in `gradle/libs.versions.toml` only, and no app code uses `HealthConnectClient`.

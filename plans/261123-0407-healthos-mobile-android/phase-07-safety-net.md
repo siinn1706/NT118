@@ -20,7 +20,7 @@ Existing (verified): `GET/PATCH /v1/users/me/emergency-profile`, `POST/GET /v1/u
 - Body: `{ trigger: "fall" | "manual", lat?, lng?, accuracy_m?, occurred_at, client_event_id }`.
 - Reads the caller's `emergency_contacts`, sends one email per contact that has an email (subject "[SOS] <name> cần hỗ trợ", body: time, Google Maps link, public card URL from an active share token), as a background task.
 - Idempotent on `client_event_id`; rate limit 3 per 10 min per user; writes a security/audit event; returns `{ emailed: n, skipped_no_email: m }`.
-- Tests: `backend/tests/api/v1/test_emergency_sos_endpoint.py` (happy path with SMTP mocked at the adapter, no contacts, idempotency, rate limit, auth required).
+- Tests: `server/backend/tests/api/v1/test_emergency_sos_endpoint.py` (happy path with SMTP mocked at the adapter, no contacts, idempotency, rate limit, auth required).
 
 ## Files to create (Android)
 
@@ -41,13 +41,13 @@ Existing (verified): `GET/PATCH /v1/users/me/emergency-profile`, `POST/GET /v1/u
 ## Verification
 
 - Unit tests: `FallDetector` on recorded/synthetic traces (real fall, sitting down hard, walking, phone dropped on table) → only the fall triggers; SMS splitting for long Vietnamese text.
-- Backend: `pytest backend/tests/api/v1/test_emergency_sos_endpoint.py` passes.
+- Backend: `pytest server/backend/tests/api/v1/test_emergency_sos_endpoint.py` passes.
 - On device: test-mode drop → countdown on lock screen → cancel works; let it expire → a second phone receives the SMS with a working Maps link, the contact inbox receives the email; airplane mode with SIM signal → SMS still sent, email sent after reconnect.
 
 ## Risks
 
 - Real SMS costs and spam: in the demo use only team members' numbers; test mode is clearly labelled.
-- Pixel 8 Pro must have a SIM with SMS; email needs SMTP credentials in the laptop's backend env (never committed).
+- The Pixel 8 must have a SIM with SMS; email needs SMTP credentials in the laptop's backend env (never committed).
 - False positives → 30 s cancel window and thresholds tuned on recorded traces.
 
 ## Implementation notes (2026-11-23)
@@ -68,5 +68,9 @@ Added 2026-12-07:
 Checked on Pixel 8 on 2026-12-08: the Home confirm platter, the 5-second countdown with alarm, and cancelling from the countdown or its notification all work; a cancelled SOS sends nothing to the backend.
 
 Still open:
-- One live SOS in a quiet place: SMS delivery to the contact and the email from `POST /v1/emergency/sos` (needs SMTP on the backend).
-- Cushion-drop test mode, lock-screen tile and widget on the device.
+- One live SOS in a quiet place: SMS delivery to a second phone with a working Maps link, and the email from `POST /v1/emergency/sos` in the contact's inbox. `SMTP_USER` and `SMTP_PASSWORD` are still empty in the backend env, so the email cannot be sent yet.
+- Cushion-drop test mode on the device: countdown on the lock screen, then cancel. Fall detection is so far covered only by `FallDetectorTest`.
+- The Quick Settings emergency card tile on the lock screen and the Glance widget with its SOS button, checked on the device.
+- Airplane mode with SIM signal: the SMS still goes out and the email is sent from the outbox after reconnecting. The outbox path is covered by `SosOutboxHandlerTest` only; the 2026-12-08 offline pass covered water, doses and meals, not SOS.
+- A unit test for splitting long Vietnamese SMS text. `SosSmsFormatterTest` checks the message content and `SmsStatusTest` checks how per-part results combine, but no test checks the split itself, which is delegated to `SmsManager.divideMessage`.
+- A recorded run of `pytest server/backend/tests/api/v1/test_emergency_sos_endpoint.py`; the file has 13 tests, but no note or commit records the result.

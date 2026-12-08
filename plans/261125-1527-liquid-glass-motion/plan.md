@@ -1,6 +1,6 @@
 # Kế hoạch: chuyển động Liquid Glass cho HealthOS
 
-Trạng thái: chờ duyệt. Nhánh: `feat/liquid-glass-ui`. Ngày lập: 25/11/2026.
+Trạng thái: xong nhưng còn việc mở. Phase 0 đến 5 đã xong phần code; phase 2 đến 5 đã kiểm tra trên Pixel 8 ngày 08/12/2026. Còn chờ đo thời lượng mở và đóng theo khung hình, quay thêm một số video, chạy TalkBack trên máy và hai quyết định của chủ dự án (xem mục 8). Nhánh: `feat/liquid-glass-ui`, PR #2 (đang mở). Ngày lập: 25/11/2026.
 
 ## 1. Mục tiêu
 
@@ -9,8 +9,8 @@ Liquid Glass của Apple là chất liệu kính và chuyển động được t
 Mục tiêu của đợt này là cho các bề mặt kính xuất hiện, nhập vào nhau, tách ra và đổi hình theo đúng nhịp của iOS 26. Thông số được đo theo các dự án đã hiệu chỉnh với iOS thật, không tự đặt.
 
 **Tiêu chí hoàn thành:**
-- Mỗi tương tác ở mục 4 có video quay từ máy ảo.
-- Thời lượng mở và đóng nằm trong khoảng ±15 % so với bảng thông số ở mục 3.
+- Mỗi tương tác ở mục 4 có video quay trên máy. Các video đã quay đều quay trên điện thoại thật, không phải máy ảo (đợt kiểm tra 08/12/2026 dùng Pixel 8); một số tương tác vẫn chưa có video (xem mục 8).
+- Thời lượng mở và đóng nằm trong khoảng ±15 % so với bảng thông số ở mục 3. Chưa đạt: hiện mới có unit test giải tích cho phần lò xo và một lần đo bảng mở trên máy thật ở phase 1, chưa đo thời lượng mở và đóng của bảng, menu, hộp thoại và thanh tab theo khung hình.
 
 ## 2. Những gì Apple và cộng đồng đã làm (nguồn ở cuối)
 
@@ -64,19 +64,19 @@ Tính năng mới, backend, widget. Các tính năng đó đã nằm sẵn trên
 
 ## 5. Các phase
 
-| Phase | Nội dung | Thời gian ước tính | Nghiệm thu |
-|---|---|---|---|
-| 0 | Sửa hai lỗi còn lại: viên SOS hiện "SOS SOS", biểu tượng thanh trạng thái không đổi màu theo theme tối của app. Commit và push để PR có bản mới nhất. | 20 phút | Ảnh chụp sáng và tối |
-| 1 | Nền tảng chuyển động (mục 4.1), kèm unit test cho phần toán lò xo: thời gian ổn định và độ vọt quá khớp bảng ±15 %. | 3–4 giờ | Test qua; trang demo trong Thư viện giao diện |
-| 2 | Thanh tab thu gọn và nhập SDF (mục 4.2). | 2–3 giờ | Video cuộn Home: thu gọn và nở lại |
-| 3 | Menu, bảng và hộp thoại đổi hình từ nút (mục 4.3). | 3 giờ | Video mở và đóng; đo thời lượng theo khung hình |
-| 4 | Nhóm nút trên thanh công cụ và chuyển màn (mục 4.4 và 4.5). | 3 giờ | Video |
-| 5 | Kính thích nghi (mục 4.6) và hoàn thiện giảm chuyển động / giảm trong suốt. | 2 giờ | Video nền sáng/tối; video bật giảm chuyển động |
+| Phase | Nội dung | Thời gian ước tính | Nghiệm thu | Trạng thái |
+|---|---|---|---|---|
+| 0 | Sửa hai lỗi còn lại: viên SOS hiện "SOS SOS", biểu tượng thanh trạng thái không đổi màu theo theme tối của app. Commit và push để PR có bản mới nhất. | 20 phút | Ảnh chụp sáng và tối | Xong |
+| 1 | Nền tảng chuyển động (mục 4.1), kèm unit test cho phần toán lò xo: thời gian ổn định và độ vọt quá khớp bảng ±15 %. | 3–4 giờ | Test qua; trang demo trong Thư viện giao diện | Xong |
+| 2 | Thanh tab thu gọn và nhập SDF (mục 4.2). | 2–3 giờ | Video cuộn Home: thu gọn và nở lại | Xong (còn chờ đo thời lượng thu gọn và nở lại theo khung hình) |
+| 3 | Menu, bảng và hộp thoại đổi hình từ nút (mục 4.3). | 3 giờ | Video mở và đóng; đo thời lượng theo khung hình | Xong (còn chờ video GlassDialog mọc từ nút, đo thời lượng theo khung hình, và quyết định về cổ SDF giữa nút và bảng) |
+| 4 | Nhóm nút trên thanh công cụ và chuyển màn (mục 4.4 và 4.5). | 3 giờ | Video | Xong (còn chờ video nút làm mới quay rồi tách, đo thời lượng theo khung hình, và quyết định về shared bounds cho thẻ nhịp tim trên Home) |
+| 5 | Kính thích nghi (mục 4.6) và hoàn thiện giảm chuyển động / giảm trong suốt. | 2 giờ | Video nền sáng/tối; video bật giảm chuyển động | Xong (còn chờ video kính thanh tab đổi tone khi nội dung phía sau chuyển từ sáng sang tối, và video chế độ giảm trong suốt) |
 
 Sau mỗi phase sẽ có:
-- Quay màn hình máy ảo bằng `adb screenrecord`, cắt khung hình để đo thời lượng, và gửi video cho bạn.
+- Quay màn hình trên máy bằng `adb screenrecord` (thực tế đã quay trên điện thoại thật, đợt 08/12/2026 dùng Pixel 8), cắt khung hình để đo thời lượng, và gửi video cho bạn.
 - Commit riêng cho phase đó.
-- Push lên PR 1.
+- Push lên PR #2. PR 1 đã được merge ngày 24/11/2026, trước khi đợt này bắt đầu.
 
 Mỗi phase dừng lại chờ bạn xem video trước khi sang phase sau.
 
@@ -151,7 +151,7 @@ Nguyên nhân và cách sửa:
 - **Chuyển tab:** NavHost trước đây dùng fade mặc định 700 ms. Giờ là crossfade 150 ms, và các tab hiện dữ liệu đã lưu ngay (snapshot_cache trong Room, dữ liệu được coi là mới trong 60 giây).
 - **R8:** đã thêm keep rule cho constructor của ActionCallback của widget, vì R8 xóa chúng làm nút widget crash. Kho token mã hóa vẫn giữ phiên sau 4 lần đóng hẳn app.
 
-### Phase 2: thanh tab thu gọn và nhập SDF (xong phần code, chưa quay video)
+### Phase 2: thanh tab thu gọn và nhập SDF (xong, còn việc mở)
 - Tín hiệu cuộn dùng chung nằm ở `core/designsystem/motion/CollapsingChrome.kt`. AppNavHost gắn một `nestedScroll` quanh toàn bộ màn hình, nên không màn tab nào phải tự theo dõi hướng cuộn.
 - Có hysteresis: cuộn xuống 48 dp thì thu gọn, cuộn lên 32 dp thì nở lại, đổi hướng thì đếm lại từ đầu. Thanh tự nở lại khi màn hình kéo chạm đỉnh, khi đổi tab, khi quay về từ màn con, hoặc khi chạm vào viên thu gọn.
 - `navigation/BottomBar.kt` có ba dạng: thanh đầy đủ (giữ nguyên như cũ), dạng đang đổi hình, và viên kính 72 dp ở mép đầu chỉ còn icon tab đang chọn. Viên này có nhãn TalkBack và vùng chạm lớn hơn 48 dp.
@@ -163,9 +163,10 @@ Nguyên nhân và cách sửa:
 - Hiệu năng: chỉ đổi dạng mới recompose, giá trị animation chỉ đọc trong draw và layer. Khi đứng yên không có khung vẽ thêm. Dạng đang đổi hình chỉ lấy mẫu backdrop trong lúc lò xo chạy. Layout của thanh không đổi kích thước nên khoảng chừa dưới màn hình giữ nguyên.
 - Khi bật giảm chuyển động, thanh nhảy thẳng giữa hai dạng.
 - Đã kiểm tra: `assembleDebug`, `testDebugUnitTest` (thêm 14 test trong `CollapsingChromeTest`) và `lintDebug` đều BUILD SUCCESSFUL.
-- Còn chờ: video cuộn Home và đo `dumpsys gfxinfo` trên máy, vì lần này không có máy ảo hay điện thoại.
+- Video cuộn Home và số đo `dumpsys gfxinfo` khi cuộn đã có trong mục kiểm tra trên Pixel 8 bên dưới.
+- Còn chờ: đo thời lượng thu gọn và nở lại theo khung hình để so với bảng ở mục 3.
 
-### Phase 3: menu, bảng và hộp thoại mọc ra từ nút (xong phần code, chưa quay video)
+### Phase 3: menu, bảng và hộp thoại mọc ra từ nút (xong, còn việc mở)
 - Phần dùng chung nằm ở `core/designsystem/motion/OriginMorph.kt`:
   - `GlassMorphAnchor` ghi nhớ vị trí nút kích hoạt. Vị trí chỉ được tính khi bắt đầu đổi hình, nên nút nằm trong nội dung cuộn không tốn gì khi cuộn.
   - Các hàm hình học: dịch theo đường cong chữ J, tỉ lệ bảng (dùng chung với `GlassMorphController`), độ hiện của chữ, và chỗ đặt menu cạnh nút. Menu mở xuống dưới nếu đủ chỗ, không thì mở lên trên, và luôn nằm trong màn hình.
@@ -187,12 +188,12 @@ Nguyên nhân và cách sửa:
 - Giảm chuyển động: bảng nằm yên tại chỗ và kính hiện dần trong 150 ms, giống cách `GlassMorphController` đang làm. Nút không giật.
 - Hiệu năng: giá trị animation chỉ được đọc trong layer và draw, và chỉ đổi trạng thái mở hoặc đóng mới recompose. Kính lấy mẫu nền chỉ khi bảng đang hiện. Màn hình đứng yên không có khung vẽ thêm.
 - Từ Android 12 trở xuống, `glassMaterialize` dùng đường dự phòng sẵn có.
-- Chưa làm: cổ SDF nối giữa nút và bảng. Nút nằm trong màn hình còn bảng nằm trong overlay, nên không vẽ chung một vùng SDF được.
+- Chưa làm: cổ SDF nối giữa nút và bảng. Nút nằm trong màn hình còn bảng nằm trong overlay, nên không vẽ chung một vùng SDF được. Đây là quyết định còn mở của chủ dự án (xem mục 8), chưa phải mục đã cắt.
 - Đã kiểm tra: `assembleDebug`, `testDebugUnitTest` (thêm 11 test trong `OriginMorphTest`) và `lintDebug` đều BUILD SUCCESSFUL.
-- Còn chờ: video mở và đóng, đo thời lượng theo khung hình và đo `dumpsys gfxinfo` trên máy, vì lần này không có máy ảo hay điện thoại.
+- Video menu "+" và bảng SOS cùng số đo `dumpsys gfxinfo` khi mở và đóng menu "+" đã có trong mục kiểm tra trên Pixel 8 bên dưới.
+- Còn chờ: video `GlassDialog` mọc từ nút và thu về nút, và đo thời lượng mở và đóng của bảng, menu và hộp thoại theo khung hình để so với ngưỡng ±15 %.
 
-
-### Phase 4: nhóm nút trên thanh công cụ và chuyển màn (xong phần code, chưa quay video)
+### Phase 4: nhóm nút trên thanh công cụ và chuyển màn (xong, còn việc mở)
 - Nhóm nút trên thanh công cụ (`core/designsystem/component/GlassToolbar.kt`, hình học ở `core/designsystem/motion/ToolbarSplit.kt`):
   - Khi đứng yên, cả nhóm vẫn là một viên kính, lấy mẫu backdrop một lần như trước.
   - Nút ở đầu hoặc cuối nhóm tách ra thành viên tròn riêng khi đang bận (nút làm mới quay trong lúc tải lại) hoặc khi menu của nó đang mở. Trong lúc tách, nhóm và nút được vẽ chung bằng `GlassMorphPair`: nút trượt ra ngoài 10 dp qua cổ SDF, xong việc thì nhập lại. Bán kính nhập bằng 0 khi đứng yên và tối đa 28 dp ở giữa hành trình.
@@ -203,14 +204,15 @@ Nguyên nhân và cách sửa:
   - Màn con mọc ra từ thẻ được chạm, khi quay lại thì thu về thẻ đó. Nút quay lại hình tròn cũng đổi hình từ chính thẻ. Lò xo: mở dùng OpenPlatter, thu về dùng ClosePlatter.
   - Đã gắn: Home (thẻ bước chân sang Bảng xếp hạng) và Tôi (các dòng Bạn bè, Bảng xếp hạng, An toàn, Đo nhịp tim, Cài đặt).
   - Khóa có kèm route của màn gốc, nên khi crossfade giữa hai tab, thẻ của hai tab không đổi hình sang nhau. Đổi tab vẫn là crossfade 150 ms; riêng các màn mọc từ thẻ dùng crossfade 420 ms.
-  - Thẻ nhịp tim trên Home chưa gắn, vì nút "Đo nhịp tim" trong hàng thao tác nhanh mở cùng màn đó và màn con sẽ mọc nhầm từ thẻ.
+  - Thẻ nhịp tim trên Home chưa gắn, vì nút "Đo nhịp tim" trong hàng thao tác nhanh mở cùng màn đó và màn con sẽ mọc nhầm từ thẻ. Hiện trên Home chỉ thẻ bước chân có shared bounds. Làm hay bỏ phần này là quyết định còn mở của chủ dự án (xem mục 8).
 - Giảm chuyển động: nút không quay, tách và nhập nhảy thẳng, màn con chỉ crossfade như cũ.
 - Hiệu năng: giá trị animation chỉ đọc trong layer và draw, chỉ đổi giữa dạng gộp và dạng tách mới recompose. Khi đứng yên không có khung vẽ thêm. Shared bounds chỉ vẽ trong overlay trong lúc chuyển màn. `SharedTransitionLayout` bật lookahead cho cây màn hình, nên cần đo lại khi cuộn và chuyển tab trên máy.
 - Từ Android 12 trở xuống, `GlassMorphPair` dùng đường hình học sẵn có.
 - Đã kiểm tra: `assembleDebug`, `testDebugUnitTest` (thêm 7 test trong `ToolbarSplitTest` và 1 test trong `SharedBoundsTest`) và `lintDebug` đều BUILD SUCCESSFUL.
-- Còn chờ: video tách nút và chuyển màn, đo thời lượng theo khung hình và đo `dumpsys gfxinfo` trên máy, vì lần này không có máy ảo hay điện thoại.
+- Video mở màn An toàn từ màn Tôi, video nút "+" tách khỏi nhóm khi menu mở, và số đo `dumpsys gfxinfo` khi cuộn, đổi tab và chuyển màn đã có trong mục kiểm tra trên Pixel 8 bên dưới.
+- Còn chờ: video nút làm mới quay rồi tách khỏi nhóm trong lúc tải lại, và đo thời lượng tách nút và chuyển màn theo khung hình.
 
-### Phase 5: kính thích nghi và hoàn thiện giảm chuyển động / giảm trong suốt (xong phần code, chưa quay video)
+### Phase 5: kính thích nghi và hoàn thiện giảm chuyển động / giảm trong suốt (xong, còn việc mở)
 - Kính thanh tab tự đổi sáng hoặc tối theo nội dung phía sau (`core/designsystem/motion/AdaptiveGlassTone.kt`, gắn ở `navigation/BottomBar.kt` và `navigation/AppNavHost.kt`):
   - Chỉ lấy mẫu khi có yêu cầu: mỗi bước cuộn làm nội dung dưới thanh di chuyển (một `nestedScroll` quan sát quanh khối màn hình, không tiêu thụ cuộn), khi thanh đổi dạng, khi thanh hiện lại, và một lần sau khi chuyển màn 750 ms. Nhiều nhất 4 lần mỗi giây, cộng một lần cuối khi nội dung dừng. Màn hình đứng yên không lấy mẫu và không có khung vẽ thêm.
   - Mỗi lần lấy mẫu chỉ vẽ vùng backdrop nằm ngay sau thanh (cả thanh, hoặc riêng viên thu gọn) vào một bitmap phần cứng 16×4 rồi đọc lại. Không invalidate gì trên màn hình.
@@ -224,7 +226,8 @@ Nguyên nhân và cách sửa:
   - Menu, bảng và hộp thoại vẫn dùng đường giảm chuyển động sẵn có của `GlassMorphController` (đứng yên, kính hiện dần 150 ms, nút không giật).
 - Giảm trong suốt: đã rà lại, mọi bề mặt mới của phase 2 đến 4 đều đi qua `glassRendering`, nên tự dùng chất liệu đục.
 - Đã kiểm tra: `assembleDebug`, `testDebugUnitTest` (thêm 14 test trong `AdaptiveGlassToneTest`: hysteresis, tính L*, giãn cách lấy mẫu, không lấy mẫu khi không có yêu cầu) và `lintDebug` đều BUILD SUCCESSFUL.
-- Còn chờ: video nền sáng/tối và video bật giảm chuyển động, đo `dumpsys gfxinfo` khi cuộn (đặc biệt chi phí mỗi lần lấy mẫu trên luồng chính), vì lần này không có máy ảo hay điện thoại.
+- Video giao diện sáng, video bật giảm chuyển động và số đo `dumpsys gfxinfo` khi cuộn Home có lấy mẫu tone kính đã có trong mục kiểm tra trên Pixel 8 bên dưới.
+- Còn chờ: video kính thanh tab đổi tone khi nội dung phía sau chuyển từ sáng sang tối, và video chế độ giảm trong suốt.
 
 ### Kiểm tra trên Pixel 8 (08/12/2026)
 Đo bằng `dumpsys gfxinfo` trên Pixel 8 (Android 17, màn hình 120 Hz), bản benchmark có R8 và baseline profile, dữ liệu từ backend chạy trên máy dev.
@@ -248,3 +251,14 @@ Nguyên nhân và cách sửa:
 - Giao diện sáng: kính thanh tab và viên thu gọn chuyển sang tone sáng theo nội dung phía sau.
 - Giảm chuyển động (đặt tạm `animator_duration_scale` bằng 0 rồi trả lại): menu "+" nằm đúng chỗ 100 ms sau khi bấm, không bay ra; thanh tab chuyển thẳng sang viên thu gọn.
 - Video đã quay (không đưa vào repo): thanh tab thu gọn, menu "+", bảng SOS, mở màn An toàn, giao diện sáng, giảm chuyển động.
+
+## 8. Việc còn mở (cập nhật 08/12/2026)
+
+Cần làm trên Pixel 8:
+- Đo thời lượng mở và đóng theo khung hình (quay bằng `adb screenrecord` rồi đếm khung) cho bảng, menu, hộp thoại và thanh tab, so với ngưỡng ±15 % ở mục 3. Hiện mới có unit test giải tích cho phần lò xo và một lần đo bảng mở trên máy thật ở phase 1.
+- Quay thêm các video còn thiếu: `GlassDialog` mọc từ nút, nút làm mới quay rồi tách khỏi nhóm, kính thanh tab đổi tone khi nội dung phía sau chuyển từ sáng sang tối, và chế độ giảm trong suốt.
+- Bật TalkBack chạy thử trên máy. Các nhãn TalkBack nêu ở phase 2 đến 4 mới chỉ được rà trong code.
+
+Quyết định còn mở của chủ dự án (chưa làm, cũng chưa cắt):
+- Cổ SDF nối giữa nút kích hoạt và bảng hoặc menu khi đổi hình. Nút nằm trong màn hình còn bảng nằm trong overlay, nên muốn làm thì phải vẽ hai bề mặt trong cùng một vùng.
+- Shared bounds cho thẻ nhịp tim trên Home. Nút "Đo nhịp tim" ở hàng thao tác nhanh mở cùng màn đó, nên cần chọn cách tách khóa hoặc bỏ phần này.

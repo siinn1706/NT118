@@ -1,6 +1,6 @@
 ---
 title: "Phase 8: Camera Heart Rate"
-status: done
+status: done-with-concerns
 priority: P1
 effort: 4d
 dependencies: [1, 3]
@@ -35,7 +35,7 @@ CameraX `ImageAnalysis` at 30 fps, torch on, AE/AWB locked through `Camera2Inter
 
 ## Risks
 
-- Pixel 8 Pro has several rear cameras; the finger must cover the main lens and the flash — the guide screen shows exactly where.
+- The Pixel 8 has two rear cameras; the finger must cover the main lens and the flash — the guide screen shows exactly where.
 - Torch heats the lens on long sessions → cap one measurement at 30 s.
 - Clearly labelled "không thay thế thiết bị y tế"; no SpO2 or blood pressure claims.
 
@@ -47,4 +47,6 @@ CameraX `ImageAnalysis` at 30 fps, torch on, AE/AWB locked through `Camera2Inter
 
 Verified: `./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug` passed (including `PpgSignalProcessorTest` covering 72 ± 2 BPM synthetic sine with noise & drift, flat signal rejection, motion-spike rejection, and uncovered-lens detection).
 
-Still open: collecting the 20 real paired readings against a fingertip pulse oximeter on Pixel 8 Pro and running `python tools/ppg_validation.py`.
+Still open:
+- The on-device check: 3 readings, each within ±5 BPM of a fingertip pulse oximeter, on the Pixel 8.
+- The 20 real paired readings (2 people × 10) against the oximeter, then `python tools/ppg_validation.py` for MAE, MAPE and the Bland–Altman PNG. `docs/ppg-validation.csv` still holds only its header row and no Bland–Altman image exists yet, so there are no validation results to report.

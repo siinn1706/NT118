@@ -1,6 +1,6 @@
 ---
 title: "Phase 4: Meals Snap"
-status: done
+status: done-with-concerns
 priority: P1
 effort: 4d
 dependencies: [1, 2]
@@ -48,9 +48,9 @@ Verified against `siinn1706/NT208_HealthOS` (`backend/app/api/v1/endpoints/{meal
   - `POST /v1/meals/analyze-photo` (multipart `image` + optional `name`) returns a **bare** `AnalysisJobResponse { job_id, status, meal_id }` (202, not wrapped in `DataEnvelope`) and already persists a `Meal` row with its uploaded `image_url`.
   - `GET /v1/meals/analyze-photo/{job_id}` returns bare `AnalysisJobResponse { job_id, status ("pending"|"processing"|"analyzed"|"failed"), meal_id, nutrition_result, result, error }`.
   - `nutrition_result` carries `dish_name`, `calories`, `protein_g`, `carbs_g`, `fat_g`, `portion_options: list[dict]`, `ingredients: list[dict]`, and `warnings`. Saving the reviewed result updates that meal in place via `PATCH /v1/meals/{meal_id}` (keeping the server `image_url`), while discarding calls `DELETE /v1/meals/{meal_id}`.
-- **Offline manual entry**: Manual creation sends `Idempotency-Key` to `POST /v1/meals` (`MealCreateBody`). On retryable network failure it stores a local `PendingMealEntity` (Room v3) and enqueues `meal.create` in the outbox (`MealOutboxHandler`), displaying the meal immediately with a "pending sync" badge and clearing it once synced.
+- **Offline manual entry**: Manual creation sends `Idempotency-Key` to `POST /v1/meals` (`MealCreateBody`). On retryable network failure it stores a local `PendingMealEntity` (added in Room v3; the schema is now at v7) and enqueues `meal.create` in the outbox (`MealOutboxHandler`), displaying the meal immediately with a "pending sync" badge and clearing it once synced.
 - **Dependencies & manifest**: Added CameraX (`camera-camera2`, `camera-lifecycle`, `camera-view`) from the version catalog to `app/build.gradle.kts` and `CAMERA` permission to `AndroidManifest.xml`.
 
 Verified: `./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug` passed (including new unit tests `MealPhotoPollerTest` and `MealOutboxHandlerTest`).
 
-Still open: on-device photo snap test against the laptop AI worker (warm-up and < 15 s turnaround).
+Still open: the on-device photo snap test on the Pixel 8 against the laptop AI worker (warm-up, detections in under 15 s, and the saved meal appearing in the list and in Home calories). The 2026-12-08 Pixel 8 run covered only an offline manual meal entry, not a photo snap.
