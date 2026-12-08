@@ -13,6 +13,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.serialization.json.Json
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -74,15 +75,32 @@ class SafetyViewModelTest {
                 )
             }
         }
+        override suspend fun clearCachedCard() {
+            _state.update {
+                it.copy(
+                    cardFullName = "",
+                    cardBloodType = "",
+                    cardAllergies = "",
+                    cardConditions = "",
+                    cardPrimaryContactName = "",
+                    cardPrimaryContactPhone = "",
+                )
+            }
+        }
     }
 
     private class FakeSosApi : SosApi {
         var ownerView: EmergencyProfileOwnerViewDto = EmergencyProfileOwnerViewDto()
+        var patchHandler: (EmergencyProfileUpdateBody) -> EmergencyProfileOwnerViewDto = { body ->
+            ownerView.copy(isPublished = body.isPublished ?: ownerView.isPublished)
+        }
+        var mintHandler: (EmergencyShareTokenCreateBody) -> DataEnvelope<EmergencyShareTokenWithSecretDto> = {
+            error("unused")
+        }
 
         override suspend fun getEmergencyProfile() = DataEnvelope(ownerView)
-        override suspend fun patchEmergencyProfile(body: EmergencyProfileUpdateBody) = DataEnvelope(ownerView)
-        override suspend fun mintToken(body: EmergencyShareTokenCreateBody): DataEnvelope<EmergencyShareTokenWithSecretDto> =
-            error("unused")
+        override suspend fun patchEmergencyProfile(body: EmergencyProfileUpdateBody) = DataEnvelope(patchHandler(body))
+        override suspend fun mintToken(body: EmergencyShareTokenCreateBody) = mintHandler(body)
         override suspend fun listTokens() = DataEnvelope(emptyList<EmergencyShareTokenDto>())
         override suspend fun revokeToken(tokenId: String) = DataEnvelope(emptyList<EmergencyShareTokenDto>())
         override suspend fun sendSosEmail(body: SosEmailRequestBody) = DataEnvelope(SosEmailResultDto())
@@ -125,5 +143,127 @@ class SafetyViewModelTest {
         vm.toggleShowCardOnLockScreen(false)
         advanceUntilIdle()
         assertFalse(vm.state.value.local.showCardOnLockScreen)
+    }
+
+    @Test
+    fun `unpublished card is not cached and clears any previously cached card`() = runTest {
+        val sampleCard = PublicEmergencyCardDto(
+            fullName = "Nguyen Van A",
+            bloodType = "O+",
+            allergies = listOf("Penicillin"),
+            chronicConditions = listOf("Asthma"),
+            emergencyContacts = listOf(PublicEmergencyContactDto(name = "Lan", phone = "0901234567")),
+        )
+        val store = FakeSafetyStore(
+            SafetyLocalState(
+                cardFullName = "Old Name",
+                cardBloodType = "A+",
+                cardAllergies = "Dust",
+                cardConditions = "Diabetes",
+                cardPrimaryContactName = "Old",
+                cardPrimaryContactPhone = "0999",
+            ),
+        )
+        val api = FakeSosApi().apply {
+            ownerView = EmergencyProfileOwnerViewDto(isPublished = false, card = sampleCard)
+        }
+        val vm = SafetyViewModel(
+            sosApi = api,
+            fetchContacts = { emptyList() },
+            safetyStore = store,
+            isSosActive = { false },
+            json = json,
+            nowMs = { 1_000L },
+        )
+        advanceUntilIdle()
+
+        assertEquals("", vm.state.value.local.cardFullName)
+        assertEquals("", vm.state.value.local.cardBloodType)
+        assertEquals("", vm.state.value.local.cardAllergies)
+        assertEquals("", vm.state.value.local.cardConditions)
+        assertEquals("", vm.state.value.local.cardPrimaryContactName)
+        assertEquals("", vm.state.value.local.cardPrimaryContactPhone)
+    }
+
+    @Test
+    fun `published card is cached and cleared once unpublished`() = runTest {
+        val sampleCard = PublicEmergencyCardDto(
+            fullName = "Nguyen Van A",
+            bloodType = "O+",
+            allergies = listOf("Penicillin"),
+            chronicConditions = listOf("Asthma"),
+            emergencyContacts = listOf(PublicEmergencyContactDto(name = "Lan", phone = "0901234567")),
+        )
+        val store = FakeSafetyStore()
+        val api = FakeSosApi().apply {
+            ownerView = EmergencyProfileOwnerViewDto(isPublished = true, card = sampleCard)
+        }
+        val vm = SafetyViewModel(
+            sosApi = api,
+            fetchContacts = { emptyList() },
+            safetyStore = store,
+            isSosActive = { false },
+            json = json,
+            nowMs = { 1_000L },
+        )
+        advanceUntilIdle()
+
+        assertEquals("Nguyen Van A", vm.state.value.local.cardFullName)
+        assertEquals("O+", vm.state.value.local.cardBloodType)
+        assertEquals("Penicillin", vm.state.value.local.cardAllergies)
+        assertEquals("Asthma", vm.state.value.local.cardConditions)
+        assertEquals("Lan", vm.state.value.local.cardPrimaryContactName)
+        assertEquals("0901234567", vm.state.value.local.cardPrimaryContactPhone)
+
+        api.ownerView = api.ownerView.copy(isPublished = false)
+        vm.refresh()
+        advanceUntilIdle()
+
+        assertEquals("", vm.state.value.local.cardFullName)
+        assertEquals("", vm.state.value.local.cardBloodType)
+        assertEquals("", vm.state.value.local.cardPrimaryContactPhone)
+    }
+
+    @Test
+    fun `publishing during QR mint caches the newly published card`() = runTest {
+        val sampleCard = PublicEmergencyCardDto(
+            fullName = "Nguyen Van A",
+            bloodType = "B+",
+            emergencyContacts = listOf(PublicEmergencyContactDto(name = "Minh", phone = "0911222333")),
+        )
+        val store = FakeSafetyStore()
+        val api = FakeSosApi().apply {
+            ownerView = EmergencyProfileOwnerViewDto(isPublished = false, card = sampleCard)
+            patchHandler = { body ->
+                ownerView.copy(isPublished = body.isPublished ?: false)
+            }
+            mintHandler = {
+                DataEnvelope(
+                    EmergencyShareTokenWithSecretDto(
+                        tokenMeta = EmergencyShareTokenDto(id = "t1", label = QrTokenPolicy.APP_TOKEN_LABEL),
+                        token = "secret",
+                        shareUrl = "https://healthos.example/e/secret",
+                    ),
+                )
+            }
+        }
+        val vm = SafetyViewModel(
+            sosApi = api,
+            fetchContacts = { emptyList() },
+            safetyStore = store,
+            isSosActive = { false },
+            json = json,
+            nowMs = { 1_000L },
+        )
+        advanceUntilIdle()
+        assertEquals("", vm.state.value.local.cardFullName)
+
+        vm.ensureEmergencyQrToken()
+        advanceUntilIdle()
+
+        assertTrue(vm.state.value.isPublished)
+        assertEquals("Nguyen Van A", vm.state.value.local.cardFullName)
+        assertEquals("B+", vm.state.value.local.cardBloodType)
+        assertEquals("0911222333", vm.state.value.local.cardPrimaryContactPhone)
     }
 }
