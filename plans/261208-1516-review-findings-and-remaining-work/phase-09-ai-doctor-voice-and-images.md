@@ -33,3 +33,7 @@ One per step (4), plus OpenAPI update.
 ## Verification
 - `pytest` for the stream tests; `./gradlew testDebugUnitTest --tests '*Chat*'`
 - On device (owner): needs `AI_PROXY_API_KEY`.
+
+## Status Note
+- Status `completed` covers code and automated tests only: all four steps plus the OpenAPI update are on `work/app-b`, and review follow-ups are fixed (the mic no longer sticks after a quick tap or empty result, `AI_VISION_ENABLED` is a backend setting readable from `backend/.env`, message-URL attachments must live in the documents bucket, attachment ids are capped at 255 characters, the vision-off note no longer names the setting).
+- On-device checks still remain for the owner: hold-to-talk on a real recognizer (quick tap, silence, drag-away cancel, TalkBack toggle), an attached photo answered by the vision model with `AI_PROXY_API_KEY` set, and the text-only reply with `AI_VISION_ENABLED=false`.
