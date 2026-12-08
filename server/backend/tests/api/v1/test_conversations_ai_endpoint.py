@@ -296,3 +296,89 @@ async def test_stream_message_maps_non_member_to_forbidden(monkeypatch):
 
     assert exc_info.value.status_code == 403
     assert exc_info.value.detail["code"] == "CHAT_FORBIDDEN"
+
+
+@pytest.mark.asyncio
+async def test_stream_message_rejects_foreign_attachment_with_403(monkeypatch):
+    conversation_id = uuid.uuid4()
+    user_id = uuid.uuid4()
+    other_user_id = uuid.uuid4()
+    db = _FakeDb(_ScalarResult(SimpleNamespace(id=conversation_id, type=ConversationTypeEnum.AI)))
+
+    async def fake_assert_member(*_args, **_kwargs):
+        return None
+
+    async def fail_send_message(*_args, **_kwargs):
+        raise AssertionError("send_message must not be called for unauthorized attachment")
+
+    def fail_stream(*_args, **_kwargs):
+        raise AssertionError("stream_assistant_response must not be called for unauthorized attachment")
+
+    monkeypatch.setattr(conv_ep.chat_svc, "assert_member", fake_assert_member)
+    monkeypatch.setattr(conv_ep.chat_svc, "send_message", fail_send_message)
+    monkeypatch.setattr(conv_ep, "stream_assistant_response", fail_stream)
+
+    foreign_id = f"chat-images/{other_user_id}/{conversation_id}/{uuid.uuid4()}.jpg"
+    with pytest.raises(HTTPException) as exc_info:
+        await conv_ep.stream_message(
+            conversation_id,
+            conv_ep.SendMessageBody(content="Check this", attachment_ids=[foreign_id]),
+            SimpleNamespace(),
+            SimpleNamespace(id=user_id, profile=SimpleNamespace(preferred_language="en")),
+            db,
+        )
+
+    assert exc_info.value.status_code == 403
+    assert exc_info.value.detail["code"] == "CHAT_ATTACHMENT_FORBIDDEN"
+
+
+@pytest.mark.asyncio
+async def test_stream_message_forwards_owned_image_parts_to_stream(monkeypatch):
+    conversation_id = uuid.uuid4()
+    user_id = uuid.uuid4()
+    bot_id = uuid.uuid4()
+    user_message_id = uuid.uuid4()
+    own_id = f"chat-images/{user_id}/{conversation_id}/{uuid.uuid4()}.png"
+    db = _FakeDb(_ScalarResult(SimpleNamespace(id=conversation_id, type=ConversationTypeEnum.AI)))
+    captured: dict[str, object] = {}
+
+    async def fake_assert_member(*_args, **_kwargs):
+        return None
+
+    async def fake_send_message(*_args, **_kwargs):
+        return SimpleNamespace(id=user_message_id)
+
+    async def fake_ensure_ai_bot_member(*_args, **_kwargs):
+        return bot_id
+
+    async def fake_load_vision_image_parts(authorized):
+        captured["authorized"] = authorized
+        return [{"type": "image_url", "image_url": {"url": "data:image/png;base64,AAAA"}}]
+
+    def fake_stream_assistant_response(**kwargs):
+        captured.update(kwargs)
+
+        async def generator():
+            yield "event: done\ndata: {}\n\n"
+
+        return generator()
+
+    monkeypatch.setattr(conv_ep.chat_svc, "assert_member", fake_assert_member)
+    monkeypatch.setattr(conv_ep.chat_svc, "send_message", fake_send_message)
+    monkeypatch.setattr(conv_ep.ai_bot, "ensure_ai_bot_member", fake_ensure_ai_bot_member)
+    monkeypatch.setattr(conv_ep, "load_vision_image_parts", fake_load_vision_image_parts)
+    monkeypatch.setattr(conv_ep, "stream_assistant_response", fake_stream_assistant_response)
+
+    response = await conv_ep.stream_message(
+        conversation_id,
+        conv_ep.SendMessageBody(content="What is this?", attachment_ids=[own_id], locale="en"),
+        SimpleNamespace(),
+        SimpleNamespace(id=user_id, profile=SimpleNamespace(preferred_language="en")),
+        db,
+    )
+
+    assert response.status_code == 200
+    assert captured["image_parts"] == [
+        {"type": "image_url", "image_url": {"url": "data:image/png;base64,AAAA"}}
+    ]
+    assert captured["authorized"][0].key == own_id

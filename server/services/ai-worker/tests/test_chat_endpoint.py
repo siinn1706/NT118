@@ -157,3 +157,65 @@ def test_legacy_generate_endpoint_falls_back_when_unconfigured(
 
     assert response.status_code == 200
     assert "proxy" in response.json()["reply"]
+
+
+def test_chat_endpoint_accepts_multimodal_data_url_and_rejects_external_image_url(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict[str, Any] = {}
+
+    async def fake_generate(request: Any) -> ChatReply:
+        captured["messages"] = request.messages
+        return ChatReply(reply="OK", model="vision-model")
+
+    monkeypatch.setattr(
+        "app.api.generate.llm_proxy_service.generate_chat_reply", fake_generate
+    )
+
+    ok_res = client.post(
+        "/api/ai/chat",
+        json={
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": "Read this"},
+                        {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,/9j/4AAQ"}},
+                    ],
+                }
+            ]
+        },
+    )
+    assert ok_res.status_code == 200
+    assert len(captured["messages"][0].content) == 2
+
+    bad_url_res = client.post(
+        "/api/ai/chat",
+        json={
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "image_url", "image_url": {"url": "http://169.254.169.254/latest"}}
+                    ],
+                }
+            ]
+        },
+    )
+    assert bad_url_res.status_code == 422
+
+    too_many_res = client.post(
+        "/api/ai/chat",
+        json={
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,/9j/4AAQ"}}
+                        for _ in range(4)
+                    ],
+                }
+            ]
+        },
+    )
+    assert too_many_res.status_code == 422

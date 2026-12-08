@@ -165,10 +165,11 @@ def _locale_from_user(user: User | None) -> str:
     return pref_locale or "vi"
 
 
-def _latest_user_text_from_history(history: list[dict[str, str]]) -> str | None:
+def _latest_user_text_from_history(history: list[dict[str, Any]]) -> str | None:
     for turn in reversed(history):
-        if turn.get("role") == "user" and turn.get("content", "").strip():
-            return turn["content"]
+        content = turn.get("content")
+        if turn.get("role") == "user" and isinstance(content, str) and content.strip():
+            return content
     return None
 
 
@@ -198,7 +199,7 @@ async def _load_recent_history(
     user_id: uuid.UUID,
     bot_id: uuid.UUID,
     limit: int,
-) -> list[dict[str, str]]:
+) -> list[dict[str, Any]]:
     """Pull the last ``limit`` messages, oldest-first, mapped to ``ChatTurn`` dicts."""
     result = await db.execute(
         select(Message)
@@ -206,14 +207,16 @@ async def _load_recent_history(
             Message.conversation_id == conversation_id,
             Message.deleted_at.is_(None),
             Message.is_recalled.is_(False),
-            Message.content_type == MessageContentTypeEnum.TEXT,
+            Message.content_type.in_(
+                [MessageContentTypeEnum.TEXT, MessageContentTypeEnum.IMAGE]
+            ),
         )
         .order_by(Message.created_at.desc())
         .limit(limit)
     )
     rows = list(result.scalars().all())
     rows.reverse()
-    history: list[dict[str, str]] = []
+    history: list[dict[str, Any]] = []
     for msg in rows:
         if not msg.content:
             continue
@@ -235,6 +238,7 @@ async def _build_chat_request_payload(
     *,
     locale_override: str | None = None,
     latest_user_message_content: str | None = None,
+    latest_user_image_parts: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Build the JSON body POSTed to the AI worker.
 
@@ -263,6 +267,21 @@ async def _build_chat_request_payload(
         )
         user_context = None
 
+    latest_user_text = (
+        latest_user_message_content.strip()
+        if isinstance(latest_user_message_content, str) and latest_user_message_content.strip()
+        else _latest_user_text_from_history(history)
+    )
+    if latest_user_image_parts:
+        multimodal_content: list[dict[str, Any]] = [
+            {"type": "text", "text": latest_user_text or ""},
+            *latest_user_image_parts,
+        ]
+        if history and history[-1].get("role") == "user":
+            history[-1]["content"] = multimodal_content
+        else:
+            history.append({"role": "user", "content": multimodal_content})
+
     payload: dict[str, Any] = {
         "messages": history,
         "system_prompt": system_prompt,
@@ -270,11 +289,6 @@ async def _build_chat_request_payload(
         "max_tokens": settings.ai_chat_reply_max_tokens,
         "locale": locale,
     }
-    latest_user_text = (
-        latest_user_message_content.strip()
-        if isinstance(latest_user_message_content, str) and latest_user_message_content.strip()
-        else _latest_user_text_from_history(history)
-    )
     safety_result = classify_by_rules(latest_user_text)
     if safety_result.level in {
         MedicalSafetyLevel.URGENT,
@@ -311,14 +325,20 @@ async def build_chat_request_payload(
     *,
     locale_override: str | None = None,
     latest_user_message_content: str | None = None,
+    latest_user_image_parts: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
+    kwargs: dict[str, Any] = {
+        "locale_override": locale_override,
+        "latest_user_message_content": latest_user_message_content,
+    }
+    if latest_user_image_parts:
+        kwargs["latest_user_image_parts"] = latest_user_image_parts
     return await _build_chat_request_payload(
         db,
         conversation_id,
         user_id,
         bot_id,
-        locale_override=locale_override,
-        latest_user_message_content=latest_user_message_content,
+        **kwargs,
     )
 
 

@@ -34,7 +34,17 @@ from app.models.core import (
     User,
     UserPreference,
 )
-from app.services.ai_chat_stream import stream_assistant_response
+from app.services.ai_chat_stream import (
+    AttachmentAccessDeniedError,
+    AttachmentNotFoundError,
+    AttachmentTooLargeError as ChatAttachmentTooLargeError,
+    AttachmentUnsupportedMediaError,
+    AttachmentValidationError,
+    load_vision_image_parts,
+    stream_assistant_response,
+    validate_and_resolve_attachments,
+    validate_request_attachments_ownership,
+)
 from app.schemas.chat import (
     AddMembersBody,
     AttachmentDTO,
@@ -82,8 +92,14 @@ def _http_error(status_code: int, code: str, message: str) -> ApiException:
     return ApiException(status_code=status_code, code=code, message=message)
 
 
-def _chat_image_object_key(user_id: uuid.UUID, mime_type: str) -> str:
+def _chat_image_object_key(
+    user_id: uuid.UUID,
+    mime_type: str,
+    conversation_id: uuid.UUID | None = None,
+) -> str:
     ext = extension_for_mime(mime_type, fallback="bin")
+    if conversation_id is not None:
+        return f"chat-images/{user_id}/{conversation_id}/{uuid.uuid4()}.{ext}"
     return f"chat-images/{user_id}/{uuid.uuid4()}.{ext}"
 
 
@@ -218,6 +234,7 @@ async def _notify_conversation_members(
 async def upload_chat_image(
     current_user: Annotated[User, Depends(get_current_user)],
     image: UploadFile = File(...),
+    conversation_id: Annotated[uuid.UUID | None, Query()] = None,
 ) -> ChatAttachmentUploadResponse:
     try:
         image_bytes = await read_upload_bounded(image, CHAT_IMAGE_MAX_BYTES)
@@ -234,7 +251,7 @@ async def upload_chat_image(
             "Only JPEG, PNG, and WEBP images are accepted.",
         )
 
-    key = _chat_image_object_key(current_user.id, mime_type)
+    key = _chat_image_object_key(current_user.id, mime_type, conversation_id=conversation_id)
     url = upload_file(
         bucket=settings.storage_bucket_docs,
         key=key,
@@ -242,6 +259,7 @@ async def upload_chat_image(
         content_type=mime_type,
     )
     attachment = AttachmentDTO(
+        id=key,
         url=url,
         name=_chat_image_display_name(image.filename, mime_type),
         size=len(image_bytes),
@@ -531,6 +549,8 @@ async def send_message(
         401: {"model": ErrorResponse},
         403: {"model": ErrorResponse},
         404: {"model": ErrorResponse},
+        413: {"model": ErrorResponse},
+        415: {"model": ErrorResponse},
     },
     summary="AI conversation streaming endpoint (Server-Sent Events).",
 )
@@ -563,6 +583,37 @@ async def stream_message(
         await chat_svc.assert_member(db, conversation_id, current_user.id)
     except (ValueError, PermissionError) as exc:
         raise _http_error(403, "CHAT_FORBIDDEN", str(exc))
+
+    try:
+        validate_request_attachments_ownership(
+            user_id=current_user.id,
+            conversation_id=conversation_id,
+            request_attachments=body.attachments,
+        )
+    except AttachmentAccessDeniedError as exc:
+        raise _http_error(403, "CHAT_ATTACHMENT_FORBIDDEN", str(exc)) from exc
+
+    vision_image_parts: list[dict] = []
+    if body.attachment_ids:
+        try:
+            authorized_attachments = await validate_and_resolve_attachments(
+                db,
+                conversation_id=conversation_id,
+                user_id=current_user.id,
+                attachment_ids=body.attachment_ids,
+                request_attachments=body.attachments,
+            )
+            vision_image_parts = await load_vision_image_parts(authorized_attachments)
+        except AttachmentAccessDeniedError as exc:
+            raise _http_error(403, "CHAT_ATTACHMENT_FORBIDDEN", str(exc)) from exc
+        except AttachmentValidationError as exc:
+            raise _http_error(400, "CHAT_ATTACHMENT_INVALID", str(exc)) from exc
+        except ChatAttachmentTooLargeError as exc:
+            raise _http_error(413, "PAYLOAD_TOO_LARGE", str(exc)) from exc
+        except AttachmentUnsupportedMediaError as exc:
+            raise _http_error(415, "UNSUPPORTED_MEDIA_TYPE", str(exc)) from exc
+        except AttachmentNotFoundError as exc:
+            raise _http_error(404, "CHAT_ATTACHMENT_NOT_FOUND", str(exc)) from exc
 
     locale = _normalize_chat_locale(body.locale) or await _resolve_chat_locale(db, current_user)
 
@@ -603,16 +654,19 @@ async def stream_message(
     # The generator owns its session lifecycle. We don't pass
     # `db` (the dep-injected one) so FastAPI can return the connection to
     # the pool the moment this handler returns.
-    generator = stream_assistant_response(
-        request=request,
-        conversation_id=conversation_id,
-        user_id=current_user.id,
-        user_message_id=user_msg_id,
-        prompt=body.content,
-        assistant_sender_id=bot_id,
-        locale=locale,
-        broadcast_message=broadcast_assistant_message,
-    )
+    stream_kwargs: dict[str, object] = {
+        "request": request,
+        "conversation_id": conversation_id,
+        "user_id": current_user.id,
+        "user_message_id": user_msg_id,
+        "prompt": body.content,
+        "assistant_sender_id": bot_id,
+        "locale": locale,
+        "broadcast_message": broadcast_assistant_message,
+    }
+    if vision_image_parts:
+        stream_kwargs["image_parts"] = vision_image_parts
+    generator = stream_assistant_response(**stream_kwargs)
     return StreamingResponse(
         generator,
         media_type="text/event-stream",
