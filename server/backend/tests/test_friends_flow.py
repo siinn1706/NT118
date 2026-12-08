@@ -349,6 +349,10 @@ async def test_search_excludes_hidden_accounts_and_escapes_wildcards(pg_db):
     # "%" is literal too: no username contains it.
     assert await friends_svc.search_users(db, me.id, f"{prefix}%", limit=5) == []
 
+    # Queries shorter than SEARCH_MIN_LENGTH after trimming never return directory matches.
+    assert await friends_svc.search_users(db, me.id, prefix[:2], limit=5) == []
+    assert await friends_svc.search_users(db, me.id, f" {prefix[0]} ", limit=5) == []
+
 
 async def test_lookup_users_is_hardened_but_keeps_shape(pg_db):
     db, ids = pg_db

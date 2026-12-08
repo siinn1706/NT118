@@ -151,10 +151,35 @@ async def test_list_requests_rejects_unknown_direction(client):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("params", [{}, {"q": ""}, {"q": "x" * 51}, {"q": "lan", "limit": 0}])
+@pytest.mark.parametrize(
+    "params",
+    [{}, {"q": ""}, {"q": "a"}, {"q": "ab"}, {"q": "x" * 51}, {"q": "lan", "limit": 0}],
+)
 async def test_search_validates_query(client, params):
     res = await client.get("/v1/friends/search", params=params)
     assert res.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_search_whitespace_padded_short_query_returns_empty(client):
+    res = await client.get("/v1/friends/search", params={"q": " a "})
+    assert res.status_code == 200
+    assert res.json() == {"data": []}
+
+
+@pytest.mark.asyncio
+async def test_search_is_rate_limited(client, monkeypatch):
+    async def fake_search(_db, _me, _q, _limit):
+        return []
+
+    monkeypatch.setattr(friends_svc, "search_users", fake_search)
+    statuses = [
+        (await client.get("/v1/friends/search", params={"q": "lan"})).status_code
+        for _ in range(31)
+    ]
+    assert statuses[:30] == [200] * 30
+    assert statuses[30] == 429
+    assert (await client.get("/v1/friends/search", params={"q": "lan"})).json()["error"]["code"] == "RATE_LIMIT_EXCEEDED"
 
 
 @pytest.mark.asyncio

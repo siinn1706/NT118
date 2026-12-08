@@ -15547,7 +15547,7 @@ paths:
         schema:
           description: Username or prefix
           maxLength: 50
-          minLength: 1
+          minLength: 3
           title: Q
           type: string
       - in: query
