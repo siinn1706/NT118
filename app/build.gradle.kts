@@ -17,8 +17,10 @@ val healthOsBaseUrl: String = localProps.getProperty("HEALTHOS_BASE_URL", "http:
     .let { if (it.endsWith("/")) it else "$it/" }
 
 // Release signing comes from local.properties or, on CI, environment variables of the same names. The keystore and its
-// passwords never live in the repository; without all four values the release build stays unsigned.
-fun signingValue(name: String): String? = localProps.getProperty(name) ?: System.getenv(name)
+// passwords never live in the repository; without all four values the release build stays unsigned. A key left blank in
+// local.properties (as copied from the example file) counts as missing, so the environment variable still applies.
+fun signingValue(name: String): String? =
+    localProps.getProperty(name)?.takeIf { it.isNotBlank() } ?: System.getenv(name)
 val releaseStoreFile = signingValue("RELEASE_STORE_FILE")
 val releaseStorePassword = signingValue("RELEASE_STORE_PASSWORD")
 val releaseKeyAlias = signingValue("RELEASE_KEY_ALIAS")
