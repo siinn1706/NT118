@@ -126,8 +126,8 @@ class BackdropToneState(themeTone: GlassTone) {
             if (wait > 0L) delay(wait)
             // Requests that arrived while waiting are answered by this sample.
             requests.tryReceive()
-            val lightness = sample() ?: continue
             lastSampleAt = now()
+            val lightness = sample() ?: continue
             tone = nextGlassTone(tone, lightness)
         }
     }

@@ -125,6 +125,25 @@ class AdaptiveGlassToneTest {
         job.cancel()
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `a failing sampler is retried at most at the throttle rate`() = runTest {
+        val state = BackdropToneState(GlassTone.Light)
+        var attempts = 0
+        val job = launch { state.runSampling(now = { testScheduler.currentTime }) { attempts++; null } }
+        runCurrent()
+        repeat(63) {
+            state.requestSample()
+            advanceTimeBy(16L)
+            runCurrent()
+        }
+        advanceTimeBy(1_000L)
+        runCurrent()
+        assertEquals(true, attempts in 4..6)
+        assertEquals(GlassTone.Light, state.tone)
+        job.cancel()
+    }
+
     @Test
     fun `a theme change resets the tone to the new theme`() {
         val state = BackdropToneState(GlassTone.Light)
