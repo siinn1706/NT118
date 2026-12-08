@@ -30,20 +30,38 @@ data class SafetyUiState(
 )
 
 @HiltViewModel
-class SafetyViewModel @Inject constructor(
+class SafetyViewModel internal constructor(
     private val sosApi: SosApi,
-    private val profileRepository: ProfileRepository,
-    private val safetyPreferences: SafetyPreferences,
-    private val sosController: SosController,
+    private val fetchContacts: suspend () -> List<EmergencyContactDto>?,
+    private val safetyStore: SafetyStore,
+    private val isSosActive: () -> Boolean,
     private val json: Json,
+    private val nowMs: () -> Long = System::currentTimeMillis,
 ) : ViewModel() {
+
+    @Inject
+    constructor(
+        sosApi: SosApi,
+        profileRepository: ProfileRepository,
+        safetyPreferences: SafetyPreferences,
+        sosController: SosController,
+        json: Json,
+    ) : this(
+        sosApi = sosApi,
+        fetchContacts = {
+            (profileRepository.getProfile() as? ApiResult.Success)?.data?.let { it.emergencyContacts.orEmpty() }
+        },
+        safetyStore = safetyPreferences,
+        isSosActive = { sosController.event.value?.isActive == true },
+        json = json,
+    )
 
     private val _state = MutableStateFlow(SafetyUiState(loading = true))
     val state: StateFlow<SafetyUiState> = _state.asStateFlow()
 
     init {
         viewModelScope.launch {
-            safetyPreferences.state.collectLatest { local ->
+            safetyStore.state.collectLatest { local ->
                 _state.update { it.copy(local = local) }
             }
         }
@@ -56,20 +74,20 @@ class SafetyViewModel @Inject constructor(
      */
     fun refresh() {
         viewModelScope.launch {
-            val cached = safetyPreferences.cachedContacts()
+            val cached = safetyStore.cachedContacts()
             _state.update { it.copy(loading = true, error = null, contacts = cached) }
-            val profile = (profileRepository.getProfile() as? ApiResult.Success)?.data
-            val stored = safetyPreferences.qrToken()
+            val profileContacts = fetchContacts()
+            val stored = safetyStore.qrToken()
             val owner = (fetchOwnerView() as? ApiResult.Success)?.data
             if (owner != null) {
-                safetyPreferences.saveCachedCard(owner.card)
-                if (stored != null && !QrTokenPolicy.isReusable(stored, owner.tokens, System.currentTimeMillis())) {
-                    safetyPreferences.clearQrToken(stored)
+                safetyStore.saveCachedCard(owner.card)
+                if (stored != null && !QrTokenPolicy.isReusable(stored, owner.tokens, nowMs())) {
+                    safetyStore.clearQrToken(stored)
                 }
             }
             _state.update { s ->
                 s.copy(
-                    contacts = if (profile != null) profile.emergencyContacts.orEmpty() else s.contacts,
+                    contacts = profileContacts ?: s.contacts,
                     isPublished = owner?.isPublished ?: s.isPublished,
                     activeTokenCount = owner?.activeTokenCount ?: s.activeTokenCount,
                     loading = false,
@@ -80,12 +98,12 @@ class SafetyViewModel @Inject constructor(
 
     fun toggleFallDetection(context: Context, enabled: Boolean) {
         viewModelScope.launch {
-            safetyPreferences.setFallDetectionEnabled(enabled)
+            safetyStore.setFallDetectionEnabled(enabled)
             if (enabled) {
                 FallDetectionService.start(context)
             } else {
                 // A fall SOS still counting down or sending must keep a foreground host once monitoring stops.
-                if (sosController.event.value?.isActive == true) SosAlertService.host(context)
+                if (isSosActive()) SosAlertService.host(context)
                 FallDetectionService.stop(context)
             }
         }
@@ -93,7 +111,13 @@ class SafetyViewModel @Inject constructor(
 
     fun toggleTestMode(enabled: Boolean) {
         viewModelScope.launch {
-            safetyPreferences.setTestModeEnabled(enabled)
+            safetyStore.setTestModeEnabled(enabled)
+        }
+    }
+
+    fun toggleShowCardOnLockScreen(enabled: Boolean) {
+        viewModelScope.launch {
+            safetyStore.setShowCardOnLockScreen(enabled)
         }
     }
 
@@ -109,11 +133,11 @@ class SafetyViewModel @Inject constructor(
 
     /** Returns the message to show, or null when the device now holds a usable QR token. */
     private suspend fun provideQrToken(): UiText? {
-        val stored = safetyPreferences.qrToken()
+        val stored = safetyStore.qrToken()
         val owner = when (val res = fetchOwnerView()) {
             is ApiResult.Success -> res.data
             is ApiResult.Failure -> {
-                val offlineReuse = QrTokenPolicy.isReusable(stored, null, System.currentTimeMillis())
+                val offlineReuse = QrTokenPolicy.isReusable(stored, null, nowMs())
                 return if (offlineReuse) null else res.error.toUiText()
             }
         }
@@ -126,7 +150,7 @@ class SafetyViewModel @Inject constructor(
                 is ApiResult.Failure -> return res.error.toUiText()
             }
         }
-        if (QrTokenPolicy.isReusable(stored, owner.tokens, System.currentTimeMillis())) return null
+        if (QrTokenPolicy.isReusable(stored, owner.tokens, nowMs())) return null
 
         var minted = mintToken()
         var activeCount = owner.activeTokenCount
@@ -142,7 +166,7 @@ class SafetyViewModel @Inject constructor(
         return when (minted) {
             is ApiResult.Success -> {
                 val token = minted.data
-                safetyPreferences.saveQrToken(
+                safetyStore.saveQrToken(
                     StoredQrToken(
                         id = token.tokenMeta.id,
                         shareUrl = token.shareUrl,

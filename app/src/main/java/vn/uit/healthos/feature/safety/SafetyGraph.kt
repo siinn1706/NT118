@@ -23,6 +23,7 @@ fun NavGraphBuilder.safetyGraph(onBack: () -> Unit, onEditContacts: () -> Unit) 
                 state = state,
                 onToggleFallDetection = { enabled -> viewModel.toggleFallDetection(context, enabled) },
                 onToggleTestMode = viewModel::toggleTestMode,
+                onToggleShowCardOnLockScreen = viewModel::toggleShowCardOnLockScreen,
                 onMintQrToken = viewModel::ensureEmergencyQrToken,
                 onEditContacts = onEditContacts,
                 onBack = onBack,
