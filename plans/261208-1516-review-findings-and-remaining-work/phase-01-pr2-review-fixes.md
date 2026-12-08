@@ -1,7 +1,7 @@
 ---
 phase: 1
 title: "PR #2 review fixes"
-status: in-progress
+status: completed
 priority: P1
 effort: "3h"
 dependencies: []
@@ -39,4 +39,4 @@ One commit per step (6), each with its test.
 
 ## Status Note
 - Steps 1–4 (closing popover/dialog TalkBack and keyboard guards, SOS confirm guard while closing, meals outbox `grams` `@EncodeDefault` + legacy payload test, and `AdaptiveGlassTone` throttle before `sample()`) are completed on `work/app-b`.
-- Steps 5–6 (`app/build.gradle.kts` release signing fallback and `server/backend/app/adapters/database.py` rollback logging) are handled by sibling worktrees.
+- Steps 5–6 (`app/build.gradle.kts` release signing fallback and `server/backend/app/adapters/database.py` rollback logging) landed from sibling worktrees in `9b2738f` and `dcb6ee8`.

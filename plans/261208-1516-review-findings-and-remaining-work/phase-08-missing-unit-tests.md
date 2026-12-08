@@ -1,13 +1,15 @@
 ---
 phase: 8
 title: "Missing unit tests from the audit"
-status: pending
+status: completed
 priority: P2
 effort: "2h"
 dependencies: []
 ---
 
 # Phase 8: Missing unit tests from the audit
+
+> Status note: landed upstream by a teammate in `0abffe0` (UCS-2 SMS split fallback with `SosSmsSplitTest` and `SosSmsFormatterTest`) and `db91bdf` (`DoseAlarmSchedulerTest` after moving the trigger rules into pure functions, and `ChatStreamInterruptionTest`), both already on this branch.
 
 ## Goal
 Add the three tests the phase files promised but the repo does not have.

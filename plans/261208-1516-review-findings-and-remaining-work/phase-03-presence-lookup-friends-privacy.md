@@ -9,7 +9,7 @@ dependencies: []
 
 # Phase 3: Presence, lookup and friends privacy
 
-> Status note: `completed` covers the server only. Still open outside the backend worktree: the app still defaults leaderboard visibility to `friends` (`LeaderboardVisibility.Default` in `feature/profile/PreferenceSync.kt`, the `PreferenceSyncStore.kt` fallback, `ProfileViewModel.kt`, and `LeaderboardApi.kt`'s DTO default) and must follow the server's new `off` default. Friend search needs no app change: queries under 3 characters now return 200 with an empty list.
+> Status note: the server part is complete, and the app now follows the server's `off` default (`LeaderboardVisibility.Default` in `feature/profile/PreferenceSync.kt`, which the store fallback, `ProfileViewModel.kt` and the `LeaderboardApi.kt` DTO all read). Friend search needs no app change: queries under 3 characters now return 200 with an empty list. A review follow-up also stopped the chat WebSocket from broadcasting a user's online status to conversation members who may not see it (`app/ws/presence.py`, `tests/ws/test_presence_broadcast.py`). Still open: a two-device check of presence between friends and strangers.
 
 ## Goal
 Close the presence bypass and the user-enumeration paths, add a friend-request cooldown, and make leaderboard steps opt-in.

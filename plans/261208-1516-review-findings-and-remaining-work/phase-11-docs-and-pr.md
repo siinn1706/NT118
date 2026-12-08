@@ -1,13 +1,15 @@
 ---
 phase: 11
 title: "Docs, plan status and PR"
-status: pending
+status: in-progress
 priority: P2
 effort: "1h"
 dependencies: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
 ---
 
 # Phase 11: Docs, plan status and PR
+
+> Status note: steps 1 and 2 are done (owning plans, demo script, README release note, env examples). Steps 3 and 4 (full check, push and PR) remain.
 
 ## Goal
 Record what changed where people will look, then open the PR.
