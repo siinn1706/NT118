@@ -119,6 +119,7 @@ class GlassMorphControllerTest {
         var openFaded = -1L
         sampleEachMs(300) { now ->
             if (openFaded < 0 && controller.glassProgress >= 1f) openFaded = now - openStart
+            assertEquals(0f, controller.blendRadius.value, 0f)
         }
         report("reduced open fade", openFaded.toDouble(), "ms")
         assertWithin(150.0, openFaded.toDouble())
@@ -136,6 +137,7 @@ class GlassMorphControllerTest {
             assertEquals(0f, controller.recoil, 0f)
             assertEquals(0f, controller.triggerPushDy, 0f)
             assertEquals(1f, controller.triggerImpactScale, 0f)
+            assertEquals(0f, controller.blendRadius.value, 0f)
         }
         report("reduced close fade", closeFaded.toDouble(), "ms")
         assertWithin(150.0, closeFaded.toDouble())
