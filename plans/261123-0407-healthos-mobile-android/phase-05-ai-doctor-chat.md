@@ -55,7 +55,7 @@ Verified against `siinn1706/NT208_HealthOS` (`backend/app/api/v1/endpoints/conve
 - **Image attachment (disabled)**: The upload path to `POST /v1/conversations/uploads/image` with 1280 px downscaling was written, but the attach button is hidden behind `IMAGE_ATTACH_ENABLED = false` in `ChatScreen.kt`, so users cannot attach a photo today. The reason is that the backend stores uploaded chat images but `ai_chat_stream.py` sends only the message text to the model, so an attached photo would be silently ignored.
 - **Mic interaction**: The mic is a tap-to-toggle button (`GlassIconButton(onClick = onToggleVoice)`), not the hold-to-talk mic described in task 4. The `vi-VN` speech recognition and text-to-speech code would stay the same with either button style.
 
-Verified: `./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug` passed (including `ChatStreamParserTest`). `ChatStreamParserTest` covers out-of-order `seq`, `ping`, emergency detection and error frames. The abrupt-close case from the Verification section has no unit test yet: `ChatViewModel` already calls `markStreamFailed` and sets `retryAvailable = true` when a stream ends without `done`, but no test in `app/src/test` exercises that path.
+Verified: `./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug` passed (including `ChatStreamParserTest`). `ChatStreamParserTest` covers out-of-order `seq`, `ping`, emergency detection and error frames. The abrupt-close case is covered since 2026-12-08 by `ChatStreamInterruptionTest`: a mock server closes the stream after a partial delta, and the test checks that the reply bubble keeps the partial text, is marked as an error, and arms Retry, and that Retry replaces the failed bubble with the completed reply without duplicating the user message.
 
 Open decisions for the owner:
 
@@ -65,4 +65,3 @@ Open decisions for the owner:
 Still open:
 
 - On the Pixel 8: streaming latency check through the Cloudflare tunnel (first tokens in under 3 s), live Vietnamese voice transcription, and the emergency phrase check ("đau ngực dữ dội, khó thở"). These need the tunnel, which is not set up yet, and the AI worker answering through its AI proxy; `AI_PROXY_API_KEY` is currently empty in `server/infra/env/.env.master` and `server/services/ai-worker/.env`, and no chat reply from the real model has been checked yet.
-- A unit test for an SSE stream that closes without `done`, asserting the error state with Retry.

@@ -57,6 +57,8 @@ Verified on Pixel 8 (Android 17) on 2026-12-08, benchmark build against the back
 
 Release signing: `app/build.gradle.kts` now signs `assembleRelease` when the four `RELEASE_*` entries are set in `local.properties` or the environment (commit `1cca88a`, documented in `README.md`). `local.properties` has no `RELEASE_*` entries yet, so a release build is still unsigned until the team keystore is added.
 
+Backend SOS tests: on 2026-12-08, `server/backend/tests/api/v1/test_emergency_sos_endpoint.py` passed 17 of 17 inside the backend container; see phase 7.
+
 Still open:
 - SOS dispatch end to end (SMS delivery to the contact and the email from the server), checked once in a quiet place; `SMTP_USER` and `SMTP_PASSWORD` are still empty on the dev backend. The SOS SMS part of the offline pass has not been run either.
 - Camera heart rate (PPG) against the pulse oximeter; it needs a finger on the camera. `docs/ppg-validation.csv` holds only its header row, so the "PPG validation results" deliverable of task 6 does not exist yet; `docs/demo-script.md` now tells the presenter that these results are still pending.
@@ -64,7 +66,6 @@ Still open:
 - The named Cloudflare tunnel (`healthos-demo`) is not created and neither hostname has been health-checked; no box in the `docs/backend-tunnel.md` pre-demo checklist is ticked. The on-device notes above ran against Docker on the dev laptop, not through a tunnel.
 - Full regression on the device through the tunnel: auth, onboarding, the step walk test, meals snap, chat stream and voice, the meds alarm on the lock screen, SOS test mode and PPG. Meals snap and the AI doctor also need `AI_PROXY_API_KEY`, which is still empty, and the AI worker has not been warmed with an image.
 - TalkBack on the real device. The accessibility sweep so far is a code audit (48 dp targets, `contentDescription`) plus `ThemeContrastTest`; no TalkBack run is recorded.
-- A recorded run of the backend SOS tests (`server/backend/tests/api/v1/test_emergency_sos_endpoint.py`) for the verification line above.
 - Venue rehearsal on the morning of 12-12, the phone hotspot fallback, and a pre-recorded video of each signature feature (meals snap, AI doctor, fall SOS, PPG); none of these videos exist yet.
 - Ticking the acceptance criteria in `plan.md` with evidence; the on-device criterion and the `main` freeze criterion are still open.
 

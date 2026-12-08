@@ -26,11 +26,11 @@ Mode: **parallel**, two developers (Dev A: data/API-heavy features, Dev B: devic
 | 2 | [Auth & Onboarding](./phase-02-auth-onboarding.md) | A | 11-26 → 11-28 | Done (on-device check of sign-up OTP, onboarding draft resume, biometric prompt and logout pending) |
 | 3 | [Home, Steps & Climate Coach](./phase-03-home-steps-climate.md) | B | 11-26 → 11-30 | Done (on-device walk test pending; offline Home from cache checked on Pixel 8; Health Connect read optional and not built) |
 | 4 | [Meals Snap](./phase-04-meals-snap.md) | A | 11-29 → 12-02 | Done (on-device photo snap test against the AI worker pending) |
-| 5 | [AI Doctor Chat](./phase-05-ai-doctor-chat.md) | A | 12-03 → 12-06 | Done (tunnel streaming latency, live Vietnamese voice and emergency phrase on device, and a unit test for a stream that closes without `done`, pending; image attachment and hold-to-talk mic are open owner decisions) |
-| 6 | [Medications & Alarms](./phase-06-medications-alarms.md) | A | 12-07 → 12-09 | Done (screen-off alarm, airplane-mode taken sync and post-reboot alarm on device pending; no `DoseAlarmScheduler` unit test yet) |
-| 7 | [Safety Net](./phase-07-safety-net.md) | B | 12-01 → 12-05 | Done (UI and cancel checked on Pixel 8; live SMS/email send, airplane-mode SOS, cushion-drop test mode, lock-screen tile and widget, a unit test for splitting long Vietnamese SMS, and a recorded run of the backend SOS tests pending) |
+| 5 | [AI Doctor Chat](./phase-05-ai-doctor-chat.md) | A | 12-03 → 12-06 | Done (tunnel streaming latency, live Vietnamese voice and emergency phrase on device pending; image attachment and hold-to-talk mic are open owner decisions) |
+| 6 | [Medications & Alarms](./phase-06-medications-alarms.md) | A | 12-07 → 12-09 | Done (screen-off alarm, airplane-mode taken sync and post-reboot alarm on device pending) |
+| 7 | [Safety Net](./phase-07-safety-net.md) | B | 12-01 → 12-05 | Done (UI and cancel checked on Pixel 8; live SMS/email send, airplane-mode SOS, cushion-drop test mode, lock-screen tile and widget pending; SMS split now falls back to UCS-2 parts when the platform splitter is refused) |
 | 8 | [Camera Heart Rate](./phase-08-camera-heart-rate.md) | B | 12-06 → 12-09 | Done (3-reading on-device check, 20 paired readings against a pulse oximeter and `tools/ppg_validation.py` pending) |
-| 9 | [Integration & Demo](./phase-09-integration-demo.md) | A + B | 12-10 → 12-12 | Done (named tunnel, live SOS send, PPG validation, full on-device regression through the tunnel, TalkBack pass on device, signed release APK, recorded run of the backend SOS tests, and venue rehearsal with hotspot fallback and backup videos pending) |
+| 9 | [Integration & Demo](./phase-09-integration-demo.md) | A + B | 12-10 → 12-12 | Done (named tunnel, live SOS send, PPG validation, full on-device regression through the tunnel, TalkBack pass on device, signed release APK, and venue rehearsal with hotspot fallback and backup videos pending) |
 
 Phase 1 blocks every other phase. Phases 2/4/5/6 (A) and 3/7/8 (B) run in parallel with disjoint file ownership. Phase 9 needs all of them.
 
