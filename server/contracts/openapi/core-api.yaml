@@ -6532,6 +6532,7 @@ components:
         attachment_ids:
           anyOf:
           - items:
+              maxLength: 255
               type: string
             maxItems: 3
             type: array
