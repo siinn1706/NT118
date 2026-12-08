@@ -225,3 +225,23 @@ Nguyên nhân và cách sửa:
 - Giảm trong suốt: đã rà lại, mọi bề mặt mới của phase 2 đến 4 đều đi qua `glassRendering`, nên tự dùng chất liệu đục.
 - Đã kiểm tra: `assembleDebug`, `testDebugUnitTest` (thêm 14 test trong `AdaptiveGlassToneTest`: hysteresis, tính L*, giãn cách lấy mẫu, không lấy mẫu khi không có yêu cầu) và `lintDebug` đều BUILD SUCCESSFUL.
 - Còn chờ: video nền sáng/tối và video bật giảm chuyển động, đo `dumpsys gfxinfo` khi cuộn (đặc biệt chi phí mỗi lần lấy mẫu trên luồng chính), vì lần này không có máy ảo hay điện thoại.
+
+### Kiểm tra trên Pixel 8 (08/12/2026)
+Đo bằng `dumpsys gfxinfo` trên Pixel 8 (Android 17, màn hình 120 Hz), bản benchmark có R8 và baseline profile, dữ liệu từ backend chạy trên máy dev.
+
+| Tình huống | Trung vị | Khung giật nhất (p99) | Tỉ lệ khung giật |
+|---|---|---|---|
+| Cuộn Home 10 lần (có thanh tab thu gọn và lấy mẫu tone kính) | 8 ms | 32 ms | 1,76 % |
+| Home đứng yên 6 giây | 0 khung | | |
+| Đổi tab 10 lần | 8 ms | 34 ms | 1,85 % |
+| Menu "+" của Bữa ăn mở và đóng 2 lần, nút làm mới | 10 ms | 31 ms | 1,00 % |
+| Mở màn An toàn từ màn Tôi (shared bounds), lần đầu sau khi mở app | 12–16 ms | 48–150 ms | 17–30 % |
+| Mở màn An toàn, các lần sau | 11–12 ms | 40 ms | 3–4 % |
+| Cuộn Home ở giao diện sáng | 11 ms | 25 ms | 0,59 % |
+
+- Mục tiêu "trung vị dưới 12 ms khi cuộn" đã đạt. Màn hình đứng yên không vẽ khung nào.
+- Đã thấy chạy đúng trên máy: thanh tab thu gọn thành viên 72 dp khi cuộn xuống và nở lại khi cuộn lên; menu "+" mọc từ nút và nút "+" tách khỏi nhóm khi menu mở; bảng xác nhận SOS mọc từ viên SOS và làm tối nền; màn An toàn mọc từ dòng trong màn Tôi.
+- Lần mở đầu tiên của màn An toàn giật vì màn này chưa có trong baseline profile. Hành trình sinh profile (`baselineprofile/.../HealthOsJourney.kt`) giờ mở thêm màn An toàn từ màn Tôi, chỉ xem chứ không bấm gì. Cần chạy lại `./gradlew :app:generateBaselineProfile` khi có điện thoại đã đăng nhập.
+- Giao diện sáng: kính thanh tab và viên thu gọn chuyển sang tone sáng theo nội dung phía sau.
+- Giảm chuyển động (đặt tạm `animator_duration_scale` bằng 0 rồi trả lại): menu "+" nằm đúng chỗ 100 ms sau khi bấm, không bay ra; thanh tab chuyển thẳng sang viên thu gọn.
+- Video đã quay (không đưa vào repo): thanh tab thu gọn, menu "+", bảng SOS, mở màn An toàn, giao diện sáng, giảm chuyển động.

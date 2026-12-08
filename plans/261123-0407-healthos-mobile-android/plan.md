@@ -42,7 +42,7 @@ Each feature lives in its own package `feature/<name>/`. Only these files are sh
 
 - [x] Each ZenBuddy capability has an equal or better counterpart (steps, food scan, AI chat, reminders, exercise suggestions, profile/TDEE, weather).
 - [ ] Safety Net, camera heart rate and the AI doctor run on the real Pixel 8 Pro against the tunnelled backend; no mock data.
-- [ ] Offline: with the network off, the user can open Home (cached), log a meal manually and mark a dose taken; both sync automatically when the network returns.
+- [x] Offline: with the network off, the user can open Home (cached), log a meal manually and mark a dose taken; both sync automatically when the network returns. (Verified on Pixel 8 on 2026-12-08, see phase 9.)
 - [x] Light and dark themes meet WCAG AA contrast (token table in the brainstorm report, section 8).
 - [x] `./gradlew assembleDebug testDebugUnitTest lintDebug` passes on `main` at the 12-10 freeze.
 
