@@ -19,6 +19,10 @@ import vn.uit.healthos.feature.profile.EmergencyContactDto
 import vn.uit.healthos.feature.profile.ProfileRepository
 import javax.inject.Inject
 
+data class IncompleteProfilePrompt(
+    val missingFields: List<String>,
+)
+
 data class SafetyUiState(
     val local: SafetyLocalState = SafetyLocalState(),
     val contacts: List<EmergencyContactDto> = emptyList(),
@@ -26,6 +30,7 @@ data class SafetyUiState(
     val activeTokenCount: Int = 0,
     val loading: Boolean = false,
     val mintingToken: Boolean = false,
+    val incompleteProfilePrompt: IncompleteProfilePrompt? = null,
     val error: UiText? = null,
 )
 
@@ -121,24 +126,47 @@ class SafetyViewModel internal constructor(
         }
     }
 
+    private sealed interface QrTokenOutcome {
+        data object Success : QrTokenOutcome
+        data class NeedsCompletenessAck(val missingFields: List<String>) : QrTokenOutcome
+        data class Error(val message: UiText) : QrTokenOutcome
+    }
+
     /** Makes sure a working QR is on the device: reuses the stored token while it is valid, mints only otherwise. */
-    fun ensureEmergencyQrToken() {
+    fun ensureEmergencyQrToken() = requestEmergencyQrToken(acknowledgeLowCompleteness = false)
+
+    fun confirmMintWithIncompleteProfile() = requestEmergencyQrToken(acknowledgeLowCompleteness = true)
+
+    fun dismissIncompleteProfilePrompt() {
+        _state.update { it.copy(incompleteProfilePrompt = null) }
+    }
+
+    private fun requestEmergencyQrToken(acknowledgeLowCompleteness: Boolean) {
         if (_state.value.mintingToken) return
         viewModelScope.launch {
-            _state.update { it.copy(mintingToken = true, error = null) }
-            val error = provideQrToken()
-            _state.update { it.copy(mintingToken = false, error = error) }
+            _state.update { it.copy(mintingToken = true, error = null, incompleteProfilePrompt = null) }
+            when (val outcome = provideQrToken(acknowledgeLowCompleteness)) {
+                QrTokenOutcome.Success -> _state.update { it.copy(mintingToken = false) }
+                is QrTokenOutcome.NeedsCompletenessAck -> _state.update {
+                    it.copy(
+                        mintingToken = false,
+                        incompleteProfilePrompt = IncompleteProfilePrompt(outcome.missingFields),
+                    )
+                }
+                is QrTokenOutcome.Error -> _state.update {
+                    it.copy(mintingToken = false, error = outcome.message)
+                }
+            }
         }
     }
 
-    /** Returns the message to show, or null when the device now holds a usable QR token. */
-    private suspend fun provideQrToken(): UiText? {
+    private suspend fun provideQrToken(acknowledgeLowCompleteness: Boolean): QrTokenOutcome {
         val stored = safetyStore.qrToken()
         val owner = when (val res = fetchOwnerView()) {
             is ApiResult.Success -> res.data
             is ApiResult.Failure -> {
                 val offlineReuse = QrTokenPolicy.isReusable(stored, null, nowMs())
-                return if (offlineReuse) null else res.error.toUiText()
+                return if (offlineReuse) QrTokenOutcome.Success else QrTokenOutcome.Error(res.error.toUiText())
             }
         }
         _state.update { it.copy(isPublished = owner.isPublished, activeTokenCount = owner.activeTokenCount) }
@@ -151,21 +179,21 @@ class SafetyViewModel internal constructor(
                     _state.update { it.copy(isPublished = res.data.isPublished) }
                     syncCachedCard(res.data)
                 }
-                is ApiResult.Failure -> return res.error.toUiText()
+                is ApiResult.Failure -> return QrTokenOutcome.Error(res.error.toUiText())
             }
         }
-        if (QrTokenPolicy.isReusable(stored, owner.tokens, nowMs())) return null
+        if (QrTokenPolicy.isReusable(stored, owner.tokens, nowMs())) return QrTokenOutcome.Success
 
-        var minted = mintToken()
+        var minted = mintToken(acknowledgeLowCompleteness)
         var activeCount = owner.activeTokenCount
         if (minted is ApiResult.Failure && minted.error.code == TOO_MANY_ACTIVE_TOKENS) {
             val orphan = QrTokenPolicy.revokeCandidate(owner.tokens, keepId = stored?.id)
-                ?: return minted.error.toUiText()
+                ?: return QrTokenOutcome.Error(minted.error.toUiText())
             when (val revoked = apiCall(json) { sosApi.revokeToken(orphan).data }) {
                 is ApiResult.Success -> activeCount = revoked.data.count { it.isActive }
-                is ApiResult.Failure -> return revoked.error.toUiText()
+                is ApiResult.Failure -> return QrTokenOutcome.Error(revoked.error.toUiText())
             }
-            minted = mintToken()
+            minted = mintToken(acknowledgeLowCompleteness)
         }
         return when (minted) {
             is ApiResult.Success -> {
@@ -178,9 +206,18 @@ class SafetyViewModel internal constructor(
                     ),
                 )
                 _state.update { it.copy(activeTokenCount = activeCount + 1) }
-                null
+                QrTokenOutcome.Success
             }
-            is ApiResult.Failure -> minted.error.toUiText()
+            is ApiResult.Failure -> {
+                val err = minted.error
+                if (!acknowledgeLowCompleteness && err.httpStatus == HTTP_CONFLICT && err.code == INSUFFICIENT_PROFILE) {
+                    val missing = QrTokenPolicy.parseMissingCriticalFields(err.details)
+                        .ifEmpty { owner.missingCriticalFields }
+                    QrTokenOutcome.NeedsCompletenessAck(missing)
+                } else {
+                    QrTokenOutcome.Error(err.toUiText())
+                }
+            }
         }
     }
 
@@ -195,16 +232,19 @@ class SafetyViewModel internal constructor(
     private suspend fun fetchOwnerView(): ApiResult<EmergencyProfileOwnerViewDto> =
         apiCall(json) { sosApi.getEmergencyProfile().data }
 
-    private suspend fun mintToken(): ApiResult<EmergencyShareTokenWithSecretDto> = apiCall(json) {
-        sosApi.mintToken(
-            EmergencyShareTokenCreateBody(
-                label = QrTokenPolicy.APP_TOKEN_LABEL,
-                acknowledgeLowCompleteness = true,
-            ),
-        ).data
-    }
+    private suspend fun mintToken(acknowledgeLowCompleteness: Boolean): ApiResult<EmergencyShareTokenWithSecretDto> =
+        apiCall(json) {
+            sosApi.mintToken(
+                EmergencyShareTokenCreateBody(
+                    label = QrTokenPolicy.APP_TOKEN_LABEL,
+                    acknowledgeLowCompleteness = acknowledgeLowCompleteness,
+                ),
+            ).data
+        }
 
     private companion object {
+        const val HTTP_CONFLICT = 409
+        const val INSUFFICIENT_PROFILE = "INSUFFICIENT_PROFILE"
         const val TOO_MANY_ACTIVE_TOKENS = "TOO_MANY_ACTIVE_TOKENS"
     }
 }

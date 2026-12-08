@@ -25,6 +25,8 @@ fun NavGraphBuilder.safetyGraph(onBack: () -> Unit, onEditContacts: () -> Unit) 
                 onToggleTestMode = viewModel::toggleTestMode,
                 onToggleShowCardOnLockScreen = viewModel::toggleShowCardOnLockScreen,
                 onMintQrToken = viewModel::ensureEmergencyQrToken,
+                onConfirmIncompleteProfileMint = viewModel::confirmMintWithIncompleteProfile,
+                onDismissIncompleteProfile = viewModel::dismissIncompleteProfilePrompt,
                 onEditContacts = onEditContacts,
                 onBack = onBack,
             )

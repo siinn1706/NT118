@@ -2,6 +2,10 @@ package vn.uit.healthos.core.network
 
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
@@ -49,5 +53,28 @@ class ApiResultTest {
 
         assertTrue(error.isNetwork)
         assertTrue(error.isRetryable)
+    }
+
+    @Test
+    fun `object and string error details are preserved`() = runTest {
+        val conflict = apiCall(json) {
+            throw httpError(
+                409,
+                """{"error":{"code":"INSUFFICIENT_PROFILE","message":"Incomplete","details":{"completeness_score":25,"missing_critical_fields":["blood_type","allergies"]}}}""",
+            )
+        } as ApiResult.Failure
+
+        assertEquals("INSUFFICIENT_PROFILE", conflict.error.code)
+        assertEquals(409, conflict.error.httpStatus)
+        val missing = conflict.error.details?.jsonObject?.get("missing_critical_fields")?.jsonArray
+            ?.map { it.jsonPrimitive.content }
+        assertEquals(listOf("blood_type", "allergies"), missing)
+
+        val stringDetail = apiCall(json) {
+            throw httpError(429, """{"error":{"code":"RATE_LIMITED","message":"Slow down","details":"retry_after_s=60"}}""")
+        } as ApiResult.Failure
+
+        assertEquals("RATE_LIMITED", stringDetail.error.code)
+        assertEquals(JsonPrimitive("retry_after_s=60"), stringDetail.error.details)
     }
 }

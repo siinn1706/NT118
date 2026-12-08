@@ -12,12 +12,18 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.serialization.json.Json
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import retrofit2.HttpException
+import retrofit2.Response
 import vn.uit.healthos.core.network.DataEnvelope
 import vn.uit.healthos.feature.profile.EmergencyContactDto
 
@@ -97,13 +103,22 @@ class SafetyViewModelTest {
         var mintHandler: (EmergencyShareTokenCreateBody) -> DataEnvelope<EmergencyShareTokenWithSecretDto> = {
             error("unused")
         }
+        var revokeHandler: (String) -> DataEnvelope<List<EmergencyShareTokenDto>> = {
+            DataEnvelope(emptyList())
+        }
 
         override suspend fun getEmergencyProfile() = DataEnvelope(ownerView)
         override suspend fun patchEmergencyProfile(body: EmergencyProfileUpdateBody) = DataEnvelope(patchHandler(body))
         override suspend fun mintToken(body: EmergencyShareTokenCreateBody) = mintHandler(body)
         override suspend fun listTokens() = DataEnvelope(emptyList<EmergencyShareTokenDto>())
-        override suspend fun revokeToken(tokenId: String) = DataEnvelope(emptyList<EmergencyShareTokenDto>())
+        override suspend fun revokeToken(tokenId: String) = revokeHandler(tokenId)
         override suspend fun sendSosEmail(body: SosEmailRequestBody) = DataEnvelope(SosEmailResultDto())
+    }
+
+    private fun httpConflict(code: String, message: String, detailsJson: String = "null"): HttpException {
+        val body = """{"error":{"code":"$code","message":"$message","details":$detailsJson}}"""
+            .toResponseBody("application/json".toMediaType())
+        return HttpException(Response.error<Any>(409, body))
     }
 
     @Test
@@ -265,5 +280,194 @@ class SafetyViewModelTest {
         assertEquals("Nguyen Van A", vm.state.value.local.cardFullName)
         assertEquals("B+", vm.state.value.local.cardBloodType)
         assertEquals("0911222333", vm.state.value.local.cardPrimaryContactPhone)
+    }
+
+    @Test
+    fun `minting with incomplete profile asks user first and only sends true on confirmation`() = runTest {
+        val store = FakeSafetyStore()
+        val mintAcks = mutableListOf<Boolean>()
+        val api = FakeSosApi().apply {
+            ownerView = EmergencyProfileOwnerViewDto(
+                isPublished = true,
+                completenessScore = 25,
+                missingCriticalFields = listOf("blood_type", "allergies"),
+            )
+            mintHandler = { body ->
+                mintAcks += body.acknowledgeLowCompleteness
+                if (!body.acknowledgeLowCompleteness) {
+                    throw httpConflict(
+                        code = "INSUFFICIENT_PROFILE",
+                        message = "Profile incomplete",
+                        detailsJson = """{"completeness_score":25,"missing_critical_fields":["emergency_contacts","blood_type"]}""",
+                    )
+                }
+                DataEnvelope(
+                    EmergencyShareTokenWithSecretDto(
+                        tokenMeta = EmergencyShareTokenDto(id = "t-ack", label = QrTokenPolicy.APP_TOKEN_LABEL),
+                        token = "secret",
+                        shareUrl = "https://healthos.example/e/ack",
+                    ),
+                )
+            }
+        }
+        val vm = SafetyViewModel(
+            sosApi = api,
+            fetchContacts = { emptyList() },
+            safetyStore = store,
+            isSosActive = { false },
+            json = json,
+            nowMs = { 1_000L },
+        )
+        advanceUntilIdle()
+
+        vm.ensureEmergencyQrToken()
+        advanceUntilIdle()
+
+        assertEquals(listOf(false), mintAcks)
+        assertFalse(vm.state.value.mintingToken)
+        assertNull(vm.state.value.error)
+        assertEquals(listOf("emergency_contacts", "blood_type"), vm.state.value.incompleteProfilePrompt?.missingFields)
+        assertNull(vm.state.value.local.shareUrl)
+
+        vm.confirmMintWithIncompleteProfile()
+        advanceUntilIdle()
+
+        assertEquals(listOf(false, true), mintAcks)
+        assertNull(vm.state.value.incompleteProfilePrompt)
+        assertEquals("https://healthos.example/e/ack", vm.state.value.local.shareUrl)
+        assertEquals(1, vm.state.value.activeTokenCount)
+    }
+
+    @Test
+    fun `dismissing incomplete profile prompt does not mint a token`() = runTest {
+        val store = FakeSafetyStore()
+        val mintAcks = mutableListOf<Boolean>()
+        val api = FakeSosApi().apply {
+            ownerView = EmergencyProfileOwnerViewDto(isPublished = true, completenessScore = 25)
+            mintHandler = { body ->
+                mintAcks += body.acknowledgeLowCompleteness
+                throw httpConflict(
+                    code = "INSUFFICIENT_PROFILE",
+                    message = "Profile incomplete",
+                    detailsJson = """{"missing_critical_fields":["allergies"]}""",
+                )
+            }
+        }
+        val vm = SafetyViewModel(
+            sosApi = api,
+            fetchContacts = { emptyList() },
+            safetyStore = store,
+            isSosActive = { false },
+            json = json,
+            nowMs = { 1_000L },
+        )
+        advanceUntilIdle()
+
+        vm.ensureEmergencyQrToken()
+        advanceUntilIdle()
+        assertNotNull(vm.state.value.incompleteProfilePrompt)
+
+        vm.dismissIncompleteProfilePrompt()
+        advanceUntilIdle()
+
+        assertNull(vm.state.value.incompleteProfilePrompt)
+        assertEquals(listOf(false), mintAcks)
+        assertNull(vm.state.value.local.shareUrl)
+    }
+
+    @Test
+    fun `complete profile mints on initial false request without prompting`() = runTest {
+        val store = FakeSafetyStore()
+        val mintAcks = mutableListOf<Boolean>()
+        val api = FakeSosApi().apply {
+            ownerView = EmergencyProfileOwnerViewDto(isPublished = true, completenessScore = 100)
+            mintHandler = { body ->
+                mintAcks += body.acknowledgeLowCompleteness
+                DataEnvelope(
+                    EmergencyShareTokenWithSecretDto(
+                        tokenMeta = EmergencyShareTokenDto(id = "t-full", label = QrTokenPolicy.APP_TOKEN_LABEL),
+                        token = "secret",
+                        shareUrl = "https://healthos.example/e/full",
+                    ),
+                )
+            }
+        }
+        val vm = SafetyViewModel(
+            sosApi = api,
+            fetchContacts = { emptyList() },
+            safetyStore = store,
+            isSosActive = { false },
+            json = json,
+            nowMs = { 1_000L },
+        )
+        advanceUntilIdle()
+
+        vm.ensureEmergencyQrToken()
+        advanceUntilIdle()
+
+        assertEquals(listOf(false), mintAcks)
+        assertNull(vm.state.value.incompleteProfilePrompt)
+        assertEquals("https://healthos.example/e/full", vm.state.value.local.shareUrl)
+    }
+
+    @Test
+    fun `token cap hit during confirmed mint revokes oldest app token and retries with true`() = runTest {
+        val store = FakeSafetyStore()
+        val mintAcks = mutableListOf<Boolean>()
+        val revokedIds = mutableListOf<String>()
+        var attempts = 0
+        val api = FakeSosApi().apply {
+            ownerView = EmergencyProfileOwnerViewDto(
+                isPublished = true,
+                completenessScore = 20,
+                activeTokenCount = 5,
+                tokens = listOf(
+                    EmergencyShareTokenDto(id = "old-app", label = QrTokenPolicy.APP_TOKEN_LABEL, createdAt = "2026-10-01T00:00:00Z"),
+                    EmergencyShareTokenDto(id = "new-app", label = QrTokenPolicy.APP_TOKEN_LABEL, createdAt = "2026-11-01T00:00:00Z"),
+                ),
+            )
+            mintHandler = { body ->
+                mintAcks += body.acknowledgeLowCompleteness
+                attempts++
+                when (attempts) {
+                    1 -> throw httpConflict("INSUFFICIENT_PROFILE", "Profile incomplete", """{"missing_critical_fields":["blood_type"]}""")
+                    2 -> throw httpConflict("TOO_MANY_ACTIVE_TOKENS", "Too many tokens")
+                    else -> DataEnvelope(
+                        EmergencyShareTokenWithSecretDto(
+                            tokenMeta = EmergencyShareTokenDto(id = "t-retry", label = QrTokenPolicy.APP_TOKEN_LABEL),
+                            token = "secret",
+                            shareUrl = "https://healthos.example/e/retry",
+                        ),
+                    )
+                }
+            }
+            revokeHandler = { id ->
+                revokedIds += id
+                DataEnvelope(
+                    listOf(EmergencyShareTokenDto(id = "new-app", label = QrTokenPolicy.APP_TOKEN_LABEL, isActive = true)),
+                )
+            }
+        }
+        val vm = SafetyViewModel(
+            sosApi = api,
+            fetchContacts = { emptyList() },
+            safetyStore = store,
+            isSosActive = { false },
+            json = json,
+            nowMs = { 1_000L },
+        )
+        advanceUntilIdle()
+
+        vm.ensureEmergencyQrToken()
+        advanceUntilIdle()
+        assertNotNull(vm.state.value.incompleteProfilePrompt)
+
+        vm.confirmMintWithIncompleteProfile()
+        advanceUntilIdle()
+
+        assertEquals(listOf(false, true, true), mintAcks)
+        assertEquals(listOf("old-app"), revokedIds)
+        assertEquals(2, vm.state.value.activeTokenCount)
+        assertEquals("https://healthos.example/e/retry", vm.state.value.local.shareUrl)
     }
 }
