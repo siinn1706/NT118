@@ -21,6 +21,8 @@ private const val TAB_MEDS = "Thuốc" // nav_meds
 private const val TAB_ME = "Tôi" // nav_me
 private const val SETTINGS_ENTRY = "Cài đặt" // profile_settings_title
 private const val SETTINGS_SECTION = "Hiển thị" // settings_appearance_section
+private const val SAFETY_ENTRY = "An toàn" // feature_safety
+private const val SAFETY_SECTION = "Kích hoạt SOS thủ công" // safety_manual_sos_title
 
 /**
  * Waits for the first screen after a cold start. Returns true when the signed-in shell (bottom tabs) is showing and
@@ -33,7 +35,10 @@ fun MacrobenchmarkScope.awaitHomeOrSignIn(): Boolean {
     return device.hasObject(By.text(TAB_HOME).pkg(TARGET_PACKAGE))
 }
 
-/** Walks the five tabs, scrolls Home and Me, opens Settings from Me and comes back. Requires a signed-in session. */
+/**
+ * Walks the five tabs, scrolls Home and Me, opens Safety and Settings from Me and comes back. Requires a signed-in
+ * session. Opening Safety only shows the screen; nothing on it is pressed, so no SOS is ever armed.
+ */
 fun MacrobenchmarkScope.browseTabs() {
     openTab(TAB_HOME)
     scrollMainContent()
@@ -44,7 +49,8 @@ fun MacrobenchmarkScope.browseTabs() {
 
     openTab(TAB_ME)
     scrollMainContent()
-    openSettingsAndBack()
+    openFromMeAndBack(SAFETY_ENTRY, SAFETY_SECTION)
+    openFromMeAndBack(SETTINGS_ENTRY, SETTINGS_SECTION)
 
     openTab(TAB_HOME)
 }
@@ -74,14 +80,16 @@ private fun MacrobenchmarkScope.scrollMainContent() {
     device.waitForIdle()
 }
 
-private fun MacrobenchmarkScope.openSettingsAndBack() {
+/** Opens a row of the Me tab, waits for [marker] on the new screen, scrolls it and goes back to Me. */
+private fun MacrobenchmarkScope.openFromMeAndBack(label: String, marker: String) {
     val list = mainScrollable()
-    val entry = device.findObject(By.text(SETTINGS_ENTRY).pkg(TARGET_PACKAGE))
+    val selector = By.text(label).pkg(TARGET_PACKAGE)
+    val entry = device.findObject(selector)
         ?: list?.apply { setGestureMargin(device.displayHeight / 5) }
-            ?.scrollUntil(Direction.DOWN, Until.findObject(By.text(SETTINGS_ENTRY).pkg(TARGET_PACKAGE)))
-        ?: error("Settings entry \"$SETTINGS_ENTRY\" not found on the Me tab")
+            ?.scrollUntil(Direction.DOWN, Until.findObject(selector))
+        ?: error("Entry \"$label\" not found on the Me tab")
     entry.click()
-    device.wait(Until.hasObject(By.text(SETTINGS_SECTION).pkg(TARGET_PACKAGE)), WAIT_MS)
+    device.wait(Until.hasObject(By.text(marker).pkg(TARGET_PACKAGE)), WAIT_MS)
     mainScrollable()?.let {
         it.setGestureMargin(device.displayHeight / 5)
         it.fling(Direction.DOWN)
