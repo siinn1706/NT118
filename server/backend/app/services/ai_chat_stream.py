@@ -271,6 +271,8 @@ async def validate_and_resolve_attachments(
                 if parsed is None:
                     continue
                 bucket, key = parsed
+                if bucket != settings.storage_bucket_docs:
+                    raise AttachmentAccessDeniedError("Attachment is not stored in the chat attachment bucket.")
                 if not _is_safe_storage_key(key) or not key.lower().startswith(f"chat-images/{user_str}/"):
                     raise AttachmentAccessDeniedError("Attachment does not belong to the caller.")
                 matched = AuthorizedAttachment(attachment_id=att_id, bucket=bucket, key=key)

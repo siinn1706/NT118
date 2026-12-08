@@ -548,3 +548,46 @@ def test_vision_disabled_note_does_not_expose_internal_setting_names(locale):
 
     assert note
     assert "AI_VISION" not in note.upper()
+
+
+@pytest.mark.asyncio
+async def test_attachment_resolved_from_message_url_must_live_in_docs_bucket():
+    user_id = uuid.uuid4()
+    conversation_id = uuid.uuid4()
+    key = f"chat-images/{user_id}/{conversation_id}/{uuid.uuid4()}.png"
+    endpoint = settings.storage_endpoint.rstrip("/")
+
+    def db_with_attachment_url(url: str):
+        message = SimpleNamespace(
+            conversation_id=conversation_id,
+            attachments=[{"id": "photo-1", "url": url}],
+        )
+
+        class _Result:
+            def scalars(self):
+                return self
+
+            def all(self):
+                return [message]
+
+        class _Db:
+            async def execute(self, *_args, **_kwargs):
+                return _Result()
+
+        return _Db()
+
+    authorized = await ai_chat_stream.validate_and_resolve_attachments(
+        db_with_attachment_url(f"{endpoint}/{settings.storage_bucket_docs}/{key}"),
+        conversation_id=conversation_id,
+        user_id=user_id,
+        attachment_ids=["photo-1"],
+    )
+    assert [(a.bucket, a.key) for a in authorized] == [(settings.storage_bucket_docs, key)]
+
+    with pytest.raises(ai_chat_stream.AttachmentAccessDeniedError):
+        await ai_chat_stream.validate_and_resolve_attachments(
+            db_with_attachment_url(f"{endpoint}/{settings.storage_bucket_meals}/{key}"),
+            conversation_id=conversation_id,
+            user_id=user_id,
+            attachment_ids=["photo-1"],
+        )
