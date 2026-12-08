@@ -9,6 +9,8 @@ dependencies: []
 
 # Phase 3: Presence, lookup and friends privacy
 
+> Status note: `completed` covers the server only. Still open outside the backend worktree: the app still defaults leaderboard visibility to `friends` (`LeaderboardVisibility.Default` in `feature/profile/PreferenceSync.kt`, the `PreferenceSyncStore.kt` fallback, `ProfileViewModel.kt`, and `LeaderboardApi.kt`'s DTO default) and must follow the server's new `off` default. Friend search needs no app change: queries under 3 characters now return 200 with an empty list.
+
 ## Goal
 Close the presence bypass and the user-enumeration paths, add a friend-request cooldown, and make leaderboard steps opt-in.
 

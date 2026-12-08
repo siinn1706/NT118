@@ -9,6 +9,8 @@ dependencies: []
 
 # Phase 5: Infra image pinning
 
+> Status note: `completed` covers the compose files only (digest pinned, both files parse). Still open: step 3's runtime check (`docker run --rm --entrypoint sh <image> -c 'command -v curl mc'`) and a `minio` / `minio-init` start need the Docker daemon, which was off on the build host; `curl` and `mc` were confirmed only by inspecting the image manifest and layers.
+
 ## Goal
 Pin the `pgsty/minio` fork by digest so a re-pushed tag cannot change what runs next to the MinIO root credentials and the `medical-docs` bucket.
 

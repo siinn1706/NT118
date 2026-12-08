@@ -9,6 +9,8 @@ dependencies: [2, 3]
 
 # Phase 4: Cross-user authorization tests
 
+> Status note: the suite runs and passes, but only the 51 owner-scoped matrix rows whose module has a seeder are exercised. The other 58 (admin, conversations/chat REST, OAuth links, exports, visit briefs) are marked `Audited: no` and listed in the test with a reason; a guard test fails if a new row has neither a seeder nor a reason. Adding seeders for those modules is follow-up work.
+
 ## Goal
 Make `tests/api/v1/test_authz_cross_user.py` run on every test pass instead of skipping, and cover the friends and SOS routes.
 

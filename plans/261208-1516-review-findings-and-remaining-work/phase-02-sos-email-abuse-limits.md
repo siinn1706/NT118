@@ -9,6 +9,8 @@ dependencies: []
 
 # Phase 2: SOS email abuse limits
 
+> Status note: `completed` covers the server only. Still open outside the backend worktree: the app's `SosApi` DTO must accept the optional `delivery` field (`queued` | `unavailable`) and show the unavailable case on the device.
+
 ## Goal
 Stop `POST /v1/emergency/sos` from being usable as an email relay, and make its rate limit atomic and its response honest.
 
@@ -26,7 +28,7 @@ Stop `POST /v1/emergency/sos` from being usable as an email relay, and make its 
 
 ## Tasks & Steps
 1. Replace `take_rate_slot`/`release_rate_slot` with the atomic sliding-window helper from `core/rate_limit.py`; test that the key always carries a TTL.
-2. Add a per-user daily cap (default 10 SOS emails/24 h) and a global hourly cap (default 200) with settings in `config.py`; return 429 with `Retry-After`.
+2. Add a per-user daily cap (default 10 SOS alerts/24 h) and a global hourly cap (default 50 alerts) with settings in `config.py`; return 429 with `Retry-After`. Caps count alerts, not emails, and a user's first alert in a 24 h window is never rejected by the global cap.
 3. Subject: keep user free text out of the subject (`[SOS] Liên hệ khẩn cấp HealthOS cần hỗ trợ`); the name stays escaped in the body only.
 4. Response honesty: when SMTP is not configured, do not claim the event; return `emailed=0` and a `delivery: "unavailable"` field. Otherwise return `delivery: "queued"`. Update the schema, OpenAPI and the app's `SosApi` DTO (optional field, ignored-unknown safe).
 
