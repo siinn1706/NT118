@@ -1,7 +1,7 @@
 ---
 phase: 9
 title: "AI doctor: hold-to-talk and image attachments"
-status: pending
+status: completed
 priority: P2
 effort: "5h"
 dependencies: []
