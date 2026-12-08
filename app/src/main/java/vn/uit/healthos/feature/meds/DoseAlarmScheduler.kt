@@ -20,8 +20,8 @@ class DoseAlarmScheduler @Inject constructor(
 
     fun scheduleAll(doses: List<DoseCacheEntity>, nowMs: Long = System.currentTimeMillis()) {
         doses.forEach { dose ->
-            val triggerAt = dose.snoozedUntilMs ?: dose.scheduledAtMs
-            if (triggerAt > nowMs && DoseStatus.of(dose.status).isOpen) {
+            val triggerAt = alarmTriggerAt(dose, nowMs)
+            if (triggerAt != null) {
                 scheduleSingle(dose, triggerAt)
             } else {
                 cancel(dose.occurrenceId)
@@ -47,7 +47,7 @@ class DoseAlarmScheduler @Inject constructor(
     }
 
     fun scheduleSnooze(dose: DoseCacheEntity, minutes: Int = 10, nowMs: Long = System.currentTimeMillis()): Long {
-        val triggerAt = nowMs + minutes * 60_000L
+        val triggerAt = snoozeTriggerAt(nowMs, minutes)
         scheduleSingle(dose, triggerAt)
         return triggerAt
     }
@@ -99,5 +99,16 @@ class DoseAlarmScheduler @Inject constructor(
         const val EXTRA_STRENGTH = "extra_strength"
 
         fun requestCodeFor(occurrenceId: String): Int = occurrenceId.hashCode() and 0x7FFFFFFF
+
+        /**
+         * When the alarm for [dose] should ring, or null when it must be cancelled.
+         * A snooze replaces the scheduled time; closed doses and times already past never ring.
+         */
+        fun alarmTriggerAt(dose: DoseCacheEntity, nowMs: Long): Long? {
+            val triggerAt = dose.snoozedUntilMs ?: dose.scheduledAtMs
+            return triggerAt.takeIf { it > nowMs && DoseStatus.of(dose.status).isOpen }
+        }
+
+        fun snoozeTriggerAt(nowMs: Long, minutes: Int): Long = nowMs + minutes * 60_000L
     }
 }
