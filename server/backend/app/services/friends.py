@@ -52,6 +52,7 @@ BLOCKED = FriendshipStatusEnum.BLOCKED.value
 NOTIFICATION_KIND_SOCIAL = "social"
 SEARCH_MIN_LENGTH = 3
 SEARCH_LIMIT_MAX = 20
+DECLINE_COOLDOWN = datetime.timedelta(days=7)
 
 _NOTIFICATION_TEXT = {
     "en": {
@@ -406,7 +407,25 @@ async def send_request(
         await db.refresh(existing)
         return existing, True
 
-    # Declined earlier: re-open the same row with the new sender as requester.
+    # Declined earlier: enforce cooldown for the original requester before re-opening.
+    if existing.requester_id == requester_id:
+        declined_at = existing.responded_at or existing.updated_at
+        if declined_at is not None:
+            if declined_at.tzinfo is None:
+                declined_at = declined_at.replace(tzinfo=datetime.timezone.utc)
+            elapsed = _now() - declined_at
+            if elapsed < DECLINE_COOLDOWN:
+                retry_after_s = max(1, int((DECLINE_COOLDOWN - elapsed).total_seconds()))
+                raise ApiException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    code="FRIEND_REQUEST_COOLDOWN",
+                    message=(
+                        "You cannot re-send a friend request to this user yet. "
+                        "Please wait 7 days after a decline."
+                    ),
+                    details=f"retry_after_s={retry_after_s}",
+                )
+
     existing.requester_id = requester_id
     existing.addressee_id = target.id
     existing.status = PENDING

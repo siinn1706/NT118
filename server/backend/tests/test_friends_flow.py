@@ -243,6 +243,17 @@ async def test_declined_request_can_be_resent(pg_db):
     await db.commit()
     assert await friends_svc.list_requests(db, bob.id, "incoming") == []
 
+    # Immediate re-send by the original sender is blocked during the 7-day cooldown.
+    with pytest.raises(ApiException) as blocked:
+        await friends_svc.send_request(db, alice.id, user_id=bob.id)
+    assert blocked.value.status_code == 409
+    assert blocked.value.detail["code"] == "FRIEND_REQUEST_COOLDOWN"
+
+    # After 7 days, the original sender may re-send.
+    first.responded_at = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(
+        days=7, minutes=1
+    )
+    await db.commit()
     resent, auto = await friends_svc.send_request(db, alice.id, user_id=bob.id)
     await db.commit()
     assert auto is False
@@ -252,7 +263,7 @@ async def test_declined_request_can_be_resent(pg_db):
 
     await friends_svc.decline_request(db, first.id, bob.id)
     await db.commit()
-    # The decliner may also reach out later; the row flips direction.
+    # The decliner may still reach out immediately; the row flips direction.
     reversed_req, _ = await friends_svc.send_request(db, bob.id, user_id=alice.id)
     await db.commit()
     assert reversed_req.id == first.id
