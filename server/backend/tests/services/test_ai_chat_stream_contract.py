@@ -482,3 +482,44 @@ async def test_stream_worker_payload_and_orchestrator_emit_multimodal_user_turn(
             {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,/9j/AA=="}},
         ],
     }
+
+
+@pytest.mark.asyncio
+async def test_stream_worker_payload_drops_images_and_adds_note_when_vision_disabled(monkeypatch):
+    conversation_id = uuid.uuid4()
+    user_id = uuid.uuid4()
+    bot_id = uuid.uuid4()
+    image_parts = [{"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,/9j/AA=="}}]
+
+    async def fake_history(*_args, **_kwargs):
+        return [{"role": "user", "content": "Xem ảnh giúp tôi"}]
+
+    async def fake_user(*_args, **_kwargs):
+        return None
+
+    async def fake_system_prompt(_locale: str) -> str:
+        return "base-system"
+
+    monkeypatch.setenv("AI_VISION_ENABLED", "false")
+    monkeypatch.setattr(ai_chat_orchestrator, "_load_recent_history", fake_history)
+    monkeypatch.setattr(ai_chat_orchestrator, "_fetch_user_with_profile", fake_user)
+    monkeypatch.setattr(ai_chat_context, "build_system_prompt", fake_system_prompt)
+    monkeypatch.setattr(ai_chat_stream, "AsyncSessionLocal", lambda: _FakeSession())
+    monkeypatch.setattr(
+        ai_chat_stream,
+        "build_chat_request_payload",
+        ai_chat_orchestrator.build_chat_request_payload,
+    )
+
+    payload = await ai_chat_stream._build_stream_worker_payload(
+        prompt="Xem ảnh giúp tôi",
+        user_id=user_id,
+        conversation_id=conversation_id,
+        assistant_sender_id=bot_id,
+        locale="en",
+        image_parts=image_parts,
+    )
+
+    assert payload["messages"][-1] == {"role": "user", "content": "Xem ảnh giúp tôi"}
+    assert "AI_VISION_ENABLED" in payload["system_prompt"]
+    assert "cannot view the attached image" in payload["system_prompt"]

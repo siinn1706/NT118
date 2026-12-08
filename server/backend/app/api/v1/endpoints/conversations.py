@@ -40,6 +40,7 @@ from app.services.ai_chat_stream import (
     AttachmentTooLargeError as ChatAttachmentTooLargeError,
     AttachmentUnsupportedMediaError,
     AttachmentValidationError,
+    is_ai_vision_enabled,
     load_vision_image_parts,
     stream_assistant_response,
     validate_and_resolve_attachments,
@@ -594,6 +595,7 @@ async def stream_message(
         raise _http_error(403, "CHAT_ATTACHMENT_FORBIDDEN", str(exc)) from exc
 
     vision_image_parts: list[dict] = []
+    vision_ignored_count = 0
     if body.attachment_ids:
         try:
             authorized_attachments = await validate_and_resolve_attachments(
@@ -603,7 +605,10 @@ async def stream_message(
                 attachment_ids=body.attachment_ids,
                 request_attachments=body.attachments,
             )
-            vision_image_parts = await load_vision_image_parts(authorized_attachments)
+            if is_ai_vision_enabled():
+                vision_image_parts = await load_vision_image_parts(authorized_attachments)
+            else:
+                vision_ignored_count = len(authorized_attachments)
         except AttachmentAccessDeniedError as exc:
             raise _http_error(403, "CHAT_ATTACHMENT_FORBIDDEN", str(exc)) from exc
         except AttachmentValidationError as exc:
@@ -666,6 +671,8 @@ async def stream_message(
     }
     if vision_image_parts:
         stream_kwargs["image_parts"] = vision_image_parts
+    if vision_ignored_count > 0:
+        stream_kwargs["vision_ignored_count"] = vision_ignored_count
     generator = stream_assistant_response(**stream_kwargs)
     return StreamingResponse(
         generator,

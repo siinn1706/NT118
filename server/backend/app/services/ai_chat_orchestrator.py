@@ -239,6 +239,7 @@ async def _build_chat_request_payload(
     locale_override: str | None = None,
     latest_user_message_content: str | None = None,
     latest_user_image_parts: list[dict[str, Any]] | None = None,
+    vision_disabled_note: str | None = None,
 ) -> dict[str, Any]:
     """Build the JSON body POSTed to the AI worker.
 
@@ -281,6 +282,10 @@ async def _build_chat_request_payload(
             history[-1]["content"] = multimodal_content
         else:
             history.append({"role": "user", "content": multimodal_content})
+
+    if vision_disabled_note and vision_disabled_note.strip():
+        note = vision_disabled_note.strip()
+        system_prompt = f"{system_prompt}\n\n{note}" if system_prompt else note
 
     payload: dict[str, Any] = {
         "messages": history,
@@ -326,6 +331,7 @@ async def build_chat_request_payload(
     locale_override: str | None = None,
     latest_user_message_content: str | None = None,
     latest_user_image_parts: list[dict[str, Any]] | None = None,
+    vision_disabled_note: str | None = None,
 ) -> dict[str, Any]:
     kwargs: dict[str, Any] = {
         "locale_override": locale_override,
@@ -333,6 +339,8 @@ async def build_chat_request_payload(
     }
     if latest_user_image_parts:
         kwargs["latest_user_image_parts"] = latest_user_image_parts
+    if vision_disabled_note:
+        kwargs["vision_disabled_note"] = vision_disabled_note
     return await _build_chat_request_payload(
         db,
         conversation_id,

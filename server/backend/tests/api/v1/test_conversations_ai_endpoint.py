@@ -382,3 +382,70 @@ async def test_stream_message_forwards_owned_image_parts_to_stream(monkeypatch):
         {"type": "image_url", "image_url": {"url": "data:image/png;base64,AAAA"}}
     ]
     assert captured["authorized"][0].key == own_id
+
+
+@pytest.mark.asyncio
+async def test_stream_message_skips_image_load_when_ai_vision_disabled_and_still_checks_403(
+    monkeypatch,
+):
+    conversation_id = uuid.uuid4()
+    user_id = uuid.uuid4()
+    other_user_id = uuid.uuid4()
+    bot_id = uuid.uuid4()
+    user_message_id = uuid.uuid4()
+    own_id = f"chat-images/{user_id}/{conversation_id}/{uuid.uuid4()}.png"
+    foreign_id = f"chat-images/{other_user_id}/{conversation_id}/{uuid.uuid4()}.png"
+
+    async def fake_assert_member(*_args, **_kwargs):
+        return None
+
+    async def fake_send_message(*_args, **_kwargs):
+        return SimpleNamespace(id=user_message_id)
+
+    async def fake_ensure_ai_bot_member(*_args, **_kwargs):
+        return bot_id
+
+    async def fail_load_vision_image_parts(*_args, **_kwargs):
+        raise AssertionError("storage download must not run when AI_VISION_ENABLED=false")
+
+    captured: dict[str, object] = {}
+
+    def fake_stream_assistant_response(**kwargs):
+        captured.update(kwargs)
+
+        async def generator():
+            yield "event: done\ndata: {}\n\n"
+
+        return generator()
+
+    monkeypatch.setenv("AI_VISION_ENABLED", "false")
+    monkeypatch.setattr(conv_ep.chat_svc, "assert_member", fake_assert_member)
+    monkeypatch.setattr(conv_ep.chat_svc, "send_message", fake_send_message)
+    monkeypatch.setattr(conv_ep.ai_bot, "ensure_ai_bot_member", fake_ensure_ai_bot_member)
+    monkeypatch.setattr(conv_ep, "load_vision_image_parts", fail_load_vision_image_parts)
+    monkeypatch.setattr(conv_ep, "stream_assistant_response", fake_stream_assistant_response)
+
+    # Foreign attachment still rejected with 403 even when vision is disabled.
+    db_forbidden = _FakeDb(_ScalarResult(SimpleNamespace(id=conversation_id, type=ConversationTypeEnum.AI)))
+    with pytest.raises(HTTPException) as exc_info:
+        await conv_ep.stream_message(
+            conversation_id,
+            conv_ep.SendMessageBody(content="What is this?", attachment_ids=[foreign_id], locale="en"),
+            SimpleNamespace(),
+            SimpleNamespace(id=user_id, profile=SimpleNamespace(preferred_language="en")),
+            db_forbidden,
+        )
+    assert exc_info.value.status_code == 403
+
+    # Owned attachment skips storage download and passes vision_ignored_count=1.
+    db_ok = _FakeDb(_ScalarResult(SimpleNamespace(id=conversation_id, type=ConversationTypeEnum.AI)))
+    response = await conv_ep.stream_message(
+        conversation_id,
+        conv_ep.SendMessageBody(content="What is this?", attachment_ids=[own_id], locale="en"),
+        SimpleNamespace(),
+        SimpleNamespace(id=user_id, profile=SimpleNamespace(preferred_language="en")),
+        db_ok,
+    )
+    assert response.status_code == 200
+    assert "image_parts" not in captured
+    assert captured["vision_ignored_count"] == 1
