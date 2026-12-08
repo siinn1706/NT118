@@ -39,7 +39,12 @@ from app.schemas.social import (
 )
 from app.services import chat as chat_svc
 from app.services import notifications as notifications_svc
-from app.services.user_visibility import LIKE_ESCAPE_CHAR, discoverable_user_clause, escape_like
+from app.services.user_visibility import (
+    LIKE_ESCAPE_CHAR,
+    SEARCH_MIN_LENGTH,
+    discoverable_user_clause,
+    escape_like,
+)
 from app.ws.handlers import manager as ws_manager
 
 logger = logging.getLogger(__name__)
@@ -50,7 +55,6 @@ DECLINED = FriendshipStatusEnum.DECLINED.value
 BLOCKED = FriendshipStatusEnum.BLOCKED.value
 
 NOTIFICATION_KIND_SOCIAL = "social"
-SEARCH_MIN_LENGTH = 3
 SEARCH_LIMIT_MAX = 20
 DECLINE_COOLDOWN = datetime.timedelta(days=7)
 

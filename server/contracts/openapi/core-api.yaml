@@ -20973,12 +20973,14 @@ paths:
     get:
       operationId: lookup_users_v1_users_lookup_get
       parameters:
-      - description: Search query
+      - description: Search query; fewer than 3 characters after trimming returns an
+          empty list
         in: query
         name: q
         required: true
         schema:
-          description: Search query
+          description: Search query; fewer than 3 characters after trimming returns an
+            empty list
           maxLength: 100
           minLength: 1
           title: Q
