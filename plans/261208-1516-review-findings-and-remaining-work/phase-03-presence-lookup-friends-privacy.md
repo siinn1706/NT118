@@ -1,7 +1,7 @@
 ---
 phase: 3
 title: "Presence, lookup and friends privacy"
-status: pending
+status: completed
 priority: P1
 effort: "4h"
 dependencies: []
