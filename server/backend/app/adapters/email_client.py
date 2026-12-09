@@ -4,6 +4,16 @@ import smtplib
 
 from app.core.config import settings
 
+SMTP_TIMEOUT_S = 15
+
+
+class SmtpPreDataError(RuntimeError):
+    """SMTP failure before the DATA phase (safe to retry without duplicates)."""
+
+
+class SmtpPostDataError(RuntimeError):
+    """SMTP failure during or after DATA (message may already have been delivered)."""
+
 
 def is_smtp_configured() -> bool:
     """Return True when SMTP host, user, and password are all configured."""
@@ -37,15 +47,21 @@ def send_email(
     for filename, content, maintype, subtype in attachments or []:
         msg.add_attachment(content, maintype=maintype, subtype=subtype, filename=filename)
 
-    if settings.smtp_use_tls:
-        with smtplib.SMTP(settings.smtp_host, settings.smtp_port) as server:
-            server.starttls()
+    before_data = True
+    try:
+        with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=SMTP_TIMEOUT_S) as server:
+            if settings.smtp_use_tls:
+                server.starttls()
             server.login(settings.smtp_user, settings.smtp_password)
+            before_data = False
             server.send_message(msg)
-    else:
-        with smtplib.SMTP(settings.smtp_host, settings.smtp_port) as server:
-            server.login(settings.smtp_user, settings.smtp_password)
-            server.send_message(msg)
+    except (smtplib.SMTPSenderRefused, smtplib.SMTPRecipientsRefused) as exc:
+        # Refused at MAIL FROM / RCPT TO: the server never reached DATA, so a retry cannot duplicate.
+        raise SmtpPreDataError(type(exc).__name__) from exc
+    except Exception as exc:
+        if before_data:
+            raise SmtpPreDataError(type(exc).__name__) from exc
+        raise SmtpPostDataError(type(exc).__name__) from exc
 
 
 def send_otp_email(to_email: str, otp_code: str, purpose: str) -> None:
