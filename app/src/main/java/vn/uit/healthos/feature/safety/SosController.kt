@@ -13,13 +13,24 @@ import android.os.VibratorManager
 import android.util.Log
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import vn.uit.healthos.core.data.outbox.OutboxRepository
+import vn.uit.healthos.core.data.outbox.OutboxRetention
+import vn.uit.healthos.core.data.session.AppPreferencesRepository
+import vn.uit.healthos.core.data.session.SessionTokens
+import vn.uit.healthos.core.data.session.TokenStore
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -30,45 +41,145 @@ import javax.inject.Singleton
  * The process is kept alive by a foreground service: [FallDetectionService] for falls, [SosAlertService] otherwise.
  */
 @Singleton
-class SosController @Inject constructor(
-    @param:ApplicationContext private val context: Context,
-    private val store: SosEventStore,
-    private val dispatcher: SosDispatcher,
-    private val safetyPreferences: SafetyPreferences,
+class SosController internal constructor(
+    private val store: SosEventStorage,
+    private val dispatchEvent: suspend (String) -> Unit,
+    private val readSnapshotAndOwner: suspend () -> Pair<SosDispatchSnapshot, String?>,
+    private val clearSafetyPrefs: suspend () -> Unit,
+    private val deleteStaleEmail: suspend (String) -> Unit,
+    private val currentSessionUserId: () -> String?,
+    private val currentDataOwner: suspend () -> String?,
+    sessionTokens: Flow<SessionTokens?>,
+    private val sideEffects: SideEffects,
+    private val nowMs: () -> Long,
+    workerDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val alarm = SosAlarm(context)
+    internal interface SideEffects {
+        fun startAlarm()
+        fun stopAlarm()
+        fun postNotification(event: SosEvent?)
+        fun acquireWakeLock()
+        fun releaseWakeLock()
+        fun stopFallDetection()
+    }
+
+    @Inject
+    constructor(
+        @ApplicationContext context: Context,
+        store: SosEventStore,
+        dispatcher: SosDispatcher,
+        safetyPreferences: SafetyPreferences,
+        outboxRepository: OutboxRepository,
+        tokenStore: TokenStore,
+        appPreferences: AppPreferencesRepository,
+    ) : this(
+        store = store,
+        dispatchEvent = { eventId -> dispatcher.dispatch(eventId) },
+        readSnapshotAndOwner = {
+            val local = safetyPreferences.current()
+            val contacts = SosDispatcher.offlineContacts(safetyPreferences.cachedContacts(), local)
+            val userName = safetyPreferences.cachedUserName().ifBlank { local.cardFullName }
+            val snapshot = SosDispatchSnapshot(
+                contacts = contacts,
+                userName = userName,
+                shareUrl = local.shareUrl,
+            )
+            val owner = OutboxRetention.ownerOf(tokenStore.current()?.userId, appPreferences.localDataOwner())
+            snapshot to owner
+        },
+        clearSafetyPrefs = { safetyPreferences.clearUserData() },
+        deleteStaleEmail = { staleId -> outboxRepository.deleteSosEmailForEvent(staleId) },
+        currentSessionUserId = { tokenStore.current()?.userId },
+        currentDataOwner = { appPreferences.localDataOwner() },
+        sessionTokens = tokenStore.tokens,
+        sideEffects = AndroidSideEffects(context),
+        nowMs = System::currentTimeMillis,
+    )
+
+    private val scope = CoroutineScope(SupervisorJob() + workerDispatcher)
     private val lock = Any()
     private var countdownJob: Job? = null
     private var countdownEventId: String? = null
     private var dispatchJob: Job? = null
     private var dispatchEventId: String? = null
-    private var wakeLock: PowerManager.WakeLock? = null
+    private var pendingEmailDeleteJob: Job? = null
 
     val event: StateFlow<SosEvent?> = store.event
 
+    init {
+        scope.launch {
+            sessionTokens
+                .map { it?.userId }
+                .distinctUntilChanged()
+                .collect { newUserId ->
+                    if (newUserId != null) {
+                        clearForeignEvent(newUserId)
+                    }
+                }
+        }
+    }
+
     /** Starts a new SOS, or returns the one already in progress. */
     fun arm(trigger: SosTrigger): SosEvent {
-        val now = System.currentTimeMillis()
+        val now = nowMs()
+        val sessionUser = currentSessionUserId()
+        var staleDispatchedId: String? = null
+        var postponedClear: SosEvent? = null
         val event = checkNotNull(
-            store.update {
-                SosEvents.arm(SosEvents.dropStaleCountdown(it, now), UUID.randomUUID().toString(), trigger, now)
+            store.update { prev ->
+                val dropped = SosEvents.dropStale(prev, now)
+                if (prev?.phase == SosPhase.DISPATCHING && dropped?.phase == SosPhase.DONE) {
+                    staleDispatchedId = prev.id
+                    if (prev.clearAfterDispatch) postponedClear = prev
+                }
+                SosEvents.arm(dropped, UUID.randomUUID().toString(), trigger, now, ownerUserId = sessionUser)
             },
         )
+        staleDispatchedId?.let { scheduleStaleEmailDelete(it) }
+        postponedClear?.let { stale -> scope.launch { runPostponedClear(stale) } }
         resume(event)
         return event
     }
 
     /** Re-attaches timers and dispatch to a persisted active event, e.g. after the process was recreated. */
     fun restore(): SosEvent? {
-        val current = store.update { SosEvents.dropStaleCountdown(it, System.currentTimeMillis()) }
+        val now = nowMs()
+        val sessionUser = currentSessionUserId()
+        var staleDispatchedId: String? = null
+        var clearedForeign = false
+        var postponedClear: SosEvent? = null
+        val current = store.update { prev ->
+            if (prev != null && sessionUser != null && prev.ownedByOtherThan(sessionUser)) {
+                clearedForeign = true
+                if (prev.phase == SosPhase.DISPATCHING) {
+                    staleDispatchedId = prev.id
+                }
+                null
+            } else {
+                val dropped = SosEvents.dropStale(prev, now)
+                if (prev?.phase == SosPhase.DISPATCHING && dropped?.phase == SosPhase.DONE) {
+                    staleDispatchedId = prev.id
+                    if (prev.clearAfterDispatch) postponedClear = prev
+                }
+                // A stale event whose owner signed out keeps that owner's contacts in its snapshot; drop it.
+                if (postponedClear != null) null else dropped
+            }
+        }
+        staleDispatchedId?.let { scheduleStaleEmailDelete(it) }
+        postponedClear?.let { stale -> scope.launch { runPostponedClear(stale) } }
+        if (clearedForeign) {
+            sideEffects.postNotification(null)
+            return null
+        }
         if (current != null && current.isActive) resume(current)
-        if (current?.phase == SosPhase.CANCELLED) SosNotifications.post(context, current)
+        if (current?.phase == SosPhase.CANCELLED || staleDispatchedId != null) {
+            sideEffects.postNotification(current)
+        }
         return current
     }
 
     fun cancel(eventId: String) {
-        val event = store.update { SosEvents.cancel(it, eventId, System.currentTimeMillis()) }
+        val event = store.update { SosEvents.cancel(it, eventId, nowMs()) }
         if (event == null || event.id != eventId || event.phase != SosPhase.CANCELLED) return
         synchronized(lock) {
             if (countdownEventId == eventId) {
@@ -88,13 +199,92 @@ class SosController @Inject constructor(
         store.update { SosEvents.recordSmsPart(it, eventId, phoneKey, part, outcome) }
     }
 
-    /** Clears everything tied to the signed-in user. Call on logout. */
-    suspend fun clearUserData() {
-        store.event.value?.let { cancel(it.id) }
+    /**
+     * Clears everything tied to the signed-in user. If an SOS dispatch is actively running and fresh,
+     * snapshots its contacts/card data into the event and defers clearing until dispatch finishes.
+     * When another account is signing in ([accountSwitch]), nothing is deferred: the previous account's
+     * dispatch is stopped and its data cleared before the new session starts.
+     */
+    suspend fun clearUserData(accountSwitch: Boolean = false) {
+        val now = nowMs()
+        val existing = store.event.value
+        if (existing?.phase == SosPhase.COUNTDOWN) {
+            cancel(existing.id)
+        }
+        val active = store.event.value
+        if (active != null && active.phase == SosPhase.DISPATCHING) {
+            val dropped = SosEvents.dropStale(active, now)
+            if (!accountSwitch && dropped?.phase == SosPhase.DISPATCHING && !active.clearAfterDispatch) {
+                if (active.dispatchSnapshot == null) {
+                    val (snapshot, ownerId) = readSnapshotAndOwner()
+                    store.update { SosEvents.withSnapshot(it, active.id, snapshot, ownerId) }
+                }
+                val flagged = store.update { SosEvents.markClearAfterDispatch(it, active.id) }
+                if (flagged?.id == active.id && flagged.phase == SosPhase.DISPATCHING && flagged.clearAfterDispatch) {
+                    return
+                }
+            }
+            if (dropped?.phase == SosPhase.DONE) {
+                deleteStaleEmail(active.id)
+            }
+        }
+        synchronized(lock) {
+            countdownJob?.cancel()
+            countdownJob = null
+            countdownEventId = null
+            dispatchJob?.cancel()
+            dispatchJob = null
+            dispatchEventId = null
+        }
         store.clear()
-        SosNotifications.post(context, null)
-        FallDetectionService.stop(context)
-        safetyPreferences.clearUserData()
+        sideEffects.stopAlarm()
+        sideEffects.releaseWakeLock()
+        sideEffects.postNotification(null)
+        sideEffects.stopFallDetection()
+        clearSafetyPrefs()
+    }
+
+    private fun clearForeignEvent(signedInUserId: String) {
+        var staleDispatchId: String? = null
+        val previous = store.event.value
+        val updated = store.update { prev ->
+            if (prev != null && prev.ownedByOtherThan(signedInUserId)) {
+                if (prev.phase == SosPhase.DISPATCHING) {
+                    staleDispatchId = prev.id
+                }
+                null
+            } else {
+                prev
+            }
+        }
+        if (previous != null && updated == null && previous.ownedByOtherThan(signedInUserId)) {
+            synchronized(lock) {
+                if (countdownEventId == previous.id) {
+                    countdownJob?.cancel()
+                    countdownJob = null
+                    countdownEventId = null
+                }
+                if (dispatchEventId == previous.id) {
+                    dispatchJob?.cancel()
+                    dispatchJob = null
+                    dispatchEventId = null
+                }
+            }
+            staleDispatchId?.let { scheduleStaleEmailDelete(it) }
+            sideEffects.stopAlarm()
+            sideEffects.releaseWakeLock()
+            sideEffects.postNotification(null)
+        }
+    }
+
+    private fun scheduleStaleEmailDelete(staleId: String) {
+        synchronized(lock) {
+            val prev = pendingEmailDeleteJob
+            pendingEmailDeleteJob = scope.launch {
+                prev?.join()
+                deleteStaleEmail(staleId)
+            }
+        }
     }
 
     private fun resume(event: SosEvent) {
@@ -108,19 +298,19 @@ class SosController @Inject constructor(
     private fun startCountdown(event: SosEvent) {
         synchronized(lock) {
             if (countdownEventId == event.id && countdownJob?.isActive == true) return
-            acquireWakeLock()
-            alarm.start()
-            SosNotifications.post(context, event)
+            sideEffects.acquireWakeLock()
+            sideEffects.startAlarm()
+            sideEffects.postNotification(event)
             countdownEventId = event.id
             countdownJob = scope.launch {
-                delay((event.deadlineMs - System.currentTimeMillis()).coerceAtLeast(0L))
+                delay((event.deadlineMs - nowMs()).coerceAtLeast(0L))
                 beginDispatch(event.id)
             }
         }
     }
 
     private fun beginDispatch(eventId: String) {
-        val event = store.update { SosEvents.beginDispatch(it, eventId) }
+        val event = store.update { SosEvents.beginDispatch(it, eventId, nowMs()) }
         if (event == null || event.id != eventId || event.phase != SosPhase.DISPATCHING) return
         startDispatch(event)
     }
@@ -133,47 +323,101 @@ class SosController @Inject constructor(
                 countdownJob = null
                 countdownEventId = null
             }
-            alarm.stop()
-            acquireWakeLock()
-            SosNotifications.post(context, event)
+            sideEffects.stopAlarm()
+            sideEffects.acquireWakeLock()
+            sideEffects.postNotification(event)
             dispatchEventId = event.id
             dispatchJob = scope.launch {
                 try {
-                    dispatcher.dispatch(event.id)
+                    val deleteJob = synchronized(lock) { pendingEmailDeleteJob }
+                    deleteJob?.join()
+                    val current = store.event.value
+                    if (current?.id == event.id && current.phase == SosPhase.DISPATCHING && current.dispatchSnapshot == null) {
+                        val (snapshot, ownerId) = readSnapshotAndOwner()
+                        store.update { SosEvents.withSnapshot(it, event.id, snapshot, ownerId) }
+                    }
+                    dispatchEvent(event.id)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     Log.e(TAG, "SOS dispatch failed for ${event.id}", e)
                 } finally {
-                    val done = store.update { SosEvents.complete(it, event.id, System.currentTimeMillis()) }
-                    finishSideEffects(done?.takeIf { it.id == event.id })
+                    withContext(NonCancellable) {
+                        val done = store.update { SosEvents.complete(it, event.id, nowMs()) }
+                        val finished = done?.takeIf { it.id == event.id }
+                        if (finished?.clearAfterDispatch == true) {
+                            store.update { if (it?.id == event.id) null else it }
+                            runPostponedClear(finished)
+                            sideEffects.stopAlarm()
+                            sideEffects.postNotification(null)
+                            sideEffects.releaseWakeLock()
+                        } else {
+                            finishSideEffects(finished)
+                        }
+                    }
                 }
             }
         }
     }
 
-    private fun finishSideEffects(event: SosEvent?) {
-        alarm.stop()
-        if (event != null) SosNotifications.post(context, event)
-        releaseWakeLock()
-    }
-
-    private fun acquireWakeLock() {
-        synchronized(lock) {
-            val existing = wakeLock
-            if (existing != null && existing.isHeld) return
-            val pm = context.getSystemService(PowerManager::class.java) ?: return
-            wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, WAKE_LOCK_TAG).apply {
-                setReferenceCounted(false)
-                acquire(WAKE_LOCK_TIMEOUT_MS)
-            }
+    /**
+     * Runs the sign-out cleanup [clearUserData] postponed for [event], unless another account's data is on the
+     * phone by now (that account's sign-in already cleared the previous one's).
+     */
+    private suspend fun runPostponedClear(event: SosEvent) {
+        val sessionUser = currentSessionUserId()
+        val dataOwner = currentDataOwner()
+        val safeToClear = (sessionUser == null || sessionUser == event.ownerUserId) &&
+            (dataOwner == null || dataOwner == event.ownerUserId)
+        if (safeToClear) {
+            sideEffects.stopFallDetection()
+            clearSafetyPrefs()
         }
     }
 
-    private fun releaseWakeLock() {
-        synchronized(lock) {
-            wakeLock?.takeIf { it.isHeld }?.release()
-            wakeLock = null
+    /** An event armed while signed out has no owner yet and belongs to whoever signs in next. */
+    private fun SosEvent.ownedByOtherThan(userId: String): Boolean = ownerUserId != null && ownerUserId != userId
+
+    private fun finishSideEffects(event: SosEvent?) {
+        sideEffects.stopAlarm()
+        if (event != null) sideEffects.postNotification(event)
+        sideEffects.releaseWakeLock()
+    }
+
+    private class AndroidSideEffects(private val context: Context) : SideEffects {
+        private val alarm = SosAlarm(context)
+        private val lock = Any()
+        private var wakeLock: PowerManager.WakeLock? = null
+
+        override fun startAlarm() = alarm.start()
+
+        override fun stopAlarm() = alarm.stop()
+
+        override fun postNotification(event: SosEvent?) {
+            SosNotifications.post(context, event)
+        }
+
+        override fun acquireWakeLock() {
+            synchronized(lock) {
+                val existing = wakeLock
+                if (existing != null && existing.isHeld) return
+                val pm = context.getSystemService(PowerManager::class.java) ?: return
+                wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, WAKE_LOCK_TAG).apply {
+                    setReferenceCounted(false)
+                    acquire(WAKE_LOCK_TIMEOUT_MS)
+                }
+            }
+        }
+
+        override fun releaseWakeLock() {
+            synchronized(lock) {
+                wakeLock?.takeIf { it.isHeld }?.release()
+                wakeLock = null
+            }
+        }
+
+        override fun stopFallDetection() {
+            FallDetectionService.stop(context)
         }
     }
 
