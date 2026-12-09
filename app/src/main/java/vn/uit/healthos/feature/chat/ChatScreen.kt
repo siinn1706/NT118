@@ -597,7 +597,9 @@ private fun Composer(
                         GlassIconButton(
                             onClick = onPickPhoto,
                             contentDescription = stringResource(R.string.chat_attach_photo),
-                            enabled = !state.uploadingImage &&
+                            // The upload is scoped to a conversation, so it waits until the chat has loaded.
+                            enabled = state.conversationId != null &&
+                                !state.uploadingImage &&
                                 !state.isStreaming &&
                                 state.pendingAttachments.size < MAX_CHAT_ATTACHMENTS,
                         ) {

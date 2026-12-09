@@ -201,6 +201,8 @@ class ChatViewModel @Inject constructor(
     fun attachPhoto(context: Context, uri: Uri) {
         val current = _state.value
         if (current.uploadingImage) return
+        // The server only accepts an image for a known conversation; the attach button is off until one loads.
+        val convId = current.conversationId ?: return
         if (current.pendingAttachments.size >= MAX_CHAT_ATTACHMENTS) {
             _state.update { it.copy(errorMessage = UiText.Res(R.string.chat_attachment_limit)) }
             return
@@ -214,7 +216,7 @@ class ChatViewModel @Inject constructor(
                 }
                 return@launch
             }
-            when (val res = repository.uploadImage(bytes, conversationId = _state.value.conversationId)) {
+            when (val res = repository.uploadImage(bytes, conversationId = convId)) {
                 is ApiResult.Success -> _state.update { cur ->
                     val updated = (cur.pendingAttachments + PendingChatAttachment(res.data, uri.toString()))
                         .take(MAX_CHAT_ATTACHMENTS)
