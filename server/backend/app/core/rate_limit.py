@@ -1,4 +1,5 @@
 """IP-based fixed-window rate limiting dependency for FastAPI endpoints."""
+import ipaddress
 import logging
 from typing import NamedTuple, Optional
 
@@ -6,10 +7,83 @@ from fastapi import Depends, HTTPException, Request, status
 from redis.asyncio import Redis
 
 from app.adapters.redis_client import get_redis
+from app.core.config import settings
 from app.core.security import get_current_user
 from app.models.core import User
 
 logger = logging.getLogger(__name__)
+
+IpAddr = ipaddress.IPv4Address | ipaddress.IPv6Address
+IpNet = ipaddress.IPv4Network | ipaddress.IPv6Network
+
+
+def _parse_ip(raw: str | None) -> IpAddr | None:
+    """Parse an IP literal, unwrapping IPv4-mapped IPv6 addresses."""
+    if not raw:
+        return None
+    cleaned = raw.strip()
+    if not cleaned or any(ch.isspace() for ch in cleaned):
+        return None
+    try:
+        addr = ipaddress.ip_address(cleaned)
+    except ValueError:
+        return None
+    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
+        return addr.ipv4_mapped
+    return addr
+
+
+def _trusted_networks() -> list[IpNet]:
+    nets: list[IpNet] = []
+    for entry in (settings.trusted_proxy_cidrs or "").split(","):
+        cidr = entry.strip()
+        if not cidr:
+            continue
+        try:
+            net = ipaddress.ip_network(cidr, strict=False)
+        except ValueError:
+            logger.warning("Ignoring invalid TRUSTED_PROXY_CIDRS entry: %s", cidr)
+            continue
+        nets.append(net)
+    return nets
+
+
+def _is_trusted(addr: IpAddr, networks: list[IpNet]) -> bool:
+    return any(addr.version == net.version and addr in net for net in networks)
+
+
+def client_ip(request: Request) -> str | None:
+    """Resolve the visitor IP, trusting forwarding headers only from trusted peers."""
+    peer = request.client.host if request.client else None
+    logger.debug("client_ip peer=%s", peer)
+    if not peer:
+        return None
+
+    peer_addr = _parse_ip(peer)
+    if peer_addr is None:
+        # Non-IP peer hosts such as Starlette TestClient ("testclient") are untrusted.
+        return peer
+
+    networks = _trusted_networks()
+    if not _is_trusted(peer_addr, networks):
+        return str(peer_addr)
+
+    cf_ip = _parse_ip(request.headers.get("cf-connecting-ip"))
+    if cf_ip is not None:
+        return str(cf_ip)
+
+    xff_raw = request.headers.get("x-forwarded-for") or ""
+    if xff_raw:
+        parsed_xff = [
+            addr for part in xff_raw.split(",") if (addr := _parse_ip(part)) is not None
+        ]
+        for addr in reversed(parsed_xff):
+            if not _is_trusted(addr, networks):
+                return str(addr)
+        if parsed_xff:
+            return str(parsed_xff[0])
+
+    return str(peer_addr)
 
 # Atomic INCR + EXPIRE on first count (and self-heal if a key lost its TTL).
 _INCR_WITH_WINDOW_TTL_LUA = """
@@ -129,10 +203,8 @@ def ip_rate_limiter(max_requests: int, window_seconds: int, route_key: str):
         request: Request,
         redis: Redis = Depends(get_redis),
     ) -> None:
-        # Use the direct connection IP; X-Forwarded-For is only trusted when
-        # the service runs behind a known reverse proxy (not configurable yet).
-        client_ip = (request.client.host if request.client else "unknown")
-        key = f"rate:{route_key}:{client_ip}"
+        resolved_ip = client_ip(request) or "unknown"
+        key = f"rate:{route_key}:{resolved_ip}"
         try:
             count = int(
                 await redis.eval(

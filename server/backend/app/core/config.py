@@ -132,6 +132,11 @@ class Settings(BaseSettings):
     # Logging format: "text" (dev) or "json" (prod/structured) (Phase 3)
     log_format: str = "text"
 
+    # Comma-separated CIDRs of trusted reverse proxies allowed to set
+    # CF-Connecting-IP / X-Forwarded-For headers. Safe only when Core ports
+    # are bound to loopback and untrusted LAN clients cannot hit the proxy bridge.
+    trusted_proxy_cidrs: str = "127.0.0.1/32,::1/128,172.16.0.0/12,192.168.65.0/24"
+
     # Service URLs
     ai_worker_url: str = "http://localhost:8001"
     celery_broker_url: str = "redis://localhost:6379/2"
