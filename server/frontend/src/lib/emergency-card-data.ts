@@ -12,6 +12,8 @@
  */
 import { headers } from "next/headers";
 
+import { visitorIpHeaders } from "@/lib/client-ip";
+import { CORE_API_URL } from "@/lib/env";
 import type {
   EmergencyProfileOwnerView,
   PublicEmergencyCard,
@@ -80,23 +82,28 @@ export type PublicCardResult =
 /**
  * Server-side fetcher for the public `/e/<token>` page.
  *
- * Goes through the BFF public proxy so the privacy headers / Authorization-
- * stripping behavior is identical to a browser-direct request. We do NOT
- * forward request cookies — the public page must work for an unauthenticated
- * paramedic phone, and forwarding would risk Core seeing the wrong user.
+ * Calls Core directly over the internal origin (CORE_API_URL) with the
+ * visitor IP forwarded explicitly and credentials omitted so the request never
+ * leaves through the public Cloudflare tunnel or carries any session cookie.
  */
-export async function getPublicEmergencyCard(token: string): Promise<PublicCardResult> {
+export async function getPublicEmergencyCard(
+  token: string,
+  clientIp?: string | null,
+): Promise<PublicCardResult> {
   if (!token) return { kind: "gone" };
   try {
-    const res = await fetch(
-      `${APP_URL}/api/v1/public/emergency/${encodeURIComponent(token)}`,
-      {
-        cache: "no-store",
-        // No cookie forwarding — defensive (the upstream BFF would strip it
-        // anyway, but staying explicit at every hop keeps the boundary
-        // impossible to misread).
-      }
+    const upstreamUrl = new URL(
+      `/v1/public/emergency/${encodeURIComponent(token)}`,
+      CORE_API_URL,
     );
+    const res = await fetch(upstreamUrl.toString(), {
+      cache: "no-store",
+      credentials: "omit",
+      headers: {
+        Accept: "application/json",
+        ...visitorIpHeaders(clientIp ?? null),
+      },
+    });
     if (res.status === 410 || res.status === 404) {
       return { kind: "gone" };
     }
@@ -105,8 +112,9 @@ export async function getPublicEmergencyCard(token: string): Promise<PublicCardR
       const retry =
         Number(
           (json?.error?.details?.retry_after_s as number | undefined) ??
+            (json?.detail?.details?.retry_after_s as number | undefined) ??
             res.headers.get("retry-after") ??
-            60
+            60,
         ) || 60;
       return { kind: "rate_limited", retry_after_s: retry };
     }
