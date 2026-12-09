@@ -172,6 +172,23 @@ describe("assertSameOrigin — production enforcement", () => {
     expect(result!.status).toBe(403);
   });
 
+  it.each(["/api/v1/auth/login/mfa", "/api/v1/auth/verify-otp", "/api/v1/auth/reset-password"])(
+    "rejects a cross-site POST to the cookie-setting route %s",
+    async (path) => {
+      process.env.BFF_TRUSTED_ORIGINS = "https://app.example";
+      const { assertSameOrigin } = await import("@/lib/bff-origin-guard");
+      const result = assertSameOrigin(makeReq("POST", path, { Origin: "https://evil.attacker.com" }));
+      expect(result?.status).toBe(403);
+    },
+  );
+
+  it("keeps the exact /api/v1/auth/login path exempt", async () => {
+    process.env.BFF_TRUSTED_ORIGINS = "https://app.example";
+    const { assertSameOrigin } = await import("@/lib/bff-origin-guard");
+    const req = makeReq("POST", "/api/v1/auth/login", { Origin: "https://evil.attacker.com" });
+    expect(assertSameOrigin(req)).toBeNull();
+  });
+
   it("passes when Origin is in allow-list", async () => {
     process.env.BFF_TRUSTED_ORIGINS = "https://app.example";
     const { assertSameOrigin } = await import("@/lib/bff-origin-guard");
