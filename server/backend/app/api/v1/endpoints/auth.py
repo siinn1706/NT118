@@ -180,6 +180,40 @@ async def _issue_auth_token(
     )
 
 
+async def _mfa_challenge_or_token(
+    *,
+    db: AsyncSession,
+    redis: Redis,
+    user: User,
+    request: Request,
+    pending_password_hash: str | None = None,
+    log_scope: str = "login_password",
+) -> AuthLoginResponse:
+    if getattr(user, "mfa_enabled", False):
+        challenge_id = secrets.token_urlsafe(24)
+        challenge_payload: dict[str, object] = {
+            "user_id": str(user.id),
+            "attempts_left": MFA_LOGIN_MAX_ATTEMPTS,
+        }
+        if pending_password_hash is not None:
+            challenge_payload["pending_password_hash"] = pending_password_hash
+        await redis.setex(
+            _mfa_login_challenge_key(challenge_id),
+            MFA_LOGIN_CHALLENGE_TTL_SECONDS,
+            json.dumps(challenge_payload),
+        )
+        log_event("auth", log_scope, "mfa_required", user_id=str(user.id))
+        return AuthLoginResponse(
+            data=MfaLoginRequired(
+                challenge_id=challenge_id,
+                expires_in_seconds=MFA_LOGIN_CHALLENGE_TTL_SECONDS,
+            )
+        )
+
+    token = await _issue_auth_token(db=db, user=user, request=request)
+    return AuthLoginResponse(data=token)
+
+
 @router.get(
     "/ws-ticket",
     response_model=WsTicketResponse,
@@ -293,22 +327,12 @@ async def login_with_password(
         )
 
     if user.mfa_enabled:
-        challenge_id = str(uuid.uuid4())
-        challenge_payload = {
-            "user_id": str(user.id),
-            "attempts_left": MFA_LOGIN_MAX_ATTEMPTS,
-        }
-        await redis.setex(
-            _mfa_login_challenge_key(challenge_id),
-            MFA_LOGIN_CHALLENGE_TTL_SECONDS,
-            json.dumps(challenge_payload),
-        )
-        log_event("auth", "login_password", "mfa_required", user_id=str(user.id))
-        return AuthLoginResponse(
-            data=MfaLoginRequired(
-                challenge_id=challenge_id,
-                expires_in_seconds=MFA_LOGIN_CHALLENGE_TTL_SECONDS,
-            )
+        return await _mfa_challenge_or_token(
+            db=db,
+            redis=redis,
+            user=user,
+            request=request,
+            log_scope="login_password",
         )
 
     await reset_failed_login_attempts(db, user)
@@ -321,9 +345,15 @@ async def login_with_password(
     )
     log_event("auth", "login_password", "ok",
               user_id=str(user.id), ip=request.client.host if request.client else None)
-    token = await _issue_auth_token(db=db, user=user, request=request)
+    resp = await _mfa_challenge_or_token(
+        db=db,
+        redis=redis,
+        user=user,
+        request=request,
+        log_scope="login_password",
+    )
     await db.commit()
-    return AuthLoginResponse(data=token)
+    return resp
 
 
 @router.post(
