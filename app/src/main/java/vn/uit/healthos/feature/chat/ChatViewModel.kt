@@ -16,10 +16,12 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
+import vn.uit.healthos.BuildConfig
 import vn.uit.healthos.R
 import vn.uit.healthos.core.data.db.FRESHNESS_WINDOW_MS
 import vn.uit.healthos.core.network.ApiResult
 import vn.uit.healthos.core.network.SseException
+import vn.uit.healthos.core.network.resolveApiImageUrl
 import vn.uit.healthos.core.network.toUiText
 import vn.uit.healthos.core.ui.UiText
 import vn.uit.healthos.feature.meals.ImageDownscaler
@@ -498,7 +500,9 @@ class ChatViewModel @Inject constructor(
         id = id,
         isUser = senderKind.equals("user", ignoreCase = true),
         content = content,
-        attachmentUrls = attachments.orEmpty().map { it.url },
+        attachmentUrls = attachments.orEmpty().map {
+            resolveApiImageUrl(it.url, BuildConfig.HEALTHOS_BASE_URL)
+        },
         isEmergency = EmergencyDetector.isEmergencyMessage(this),
     )
 }
