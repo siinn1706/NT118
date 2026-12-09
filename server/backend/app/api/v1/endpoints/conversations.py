@@ -410,24 +410,22 @@ async def get_chat_attachment(
 
         from app.models.core import Message
 
-        msg_rows = (
+        # JSONB containment (@>) finds the one message that carries this key instead of
+        # loading every attachment list of the conversation on each image request.
+        referencing_message = (
             await db.execute(
-                select(Message.attachments).where(
+                select(Message.id)
+                .where(
                     and_(
                         Message.conversation_id == conversation_id,
                         Message.deleted_at.is_(None),
-                        Message.attachments.is_not(None),
+                        Message.attachments.contains([{"id": attachment_id}]),
                     )
                 )
+                .limit(1)
             )
-        ).scalars().all()
-        found_in_conv = any(
-            isinstance(att, dict) and att.get("id") == attachment_id
-            for att_list in msg_rows
-            if isinstance(att_list, list)
-            for att in att_list
-        )
-        if not found_in_conv:
+        ).scalar_one_or_none()
+        if referencing_message is None:
             raise _http_error(404, "CHAT_ATTACHMENT_NOT_FOUND", "Attachment not found.")
 
     try:

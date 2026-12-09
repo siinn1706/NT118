@@ -10,6 +10,7 @@ import pytest_asyncio
 from botocore.exceptions import ClientError
 from httpx import ASGITransport, AsyncClient
 from pydantic import ValidationError
+from sqlalchemy.dialects import postgresql
 
 from app.adapters.database import get_db
 from app.api.v1.endpoints import conversations as conv_ep
@@ -38,8 +39,10 @@ class _FakeDb:
     def __init__(self, results=None):
         self._results = list(results or [])
         self.commits = 0
+        self.statements = []
 
-    async def execute(self, _stmt):
+    async def execute(self, stmt):
+        self.statements.append(stmt)
         if self._results:
             return self._results.pop(0)
         return _ScalarResult(None)
@@ -193,6 +196,44 @@ async def test_get_chat_attachment_serves_member_and_blocks_wrong_conv_or_non_me
     monkeypatch.setattr(conv_ep.chat_svc, "assert_member", deny_member)
     forbidden = await client.get(f"/v1/conversations/{conv_id}/attachments/{own_key}")
     assert forbidden.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_get_legacy_chat_attachment_looks_up_only_the_referencing_message(
+    authed_client, monkeypatch
+):
+    client, fake_user, fake_db = authed_client
+    conv_id = uuid.uuid4()
+    legacy_key = f"chat-images/{fake_user.id}/{uuid.uuid4()}.png"
+
+    class _FakeS3:
+        def get_object(self, Bucket, Key):
+            assert Key == legacy_key
+            return {"Body": io.BytesIO(PNG_BYTES), "ContentType": "image/png"}
+
+    monkeypatch.setattr(conv_ep, "get_storage_client", lambda: _FakeS3())
+
+    fake_db._results = [
+        _ScalarResult(SimpleNamespace(id=conv_id, type=ConversationTypeEnum.AI)),
+        _ScalarResult(fake_user.id),
+        _ScalarResult(uuid.uuid4()),
+    ]
+    res = await client.get(f"/v1/conversations/{conv_id}/attachments/{legacy_key}")
+    assert res.status_code == 200
+    assert res.content == PNG_BYTES
+
+    lookup_sql = str(fake_db.statements[-1].compile(dialect=postgresql.dialect()))
+    assert "@>" in lookup_sql
+    assert "LIMIT" in lookup_sql
+
+    # No message in the conversation references the key.
+    fake_db._results = [
+        _ScalarResult(SimpleNamespace(id=conv_id, type=ConversationTypeEnum.AI)),
+        _ScalarResult(fake_user.id),
+        _ScalarResult(None),
+    ]
+    missing = await client.get(f"/v1/conversations/{conv_id}/attachments/{legacy_key}")
+    assert missing.status_code == 404
 
 
 @pytest.mark.asyncio
