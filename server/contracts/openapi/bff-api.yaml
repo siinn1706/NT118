@@ -170,8 +170,9 @@ paths:
       summary: Verify email OTP (proxy → Core BE)
       description: |
         Proxies to Core BE POST /v1/auth/verify-otp.
-        - signup: returns JWT.
-        - reset_password: returns `{ email, next_step: "reset_password" }`.
+        - signup: sets httpOnly cookies and returns session user.
+        - login: sets httpOnly cookies + session user, or returns `{ data: { mfa_required: true, challenge_id, expires_in_seconds } }` when TOTP is enabled.
+        - reset_password: returns `{ data: { email, next_step: "reset_password", reset_token } }` without setting cookies.
       security: []
       requestBody:
         required: true
@@ -190,11 +191,11 @@ paths:
                   maxLength: 6
                 purpose:
                   type: string
-                  enum: [signup, reset_password]
+                  enum: [signup, login, reset_password, delete_account]
                   default: signup
       responses:
         "200":
-          description: Verification result (see Core API for shapes)
+          description: Verification result (session user cookies, MFA challenge, or single-use reset_token)
         "400":
           description: Invalid OTP
           content:
@@ -205,10 +206,12 @@ paths:
   /auth/reset-password:
     post:
       tags: [Auth]
-      summary: Complete password reset (proxy → Core BE)
+      summary: Complete password reset (sets httpOnly session cookies or returns MFA challenge)
       description: |
         Proxies to Core BE POST /v1/auth/reset-password.
-        Requires a prior verify-otp call with purpose=reset_password.
+        Requires the single-use `reset_token` returned by `/auth/verify-otp` with `purpose=reset_password`.
+        On MFA-off accounts, sets httpOnly session cookies and returns `{ data: { reset: true } }` (never raw tokens).
+        On MFA-on accounts, returns `{ data: { mfa_required: true, challenge_id, expires_in_seconds } }`.
       security: []
       requestBody:
         required: true
@@ -216,7 +219,7 @@ paths:
           application/json:
             schema:
               type: object
-              required: [email, new_password]
+              required: [email, new_password, reset_token]
               properties:
                 email:
                   type: string
@@ -224,11 +227,57 @@ paths:
                 new_password:
                   type: string
                   minLength: 8
+                reset_token:
+                  type: string
+                  minLength: 16
+                  maxLength: 128
       responses:
         "200":
-          description: Password reset, JWT issued
+          description: Password reset completed (`{ data: { reset: true } }`) or MFA challenge returned (`{ data: { mfa_required: true, challenge_id } }`)
         "400":
-          description: OTP not verified
+          description: Invalid/expired reset_token (`RESET_TOKEN_INVALID`) or invalid request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          description: Rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /auth/login/mfa:
+    post:
+      tags: [Auth]
+      summary: Complete TOTP challenge for MFA login or MFA-gated password reset
+      description: |
+        Proxies to Core BE POST /v1/auth/login/mfa, sets httpOnly session cookies,
+        and returns `{ data: sessionUser }` without exposing raw tokens.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [challenge_id, code]
+              properties:
+                challenge_id:
+                  type: string
+                code:
+                  type: string
+      responses:
+        "200":
+          description: MFA verified and httpOnly session cookies set
+        "401":
+          description: Invalid MFA code or expired challenge
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          description: Rate limit exceeded
           content:
             application/json:
               schema:
@@ -918,6 +967,33 @@ paths:
       responses:
         "204":
           description: Read receipt updated
+
+  /conversations/{id}/attachments/{key}:
+    get:
+      tags: [Chat]
+      summary: Proxy conversation image attachment bytes (streams from Core BE)
+      description: |
+        Requires an active CookieAuth session. Validates conversation UUID and
+        `chat-images/` key format, then streams the image from Core BE
+        `GET /v1/conversations/{id}/attachments/{key}`.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: key
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Binary image stream
+        "401":
+          description: Not authenticated
+        "403":
+          description: Forbidden (not a conversation member or non-friend DM)
+        "404":
+          description: Attachment not found or invalid key
 
   /conversations/{id}/pinned:
     get:
