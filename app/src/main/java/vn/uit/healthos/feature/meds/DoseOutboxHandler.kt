@@ -13,6 +13,7 @@ import vn.uit.healthos.core.network.ApiError
 import vn.uit.healthos.core.network.ApiResult
 import vn.uit.healthos.core.network.apiCall
 import vn.uit.healthos.core.network.map
+import java.time.Instant
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -27,6 +28,7 @@ data class DoseActionOutboxPayload(
     val reminderId: String,
     val occurrenceId: String,
     val snoozeMinutes: Int = 10,
+    val snoozeUntilMs: Long? = null,
 )
 
 @Singleton
@@ -62,11 +64,19 @@ class DoseSnoozeOutboxHandler @Inject constructor(
 ) : OutboxHandler {
     override suspend fun send(payloadJson: String): ApiResult<Unit> {
         val payload = decodeDosePayload(json, payloadJson) ?: return parseFailure()
-        return apiCall(json) {
-            api.snoozeDose(
-                payload.reminderId,
-                ReminderSnoozeBody(occurrenceId = payload.occurrenceId, minutes = payload.snoozeMinutes),
+        val body = if (payload.snoozeUntilMs != null) {
+            ReminderSnoozeBody(
+                occurrenceId = payload.occurrenceId,
+                until = Instant.ofEpochMilli(payload.snoozeUntilMs).toString(),
             )
+        } else {
+            ReminderSnoozeBody(
+                occurrenceId = payload.occurrenceId,
+                minutes = payload.snoozeMinutes,
+            )
+        }
+        return apiCall(json) {
+            api.snoozeDose(payload.reminderId, body)
         }.map { }
     }
 }
