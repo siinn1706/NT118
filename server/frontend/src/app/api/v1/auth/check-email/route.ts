@@ -10,6 +10,7 @@ import { CORE_API_URL } from "@/lib/env";
 import { fetchWithTimeout } from "@/lib/bff-fetch-utils";
 import { enforceRateLimit, RATE_LIMITS } from "@/lib/bff-rate-limit";
 import { normalizeCoreError } from "@/lib/bff-error-normalize";
+import { visitorIpHeaders } from "@/lib/client-ip";
 
 export async function GET(req: NextRequest) {
   const limited = await enforceRateLimit(req, RATE_LIMITS["auth:availability_email"]);
@@ -29,7 +30,7 @@ export async function GET(req: NextRequest) {
   try {
     res = await fetchWithTimeout(`${CORE_API_URL}/v1/auth/check-email?email=${encodeURIComponent(email)}`, {
       method: "GET",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...visitorIpHeaders(req.headers) },
     });
   } catch {
     return NextResponse.json(
