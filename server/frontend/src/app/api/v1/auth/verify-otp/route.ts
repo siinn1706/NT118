@@ -74,10 +74,33 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(normalizeCoreError(data, res.status), { status: res.status });
   }
 
-  // For signup/login: Core BE returns tokens — store them in httpOnly cookies.
+  // For signup/login: Core BE returns tokens or an MFA challenge.
   const bodyObj = body as Record<string, unknown>;
-  const auth = readCoreAuthPayload(data);
   const shouldProxyWithoutToken = bodyObj.purpose === "reset_password" || bodyObj.purpose === "delete_account";
+  const inner =
+    data && typeof data === "object" && !Array.isArray(data)
+      ? ((data as Record<string, unknown>).data as Record<string, unknown> | undefined)
+      : undefined;
+  if (
+    !shouldProxyWithoutToken &&
+    inner &&
+    inner.mfa_required === true &&
+    typeof inner.challenge_id === "string"
+  ) {
+    return NextResponse.json(
+      {
+        data: {
+          mfa_required: true,
+          challenge_id: inner.challenge_id,
+          ...(typeof inner.expires_in_seconds === "number"
+            ? { expires_in_seconds: inner.expires_in_seconds }
+            : {}),
+        },
+      },
+      { status: res.status },
+    );
+  }
+  const auth = readCoreAuthPayload(data);
   if (!shouldProxyWithoutToken && !auth) {
     return NextResponse.json(
       { error: { code: "UPSTREAM_ERROR", message: "Core API returned no token." } },
