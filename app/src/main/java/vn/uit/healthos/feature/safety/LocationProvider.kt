@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
@@ -21,8 +22,20 @@ data class SosLocation(
     val lat: Double,
     val lng: Double,
     val accuracyM: Float?,
+    val fixTimeMs: Long? = null,
 ) {
     fun mapsUrl(): String = "https://maps.google.com/?q=$lat,$lng"
+}
+
+/** Pure decision rules for rejecting stale last-known fixes and labelling older fix times. */
+object LocationFreshness {
+    const val MAX_LAST_LOCATION_AGE_MS = 30 * 60_000L
+    const val LABEL_AGE_THRESHOLD_MS = 2 * 60_000L
+
+    fun accept(fixAgeMs: Long): Boolean = fixAgeMs in 0..MAX_LAST_LOCATION_AGE_MS
+
+    fun shouldLabelTime(occurredAtMs: Long, fixTimeMs: Long?): Boolean =
+        fixTimeMs != null && fixTimeMs > 0L && (occurredAtMs - fixTimeMs) > LABEL_AGE_THRESHOLD_MS
 }
 
 @Singleton
@@ -56,7 +69,16 @@ class LocationProvider @Inject constructor(
                 try {
                     client.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, cts.token)
                         .addOnSuccessListener { loc ->
-                            cont.resume(loc?.let { SosLocation(it.latitude, it.longitude, it.accuracy) })
+                            cont.resume(
+                                loc?.let {
+                                    SosLocation(
+                                        lat = it.latitude,
+                                        lng = it.longitude,
+                                        accuracyM = it.accuracy,
+                                        fixTimeMs = it.time.takeIf { t -> t > 0L },
+                                    )
+                                },
+                            )
                         }
                         .addOnFailureListener { cont.resume(null) }
                 } catch (e: SecurityException) {
@@ -71,7 +93,24 @@ class LocationProvider @Inject constructor(
                 try {
                     client.lastLocation
                         .addOnSuccessListener { loc ->
-                            cont.resume(loc?.let { SosLocation(it.latitude, it.longitude, it.accuracy) })
+                            val accepted = loc?.let {
+                                val ageMs = if (it.elapsedRealtimeNanos > 0L) {
+                                    (SystemClock.elapsedRealtimeNanos() - it.elapsedRealtimeNanos) / 1_000_000L
+                                } else {
+                                    -1L
+                                }
+                                if (LocationFreshness.accept(ageMs)) {
+                                    SosLocation(
+                                        lat = it.latitude,
+                                        lng = it.longitude,
+                                        accuracyM = it.accuracy,
+                                        fixTimeMs = it.time.takeIf { t -> t > 0L },
+                                    )
+                                } else {
+                                    null
+                                }
+                            }
+                            cont.resume(accepted)
                         }
                         .addOnFailureListener { cont.resume(null) }
                 } catch (e: SecurityException) {
