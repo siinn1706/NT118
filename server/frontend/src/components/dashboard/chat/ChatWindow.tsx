@@ -25,14 +25,18 @@ import { track } from "@/lib/analytics";
 const EMPTY_CONVERSATIONS: Conversation[] = [];
 const CONVERSATION_UPDATE_EVENTS = new Set(["conversation.updated", "chat.conversation.updated"]);
 
-async function uploadChatImage(file: File): Promise<MessageAttachment> {
+export async function uploadChatImage(file: File, conversationId: string): Promise<MessageAttachment> {
   const form = new FormData();
   form.append("image", file);
-  const response = await fetch("/api/v1/conversations/uploads/image", {
-    method: "POST",
-    body: form,
-    credentials: "include",
-  });
+  form.append("conversation_id", conversationId);
+  const response = await fetch(
+    `/api/v1/conversations/uploads/image?conversation_id=${encodeURIComponent(conversationId)}`,
+    {
+      method: "POST",
+      body: form,
+      credentials: "include",
+    },
+  );
   const payload = await response.json().catch(() => null) as
     | { data?: MessageAttachment; error?: { message?: string } }
     | null;
@@ -443,7 +447,7 @@ export function ChatWindow({
         throw new Error(t("imageUploadAiUnavailable"));
       }
 
-      const attachment = await uploadChatImage(file);
+      const attachment = await uploadChatImage(file, convId);
       const result = await sendMessage(
         convId,
         caption || attachment.name,
