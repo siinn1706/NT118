@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import datetime
 import logging
+import re
 import uuid
 from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
@@ -28,6 +29,7 @@ from app.models.core import (
 )
 from app.schemas.chat import (
     AttachmentDTO,
+    AttachmentResponseDTO,
     ConversationDTO,
     MessageContentType,
     MessageDTO,
@@ -77,6 +79,69 @@ def _resolve_sender_kind(msg: Message) -> str:
     return "user"
 
 
+_CHAT_IMAGE_KEY_RE = re.compile(
+    r"^chat-images/[0-9a-fA-F-]{36}(?:/[0-9a-fA-F-]{36})?/[0-9a-fA-F-]{36}\.(?:jpg|jpeg|png|webp)$"
+)
+_SCOPED_CHAT_IMAGE_KEY_RE = re.compile(
+    r"^chat-images/([0-9a-fA-F-]{36})/([0-9a-fA-F-]{36})/([0-9a-fA-F-]{36}\.(?:jpg|jpeg|png|webp))$"
+)
+_CONV_ATTACHMENT_URL_RE = re.compile(
+    r"^/v1/conversations/([0-9a-fA-F-]{36})/attachments/(chat-images/.+)$"
+)
+
+
+def _resolve_attachment_response(
+    raw: dict, conversation_id: uuid.UUID
+) -> AttachmentResponseDTO:
+    att_id = raw.get("id")
+    url = raw.get("url", "")
+    if (
+        isinstance(att_id, str)
+        and ".." not in att_id
+        and "\\" not in att_id
+        and _CHAT_IMAGE_KEY_RE.match(att_id)
+    ):
+        url = f"/v1/conversations/{conversation_id}/attachments/{att_id}"
+    return AttachmentResponseDTO(
+        id=att_id,
+        url=url,
+        name=raw["name"],
+        size=raw["size"],
+        mime_type=raw["mime_type"],
+    )
+
+
+def _validate_attachment_urls_and_ownership(
+    *,
+    user_id: uuid.UUID,
+    conversation_id: uuid.UUID,
+    attachments: list[AttachmentDTO] | None,
+) -> None:
+    if not attachments:
+        return
+    from app.services.ai_chat_stream import validate_request_attachments_ownership
+
+    validate_request_attachments_ownership(
+        user_id=user_id,
+        conversation_id=conversation_id,
+        request_attachments=attachments,
+    )
+    user_str = str(user_id).lower()
+    conv_str = str(conversation_id).lower()
+    for att in attachments:
+        m = _CONV_ATTACHMENT_URL_RE.match(att.url)
+        if not m:
+            continue
+        url_conv_id, key = m.group(1).lower(), m.group(2)
+        if url_conv_id != conv_str or ".." in key or "\\" in key:
+            raise PermissionError("Attachment does not belong to this conversation.")
+        scoped = _SCOPED_CHAT_IMAGE_KEY_RE.match(key)
+        if not scoped or scoped.group(1).lower() != user_str or scoped.group(2).lower() != conv_str:
+            raise PermissionError("Attachment does not belong to this user or conversation.")
+        if att.id and att.id != key:
+            raise PermissionError("Attachment id does not match attachment url.")
+
+
 def _build_message_dto(
     msg: Message,
     pinned_ids: set[uuid.UUID] | None = None,
@@ -94,7 +159,10 @@ def _build_message_dto(
 
     attachments = None
     if msg.attachments:
-        attachments = [AttachmentDTO(**a) for a in msg.attachments]
+        attachments = [
+            _resolve_attachment_response(a, msg.conversation_id)
+            for a in msg.attachments
+        ]
 
     return MessageDTO(
         id=msg.id,
