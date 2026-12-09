@@ -17,7 +17,7 @@ from fastapi import WebSocket
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.core import ConversationMember
+from app.models.core import Conversation, ConversationMember, ConversationTypeEnum
 from app.services.friends import friend_ids
 from app.ws.handlers import ConnectionManager
 
@@ -83,7 +83,10 @@ async def _broadcast(
                 ConversationMember.conversation_id,
                 ConversationMember.user_id,
                 ConversationMember.is_accepted,
-            ).where(
+                Conversation.type,
+            )
+            .join(Conversation, Conversation.id == ConversationMember.conversation_id)
+            .where(
                 ConversationMember.conversation_id.in_(
                     select(ConversationMember.conversation_id).where(
                         ConversationMember.user_id == user_id,
@@ -97,8 +100,10 @@ async def _broadcast(
         return
 
     members: dict[uuid.UUID, dict[str, bool]] = {}
-    for conv_id, member_id, accepted in rows:
+    conv_types: dict[uuid.UUID, ConversationTypeEnum] = {}
+    for conv_id, member_id, accepted, conv_type in rows:
         members.setdefault(conv_id, {})[str(member_id)] = bool(accepted)
+        conv_types[conv_id] = conv_type
     friends = {str(fid) for fid in await friend_ids(db, user_id)}
 
     subject = str(user_id)
@@ -116,6 +121,7 @@ async def _broadcast(
     delivered: set[WebSocket] = set()
     for conv_id, conv_members in members.items():
         all_accepted = all(conv_members.values())
+        is_direct = conv_types.get(conv_id) == ConversationTypeEnum.DIRECT
         room = f"{_CONV_ROOM_PREFIX}{conv_id}"
         for ws in list(manager.room_connections.get(room, set())):
             if ws is exclude_ws or ws in delivered:
@@ -123,7 +129,7 @@ async def _broadcast(
             viewer = manager.ws_to_user.get(ws)
             if viewer is None or viewer not in conv_members:
                 continue
-            if viewer == subject or all_accepted or viewer in friends:
+            if viewer == subject or viewer in friends or (not is_direct and all_accepted):
                 delivered.add(ws)
                 await manager.send_to_ws(ws, frame)
 
