@@ -36,5 +36,5 @@ the source before it was fixed; the fixes were then committed with the rest of t
 
 ## Unresolved questions
 
-1. The direct-chat friendship gate (D4) also blocks the stranger-request DM flow: `create_direct_conversation` still opens a chat with a non-friend, but neither side can send in it, even after accepting. Keep the gate as is (retire the stranger flow), or apply it only to pairs that were friends before?
+1. Resolved: the direct-chat friendship gate (D4) also blocked the stranger-request DM flow. The owner chose to gate only chats whose members were friends before; unfriending now stamps the chat with `friendship_ended_at` (migration 054).
 2. Signing in as another account while the previous account's SOS is still sending now stops that send (as `clearForeignEvent` already did). Is that the intended behaviour?
