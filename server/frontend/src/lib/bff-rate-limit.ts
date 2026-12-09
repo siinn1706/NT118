@@ -14,6 +14,7 @@
  */
 import { NextResponse } from "next/server";
 import type { StoreResult } from "./bff-rate-limit-store-memory";
+import { visitorIp } from "./client-ip";
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -91,10 +92,8 @@ function resolveClientIp(req: Request): string | null {
     process.env.TRUST_PROXY ?? (process.env.NODE_ENV === "production" ? "1" : "0");
 
   if (trustProxy === "1") {
-    const xff = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
-    if (xff) return xff;
-    const xri = req.headers.get("x-real-ip");
-    if (xri) return xri;
+    // Never the left-most X-Forwarded-For entry: the client writes it and could pick any bucket.
+    return visitorIp(req.headers);
   }
   // No reliable direct-connection IP available in Next.js Web API — fail-OPEN.
   return null;
