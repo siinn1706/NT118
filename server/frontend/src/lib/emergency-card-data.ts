@@ -13,6 +13,7 @@
 import { headers } from "next/headers";
 
 import { visitorIpHeaders } from "@/lib/client-ip";
+import { fetchWithTimeout } from "@/lib/bff-fetch-utils";
 import { CORE_API_URL } from "@/lib/env";
 import type {
   EmergencyProfileOwnerView,
@@ -96,7 +97,7 @@ export async function getPublicEmergencyCard(
       `/v1/public/emergency/${encodeURIComponent(token)}`,
       CORE_API_URL,
     );
-    const res = await fetch(upstreamUrl.toString(), {
+    const res = await fetchWithTimeout(upstreamUrl.toString(), {
       cache: "no-store",
       credentials: "omit",
       headers: {
