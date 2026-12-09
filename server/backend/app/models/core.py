@@ -1380,6 +1380,12 @@ class Conversation(Base):
         DateTime(timezone=True),
         nullable=True,
     )
+    # Set on a direct chat when its two members stop being friends. From then on the
+    # chat needs the friendship back to send, see presence or read attachments.
+    friendship_ended_at: Mapped[datetime.datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
 
     members: Mapped[list[ConversationMember]] = relationship(
         back_populates="conversation",
