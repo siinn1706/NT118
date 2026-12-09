@@ -33,7 +33,7 @@ interface AuthRepository {
     suspend fun verifySignupOtp(email: String, code: String): ApiResult<AuthTokenDto>
     suspend fun requestResetOtp(email: String): ApiResult<OtpRequestedDto>
     suspend fun verifyResetOtp(email: String, code: String): ApiResult<OtpVerifiedDto>
-    suspend fun resetPassword(email: String, newPassword: String): ApiResult<AuthTokenDto>
+    suspend fun resetPassword(email: String, newPassword: String, resetToken: String): ApiResult<LoginOutcome>
     suspend fun checkEmailAvailable(email: String): ApiResult<Boolean>
     suspend fun checkUsernameAvailable(username: String): ApiResult<Boolean>
     suspend fun refreshSessionInfo(): ApiResult<AuthMeDto>
@@ -135,19 +135,35 @@ class NetworkAuthRepository @Inject constructor(
         json.decodeFromJsonElement(OtpVerifiedDto.serializer(), raw)
     }
 
-    override suspend fun resetPassword(email: String, newPassword: String): ApiResult<AuthTokenDto> {
+    override suspend fun resetPassword(
+        email: String,
+        newPassword: String,
+        resetToken: String,
+    ): ApiResult<LoginOutcome> {
         val result = apiCall(json) {
             api.resetPassword(
                 ResetPasswordBody(
                     email = email.trim().lowercase(),
                     newPassword = newPassword,
+                    resetToken = resetToken,
                 ),
             ).data
         }
-        if (result is ApiResult.Success) {
-            persistAuthToken(result.data)
+        return when (result) {
+            is ApiResult.Failure -> result
+            is ApiResult.Success -> {
+                val obj = result.data.jsonObject
+                val isMfa = obj["mfa_required"]?.jsonPrimitive?.booleanOrNull == true
+                if (isMfa) {
+                    val mfa = json.decodeFromJsonElement(MfaLoginRequiredDto.serializer(), result.data)
+                    ApiResult.Success(LoginOutcome.MfaRequired(mfa.challengeId, mfa.expiresInSeconds))
+                } else {
+                    val token = json.decodeFromJsonElement(AuthTokenDto.serializer(), result.data)
+                    persistAuthToken(token)
+                    ApiResult.Success(LoginOutcome.SignedIn(token))
+                }
+            }
         }
-        return result
     }
 
     override suspend fun checkEmailAvailable(email: String): ApiResult<Boolean> = apiCall(json) {

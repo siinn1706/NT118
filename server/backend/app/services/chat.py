@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import datetime
 import logging
+import re
 import uuid
 from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
@@ -28,6 +29,7 @@ from app.models.core import (
 )
 from app.schemas.chat import (
     AttachmentDTO,
+    AttachmentResponseDTO,
     ConversationDTO,
     MessageContentType,
     MessageDTO,
@@ -77,6 +79,69 @@ def _resolve_sender_kind(msg: Message) -> str:
     return "user"
 
 
+_CHAT_IMAGE_KEY_RE = re.compile(
+    r"^chat-images/[0-9a-fA-F-]{36}(?:/[0-9a-fA-F-]{36})?/[0-9a-fA-F-]{36}\.(?:jpg|jpeg|png|webp)$"
+)
+_SCOPED_CHAT_IMAGE_KEY_RE = re.compile(
+    r"^chat-images/([0-9a-fA-F-]{36})/([0-9a-fA-F-]{36})/([0-9a-fA-F-]{36}\.(?:jpg|jpeg|png|webp))$"
+)
+_CONV_ATTACHMENT_URL_RE = re.compile(
+    r"^/v1/conversations/([0-9a-fA-F-]{36})/attachments/(chat-images/.+)$"
+)
+
+
+def _resolve_attachment_response(
+    raw: dict, conversation_id: uuid.UUID
+) -> AttachmentResponseDTO:
+    att_id = raw.get("id")
+    url = raw.get("url", "")
+    if (
+        isinstance(att_id, str)
+        and ".." not in att_id
+        and "\\" not in att_id
+        and _CHAT_IMAGE_KEY_RE.match(att_id)
+    ):
+        url = f"/v1/conversations/{conversation_id}/attachments/{att_id}"
+    return AttachmentResponseDTO(
+        id=att_id,
+        url=url,
+        name=raw["name"],
+        size=raw["size"],
+        mime_type=raw["mime_type"],
+    )
+
+
+def _validate_attachment_urls_and_ownership(
+    *,
+    user_id: uuid.UUID,
+    conversation_id: uuid.UUID,
+    attachments: list[AttachmentDTO] | None,
+) -> None:
+    if not attachments:
+        return
+    from app.services.ai_chat_stream import validate_request_attachments_ownership
+
+    validate_request_attachments_ownership(
+        user_id=user_id,
+        conversation_id=conversation_id,
+        request_attachments=attachments,
+    )
+    user_str = str(user_id).lower()
+    conv_str = str(conversation_id).lower()
+    for att in attachments:
+        m = _CONV_ATTACHMENT_URL_RE.match(att.url)
+        if not m:
+            continue
+        url_conv_id, key = m.group(1).lower(), m.group(2)
+        if url_conv_id != conv_str or ".." in key or "\\" in key:
+            raise PermissionError("Attachment does not belong to this conversation.")
+        scoped = _SCOPED_CHAT_IMAGE_KEY_RE.match(key)
+        if not scoped or scoped.group(1).lower() != user_str or scoped.group(2).lower() != conv_str:
+            raise PermissionError("Attachment does not belong to this user or conversation.")
+        if att.id and att.id != key:
+            raise PermissionError("Attachment id does not match attachment url.")
+
+
 def _build_message_dto(
     msg: Message,
     pinned_ids: set[uuid.UUID] | None = None,
@@ -94,7 +159,10 @@ def _build_message_dto(
 
     attachments = None
     if msg.attachments:
-        attachments = [AttachmentDTO(**a) for a in msg.attachments]
+        attachments = [
+            _resolve_attachment_response(a, msg.conversation_id)
+            for a in msg.attachments
+        ]
 
     return MessageDTO(
         id=msg.id,
@@ -154,6 +222,16 @@ async def _get_unread_count(
     return result.scalar_one()
 
 
+def friendship_required(conv: Conversation) -> bool:
+    """True for a direct chat whose members stopped being friends.
+
+    Such a chat needs the friendship back to send, see presence or read
+    attachments; its history stays readable. A chat between users who were never
+    friends keeps the stranger-request acceptance rules.
+    """
+    return conv.type == ConversationTypeEnum.DIRECT and conv.friendship_ended_at is not None
+
+
 async def _build_conversation_dto(
     db: AsyncSession,
     conv: Conversation,
@@ -166,10 +244,11 @@ async def _build_conversation_dto(
 ) -> ConversationDTO:
     """Enrich a Conversation ORM object into a full ConversationDTO."""
     all_accepted = bool(conv.members) and all(m.is_accepted for m in conv.members)
+    gated = friendship_required(conv)
     accepted_friend_ids = preloaded_friend_ids if preloaded_friend_ids is not None else set()
     if (
         presence_map
-        and not all_accepted
+        and (gated or not all_accepted)
         and preloaded_friend_ids is None
         and any(
             m.user_id != current_user_id and presence_map.get(str(m.user_id), False)
@@ -188,11 +267,12 @@ async def _build_conversation_dto(
             current_member = m
         if m.user:
             is_online = False
-            if presence_map and (
+            can_see_presence = (
                 m.user_id == current_user_id
-                or all_accepted
                 or m.user_id in accepted_friend_ids
-            ):
+                or (not gated and all_accepted)
+            )
+            if presence_map and can_see_presence:
                 is_online = bool(presence_map.get(str(m.user_id), False))
             participants.append(
                 ParticipantDTO(
@@ -437,7 +517,8 @@ async def get_conversations(
 
     accepted_friend_ids: set[uuid.UUID] | None = None
     if presence_map and any(
-        not (bool(conv.members) and all(m.is_accepted for m in conv.members))
+        friendship_required(conv)
+        or not (bool(conv.members) and all(m.is_accepted for m in conv.members))
         for conv in convs
     ):
         from app.services.friends import friend_ids
@@ -1089,6 +1170,15 @@ async def send_message(
 ) -> MessageDTO:
     await assert_member(db, conversation_id, sender_id)
 
+    conv_result = await db.execute(
+        select(Conversation)
+        .options(selectinload(Conversation.members))
+        .where(Conversation.id == conversation_id)
+    )
+    conv = conv_result.scalar_one_or_none()
+    if conv is None:
+        raise ValueError("Conversation not found.")
+
     async def load_existing_client_message() -> MessageDTO | None:
         if not client_message_id:
             return None
@@ -1106,11 +1196,30 @@ async def send_message(
         return await _load_message_dto(db, message_id, conversation_id)
 
     # Fast idempotency path. The DB unique index below is still authoritative
-    # for concurrent retries that race past this read.
+    # for concurrent retries that race past this read. It runs before the
+    # friendship gate so a retry of a message stored before an unfriend gets
+    # that message back instead of a 403.
     if client_message_id:
         existing_dto = await load_existing_client_message()
         if existing_dto:
             return existing_dto
+
+    if friendship_required(conv):
+        other_member = next(
+            (m for m in conv.members if m.user_id != sender_id),
+            None,
+        )
+        if other_member is not None:
+            from app.services.friends import are_friends
+
+            if not await are_friends(db, sender_id, other_member.user_id):
+                raise PermissionError("You must be friends to send messages in a direct chat.")
+
+    _validate_attachment_urls_and_ownership(
+        user_id=sender_id,
+        conversation_id=conversation_id,
+        attachments=attachments,
+    )
 
     if reply_to_id:
         reply_result = await db.execute(
@@ -1150,10 +1259,6 @@ async def send_message(
         raise
 
     # Update conversation.updated_at
-    conv_result = await db.execute(
-        select(Conversation).where(Conversation.id == conversation_id)
-    )
-    conv = conv_result.scalar_one()
     conv.updated_at = datetime.datetime.now(datetime.timezone.utc)
     await db.flush()
 

@@ -12,5 +12,9 @@ import vn.uit.healthos.core.data.session.UserDataCleanup
 object SafetyCleanupModule {
     @Provides
     @IntoSet
-    fun provideSafetyCleanup(controller: SosController): UserDataCleanup = UserDataCleanup { controller.clearUserData() }
+    fun provideSafetyCleanup(controller: SosController): UserDataCleanup = object : UserDataCleanup {
+        override suspend fun clear() = controller.clearUserData()
+
+        override suspend fun clearForAccountSwitch() = controller.clearUserData(accountSwitch = true)
+    }
 }

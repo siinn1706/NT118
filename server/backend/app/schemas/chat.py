@@ -33,17 +33,37 @@ class ParticipantDTO(BaseModel):
     is_system: bool = False
 
 
+_SCOPED_ATTACHMENT_URL_PATTERN = (
+    r"^(?:https?://|/v1/conversations/[0-9a-fA-F-]{36}/attachments/"
+    r"chat-images/[0-9a-fA-F-]{36}/[0-9a-fA-F-]{36}/"
+    r"[0-9a-fA-F-]{36}\.(?:jpg|jpeg|png|webp)$)"
+)
+_RESPONSE_ATTACHMENT_URL_PATTERN = (
+    r"^(?:https?://|/v1/conversations/[0-9a-fA-F-]{36}/attachments/"
+    r"chat-images/[0-9a-fA-F-]{36}(?:/[0-9a-fA-F-]{36})?/"
+    r"[0-9a-fA-F-]{36}\.(?:jpg|jpeg|png|webp)$)"
+)
+
+
 class AttachmentDTO(BaseModel):
     id: str | None = Field(default=None, max_length=255)
-    # Restrict to https:// or relative paths to prevent XSS via javascript:/data: URLs
-    url: str = Field(..., max_length=2048, pattern=r"^https?://")
+    # Restrict request input to https:// or the exact Core attachment path.
+    url: str = Field(..., max_length=2048, pattern=_SCOPED_ATTACHMENT_URL_PATTERN)
+    name: str = Field(..., max_length=255)
+    size: int = Field(..., ge=0, le=104_857_600)  # max 100 MiB
+    mime_type: str = Field(..., max_length=128)
+
+
+class AttachmentResponseDTO(BaseModel):
+    id: str | None = Field(default=None, max_length=255)
+    url: str = Field(..., max_length=2048, pattern=_RESPONSE_ATTACHMENT_URL_PATTERN)
     name: str = Field(..., max_length=255)
     size: int = Field(..., ge=0, le=104_857_600)  # max 100 MiB
     mime_type: str = Field(..., max_length=128)
 
 
 class ChatAttachmentUploadResponse(BaseModel):
-    data: AttachmentDTO
+    data: AttachmentResponseDTO
 
 
 class ReactionDTO(BaseModel):
@@ -84,7 +104,7 @@ class MessageDTO(BaseModel):
     client_message_id: str | None = None
     content: str
     content_type: MessageContentType = "text"
-    attachments: list[AttachmentDTO] | None = None
+    attachments: list[AttachmentResponseDTO] | None = None
     reply_to_id: uuid.UUID | None = None
     reply_to: ReplyPreviewDTO | None = None
     is_recalled: bool = False

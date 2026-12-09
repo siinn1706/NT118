@@ -23,6 +23,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import vn.uit.healthos.MainActivity
 import vn.uit.healthos.R
@@ -91,17 +93,20 @@ class FallDetectionService : Service(), SensorEventListener {
         monitoring = true
 
         scope.launch {
-            safetyPreferences.state.collectLatest { local ->
-                detector.updateConfig(
-                    if (local.testModeEnabled) FallDetectorConfig.TEST_MODE else FallDetectorConfig.STANDARD,
-                )
-                try {
-                    getSystemService(NotificationManager::class.java)
-                        ?.notify(ONGOING_NOTIFICATION_ID, buildOngoingNotification(local.testModeEnabled))
-                } catch (e: SecurityException) {
-                    Log.w(TAG, "Monitoring notification not permitted", e)
+            safetyPreferences.state
+                .map { it.testModeEnabled }
+                .distinctUntilChanged()
+                .collectLatest { testModeEnabled ->
+                    detector.updateConfig(
+                        if (testModeEnabled) FallDetectorConfig.TEST_MODE else FallDetectorConfig.STANDARD,
+                    )
+                    try {
+                        getSystemService(NotificationManager::class.java)
+                            ?.notify(ONGOING_NOTIFICATION_ID, buildOngoingNotification(testModeEnabled))
+                    } catch (e: SecurityException) {
+                        Log.w(TAG, "Monitoring notification not permitted", e)
+                    }
                 }
-            }
         }
         return true
     }

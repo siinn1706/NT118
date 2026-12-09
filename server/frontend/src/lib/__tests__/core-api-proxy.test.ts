@@ -1205,4 +1205,71 @@ describe("coreProxy error normalization, contract, and timeout", () => {
     expect(res.status).toBe(403);
     expect(fetchMock).not.toHaveBeenCalled();
   });
+
+  it("sets resolved visitor XFF/CF headers and strips extra forwarding overrides", async () => {
+    setCookieStore({ [SESSION_COOKIE_NAME]: "access-token" });
+    fetchMock.mockResolvedValue(jsonResponse({ data: { ok: true } }, 200));
+
+    const { coreProxy } = await import("@/lib/core-api-proxy");
+    const req = new NextRequest("http://localhost/api/v1/users/me", {
+      method: "GET",
+      headers: {
+        host: "localhost",
+        origin: "http://localhost",
+        "x-forwarded-for": "1.2.3.4, 198.51.100.88",
+      },
+    });
+    const res = await coreProxy(req, "/v1/users/me", {
+      extraHeaders: {
+        "X-Forwarded-For": "8.8.8.8",
+        "CF-Connecting-IP": "9.9.9.9",
+        "X-Trace": "keep",
+      },
+    });
+
+    expect(res.status).toBe(200);
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const forwardedHeaders = init.headers as Record<string, string>;
+    expect(forwardedHeaders["X-Forwarded-For"]).toBe("198.51.100.88");
+    expect(forwardedHeaders["CF-Connecting-IP"]).toBe("198.51.100.88");
+    expect(forwardedHeaders["X-Trace"]).toBe("keep");
+  });
+
+  it("streams binary responses in coreFetchStream with visitor IP headers and no JSON Content-Type", async () => {
+    setCookieStore({ [SESSION_COOKIE_NAME]: "access-token" });
+    const pngBytes = new Uint8Array([137, 80, 78, 71]);
+    fetchMock.mockResolvedValue(
+      new Response(pngBytes, {
+        status: 200,
+        headers: {
+          "content-type": "image/png",
+          "cache-control": "private, max-age=3600",
+        },
+      }),
+    );
+
+    const { coreFetchStream } = await import("@/lib/core-api-proxy");
+    const req = new NextRequest("http://localhost/api/v1/conversations/c1/attachments/chat-images/a.png", {
+      method: "GET",
+      headers: {
+        host: "localhost",
+        origin: "http://localhost",
+        "cf-connecting-ip": "203.0.113.55",
+      },
+    });
+    const res = await coreFetchStream(
+      req,
+      "/v1/conversations/c1/attachments/chat-images/a.png",
+      { method: "GET", binary: true, accept: "*/*" },
+    );
+
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("image/png");
+    expect(res.headers.get("cache-control")).toBe("private, max-age=3600");
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const hdrs = init.headers as Record<string, string>;
+    expect(hdrs["Content-Type"]).toBeUndefined();
+    expect(hdrs["CF-Connecting-IP"]).toBe("203.0.113.55");
+    expect(hdrs["X-Forwarded-For"]).toBe("203.0.113.55");
+  });
 });

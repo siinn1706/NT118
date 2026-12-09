@@ -52,7 +52,14 @@ object SosSmsFormatter {
         sb.append("[SOS HealthOS] ").append(userName.ifBlank { "Người dùng" })
             .append(" ").append(reason).append(" lúc ").append(time).append(".")
         if (location != null) {
-            sb.append(" Vị trí: ").append(location.mapsUrl())
+            val fixTimeMs = location.fixTimeMs
+            if (fixTimeMs != null && LocationFreshness.shouldLabelTime(occurredAt.toEpochMilli(), fixTimeMs)) {
+                val fixLabel = Instant.ofEpochMilli(fixTimeMs).atZone(zone)
+                    .format(DateTimeFormatter.ofPattern("HH:mm"))
+                sb.append(" Vị trí (lúc ").append(fixLabel).append("): ").append(location.mapsUrl())
+            } else {
+                sb.append(" Vị trí: ").append(location.mapsUrl())
+            }
         }
         if (!cardUrl.isNullOrBlank()) {
             sb.append(" Thẻ y tế: ").append(cardUrl)
@@ -76,7 +83,12 @@ class SmsSender @Inject constructor(
         Manifest.permission.SEND_SMS,
     ) == PackageManager.PERMISSION_GRANTED
 
-    fun send(eventId: String, phone: String, message: String): SmsLaunchResult {
+    fun send(
+        eventId: String,
+        phone: String,
+        message: String,
+        onParts: (Int) -> Unit = {},
+    ): SmsLaunchResult {
         if (!hasPermission()) return SmsLaunchResult(SmsLaunch.NO_PERMISSION)
         val cleaned = phone.trim()
         val phoneKey = SosEvents.phoneKey(cleaned)
@@ -97,6 +109,7 @@ class SmsSender @Inject constructor(
                     part,
                 )
             }
+            onParts(parts.size)
             manager.sendMultipartTextMessage(cleaned, null, parts, sent, delivered)
             SmsLaunchResult(SmsLaunch.QUEUED, parts.size)
         } catch (e: SecurityException) {

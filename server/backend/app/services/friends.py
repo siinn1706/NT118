@@ -17,7 +17,7 @@ import uuid
 from typing import Literal
 
 from fastapi import status
-from sqlalchemy import and_, case, delete, func, or_, select
+from sqlalchemy import and_, case, delete, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -511,6 +511,20 @@ async def unfriend(db: AsyncSession, me: uuid.UUID, other_id: uuid.UUID) -> None
             code="FRIEND_NOT_FOUND",
             message="This user is not in your friend list.",
         )
+    # Mark their direct chats so the friendship gate applies to them from now on.
+    mine = ConversationMember.__table__.alias("mine")
+    theirs = ConversationMember.__table__.alias("theirs")
+    shared = (
+        select(mine.c.conversation_id)
+        .join(theirs, theirs.c.conversation_id == mine.c.conversation_id)
+        .where(mine.c.user_id == me, theirs.c.user_id == other_id)
+    )
+    await db.execute(
+        update(Conversation)
+        .where(Conversation.type == ConversationTypeEnum.DIRECT, Conversation.id.in_(shared))
+        .values(friendship_ended_at=_now())
+        .execution_options(synchronize_session="fetch")
+    )
 
 
 async def build_friend_dto(

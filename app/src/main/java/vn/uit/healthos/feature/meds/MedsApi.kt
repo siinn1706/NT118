@@ -136,7 +136,8 @@ data class ReminderOccurrenceActionBody(
 @Serializable
 data class ReminderSnoozeBody(
     @SerialName("occurrence_id") val occurrenceId: String? = null,
-    val minutes: Int,
+    val minutes: Int? = null,
+    val until: String? = null,
 )
 
 interface MedsApi {

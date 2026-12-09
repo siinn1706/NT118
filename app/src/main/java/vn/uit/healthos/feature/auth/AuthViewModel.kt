@@ -73,6 +73,7 @@ data class AuthUiState(
     val resetNewPassword: String = "",
     val resetConfirmPassword: String = "",
     val resetOtpVerified: Boolean = false,
+    val resetToken: String? = null,
     // Shared status
     val loading: Boolean = false,
     val errorMessage: UiText? = null,
@@ -332,6 +333,7 @@ class AuthViewModel @Inject constructor(
                             otpPurpose = OtpPurpose.RESET_PASSWORD,
                             otpCode = "",
                             resetOtpVerified = false,
+                            resetToken = null,
                             debugOtpHint = result.data.otp,
                         )
                     }
@@ -388,16 +390,27 @@ class AuthViewModel @Inject constructor(
                 OtpPurpose.RESET_PASSWORD -> {
                     when (val res = repository.verifyResetOtp(s.otpEmail, s.otpCode)) {
                         is ApiResult.Success -> {
-                            _state.update {
-                                it.copy(
-                                    loading = false,
-                                    otpCode = "",
-                                    resetOtpVerified = true,
-                                    resetNewPassword = "",
-                                    resetConfirmPassword = "",
-                                )
+                            val token = res.data.resetToken?.takeIf { it.isNotBlank() }
+                            if (token == null) {
+                                _state.update {
+                                    it.copy(
+                                        loading = false,
+                                        errorMessage = UiText.Res(vn.uit.healthos.R.string.error_unexpected_response),
+                                    )
+                                }
+                            } else {
+                                _state.update {
+                                    it.copy(
+                                        loading = false,
+                                        otpCode = "",
+                                        resetOtpVerified = true,
+                                        resetToken = token,
+                                        resetNewPassword = "",
+                                        resetConfirmPassword = "",
+                                    )
+                                }
+                                _events.send(AuthNavEvent.ToResetNewPassword)
                             }
-                            _events.send(AuthNavEvent.ToResetNewPassword)
                         }
                         is ApiResult.Failure -> applyFailure(res.error)
                     }
@@ -415,14 +428,63 @@ class AuthViewModel @Inject constructor(
             _state.update { it.copy(fieldErrors = errors) }
             return
         }
+        val token = s.resetToken?.takeIf { it.isNotBlank() }
+        if (token == null) {
+            _state.update {
+                it.copy(
+                    resetOtpVerified = false,
+                    errorMessage = UiText.Res(vn.uit.healthos.R.string.error_otp_required),
+                )
+            }
+            return
+        }
         viewModelScope.launch {
             _state.update { it.copy(loading = true, errorMessage = null, fieldErrors = emptyMap()) }
-            when (val res = repository.resetPassword(s.otpEmail, s.resetNewPassword)) {
-                is ApiResult.Success -> {
-                    _state.update { it.copy(loading = false, resetNewPassword = "", resetConfirmPassword = "") }
-                    emitPostAuthRoute(res.data.onboardingStatus)
+            when (val res = repository.resetPassword(s.otpEmail, s.resetNewPassword, token)) {
+                is ApiResult.Success -> when (val outcome = res.data) {
+                    is LoginOutcome.SignedIn -> {
+                        _state.update {
+                            it.copy(
+                                loading = false,
+                                resetOtpVerified = false,
+                                resetToken = null,
+                                resetNewPassword = "",
+                                resetConfirmPassword = "",
+                            )
+                        }
+                        emitPostAuthRoute(outcome.token.onboardingStatus)
+                    }
+                    is LoginOutcome.MfaRequired -> {
+                        _state.update {
+                            it.copy(
+                                loading = false,
+                                resetOtpVerified = false,
+                                resetToken = null,
+                                resetNewPassword = "",
+                                resetConfirmPassword = "",
+                                mfaChallengeId = outcome.challengeId,
+                                mfaCode = "",
+                                mfaExpiresInSeconds = outcome.expiresInSeconds,
+                            )
+                        }
+                        _events.send(AuthNavEvent.ToMfa)
+                    }
                 }
-                is ApiResult.Failure -> applyFailure(res.error)
+                is ApiResult.Failure -> {
+                    if (res.error.code == "RESET_TOKEN_INVALID" || res.error.code == "OTP_REQUIRED") {
+                        _state.update {
+                            it.copy(
+                                loading = false,
+                                resetOtpVerified = false,
+                                resetToken = null,
+                                errorMessage = UiText.Res(vn.uit.healthos.R.string.error_otp_required),
+                                fieldErrors = emptyMap(),
+                            )
+                        }
+                    } else {
+                        applyFailure(res.error)
+                    }
+                }
             }
         }
     }

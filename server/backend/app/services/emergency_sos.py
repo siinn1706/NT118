@@ -12,6 +12,7 @@ import datetime
 import html
 import json
 import logging
+import time
 import uuid
 from dataclasses import dataclass
 from typing import Any, Optional
@@ -45,6 +46,12 @@ _RATE_KEY = "rl:emerg:sos:{user_id}"
 _USER_DAILY_KEY = "rl:emerg:sos:daily:{user_id}"
 _GLOBAL_HOURLY_KEY = "rl:emerg:sos:global:hourly"
 _EVENT_KEY = "emerg:sos:{user_id}:{event_id}"
+_UNAVAIL_AUDIT_KEY = "emerg:sos:unavail:{user_id}:{event_id}"
+_UNAVAIL_RATE_KEY = "rl:emerg:sos:unavail:{user_id}"
+UNAVAIL_DEDUPE_TTL_S = 10 * 60
+UNAVAIL_RATE_MAX = 10
+UNAVAIL_RATE_WINDOW_S = 10 * 60
+DELIVERY_BACKOFF_S = (2, 8)
 
 _TRIGGER_TEXT = {
     "fall": "Điện thoại phát hiện một cú ngã và người dùng không hủy cảnh báo.",
@@ -166,6 +173,30 @@ async def release_rate_slot(
     if has_recipients:
         await release_window_quota(redis, _USER_DAILY_KEY.format(user_id=user_id))
         await release_window_quota(redis, _GLOBAL_HOURLY_KEY)
+
+
+async def should_audit_unavailable(
+    redis: Redis, user_id: uuid.UUID, client_event_id: str
+) -> bool:
+    """Dedupe and rate-limit audit rows on the SMTP-unavailable path without claiming."""
+    dedupe_key = _UNAVAIL_AUDIT_KEY.format(user_id=user_id, event_id=client_event_id)
+    first = await redis.set(dedupe_key, "1", nx=True, ex=UNAVAIL_DEDUPE_TTL_S)
+    if not first:
+        return False
+    quota = await take_window_quota(
+        redis,
+        _UNAVAIL_RATE_KEY.format(user_id=user_id),
+        max_count=UNAVAIL_RATE_MAX,
+        window_seconds=UNAVAIL_RATE_WINDOW_S,
+    )
+    return bool(quota.allowed)
+
+
+async def forget_unavailable_audit(
+    redis: Redis, user_id: uuid.UUID, client_event_id: str
+) -> None:
+    """Undo `should_audit_unavailable`'s dedupe mark when the audit row could not be written."""
+    await redis.delete(_UNAVAIL_AUDIT_KEY.format(user_id=user_id, event_id=client_event_id))
 
 
 def split_contacts(contacts: Optional[list[dict[str, Any]]]) -> tuple[list[SosRecipient], int]:
@@ -291,11 +322,104 @@ def compose_email(
     )
 
 
-def deliver(recipients: list[SosRecipient], email: SosEmail) -> None:
-    """Send one email per contact. Runs as a background task; one failure does not stop the rest."""
+def _record_delivery_audit(
+    user_id: uuid.UUID,
+    client_event_id: str | None,
+    *,
+    sent: int,
+    failed: int,
+    maybe_sent: int,
+) -> None:
+    """Best-effort sync audit row recording real delivery outcomes per event."""
+    try:
+        from app.adapters.database import get_sync_db_context
+        from app.models.audit import AuditEventTypeEnum, AuditLog
+
+        with get_sync_db_context() as db:
+            db.add(
+                AuditLog(
+                    user_id=user_id,
+                    event_type=AuditEventTypeEnum.EMERGENCY_SOS_SENT,
+                    details={
+                        "phase": "delivery",
+                        "client_event_id": client_event_id,
+                        "sent": sent,
+                        "failed": failed,
+                        "maybe_sent": maybe_sent,
+                    },
+                )
+            )
+    except Exception as exc:  # noqa: BLE001 - never fail delivery over the audit row
+        logger.warning(
+            "SOS delivery audit not recorded for event %s: %s", client_event_id, type(exc).__name__
+        )
+
+
+def deliver(
+    recipients: list[SosRecipient],
+    email: SosEmail,
+    *,
+    user_id: uuid.UUID | None = None,
+    client_event_id: str | None = None,
+) -> dict[str, int]:
+    """Send one email per contact with bounded retries on pre-DATA failures only."""
+    sent = 0
+    failed = 0
+    maybe_sent = 0
+    max_attempts = len(DELIVERY_BACKOFF_S) + 1
+
     for index, recipient in enumerate(recipients):
-        try:
-            email_client.send_email(recipient.email, email.subject, email.text_body, email.html_body)
-        except Exception as exc:  # noqa: BLE001 - log and keep alerting the other contacts
-            # SMTP errors quote the address, so only the error type is logged.
-            logger.warning("SOS email to emergency contact #%d failed: %s", index, type(exc).__name__)
+        for attempt in range(max_attempts):
+            try:
+                email_client.send_email(
+                    recipient.email,
+                    email.subject,
+                    email.text_body,
+                    email.html_body,
+                )
+                sent += 1
+                break
+            except email_client.SmtpPreDataError as exc:
+                if attempt < len(DELIVERY_BACKOFF_S):
+                    time.sleep(DELIVERY_BACKOFF_S[attempt])
+                    continue
+                failed += 1
+                logger.warning(
+                    "SOS email to emergency contact #%d failed before DATA: %s",
+                    index,
+                    type(exc).__name__,
+                )
+            except email_client.SmtpPostDataError as exc:
+                maybe_sent += 1
+                logger.warning(
+                    "SOS email to emergency contact #%d maybe sent (error after DATA): %s",
+                    index,
+                    type(exc).__name__,
+                )
+                break
+            except Exception as exc:  # noqa: BLE001 - log and keep alerting the other contacts
+                # SMTP errors quote the address, so only the error type is logged.
+                failed += 1
+                logger.warning(
+                    "SOS email to emergency contact #%d failed: %s",
+                    index,
+                    type(exc).__name__,
+                )
+                break
+
+    logger.info(
+        "SOS email delivery summary event=%s sent=%d failed=%d maybe_sent=%d",
+        client_event_id,
+        sent,
+        failed,
+        maybe_sent,
+    )
+    if user_id is not None:
+        _record_delivery_audit(
+            user_id,
+            client_event_id,
+            sent=sent,
+            failed=failed,
+            maybe_sent=maybe_sent,
+        )
+    return {"sent": sent, "failed": failed, "maybe_sent": maybe_sent}
