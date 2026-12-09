@@ -45,6 +45,12 @@ _RATE_KEY = "rl:emerg:sos:{user_id}"
 _USER_DAILY_KEY = "rl:emerg:sos:daily:{user_id}"
 _GLOBAL_HOURLY_KEY = "rl:emerg:sos:global:hourly"
 _EVENT_KEY = "emerg:sos:{user_id}:{event_id}"
+_UNAVAIL_AUDIT_KEY = "emerg:sos:unavail:{user_id}:{event_id}"
+_UNAVAIL_RATE_KEY = "rl:emerg:sos:unavail:{user_id}"
+UNAVAIL_DEDUPE_TTL_S = 10 * 60
+UNAVAIL_RATE_MAX = 10
+UNAVAIL_RATE_WINDOW_S = 10 * 60
+DELIVERY_BACKOFF_S = (2, 8)
 
 _TRIGGER_TEXT = {
     "fall": "Điện thoại phát hiện một cú ngã và người dùng không hủy cảnh báo.",
@@ -166,6 +172,30 @@ async def release_rate_slot(
     if has_recipients:
         await release_window_quota(redis, _USER_DAILY_KEY.format(user_id=user_id))
         await release_window_quota(redis, _GLOBAL_HOURLY_KEY)
+
+
+async def should_audit_unavailable(
+    redis: Redis, user_id: uuid.UUID, client_event_id: str
+) -> bool:
+    """Dedupe and rate-limit audit rows on the SMTP-unavailable path without claiming."""
+    dedupe_key = _UNAVAIL_AUDIT_KEY.format(user_id=user_id, event_id=client_event_id)
+    first = await redis.set(dedupe_key, "1", nx=True, ex=UNAVAIL_DEDUPE_TTL_S)
+    if not first:
+        return False
+    quota = await take_window_quota(
+        redis,
+        _UNAVAIL_RATE_KEY.format(user_id=user_id),
+        max_count=UNAVAIL_RATE_MAX,
+        window_seconds=UNAVAIL_RATE_WINDOW_S,
+    )
+    return bool(quota.allowed)
+
+
+async def forget_unavailable_audit(
+    redis: Redis, user_id: uuid.UUID, client_event_id: str
+) -> None:
+    """Undo `should_audit_unavailable`'s dedupe mark when the audit row could not be written."""
+    await redis.delete(_UNAVAIL_AUDIT_KEY.format(user_id=user_id, event_id=client_event_id))
 
 
 def split_contacts(contacts: Optional[list[dict[str, Any]]]) -> tuple[list[SosRecipient], int]:
