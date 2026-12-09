@@ -39,16 +39,24 @@ object NetworkModule {
     @BareClient
     fun provideBareClient(): OkHttpClient = baseClientBuilder().build()
 
+    /** One authenticator for every signed-in client, so concurrent 401s share a single refresh. */
+    @Provides
+    @Singleton
+    fun provideTokenAuthenticator(
+        tokenStore: TokenStore,
+        refreshApi: TokenRefreshApi,
+        sessionEvents: SessionEvents,
+    ): TokenAuthenticator = TokenAuthenticator(tokenStore, refreshApi, sessionEvents)
+
     @Provides
     @Singleton
     fun provideAuthClient(
         @BareClient bare: OkHttpClient,
         tokenStore: TokenStore,
-        refreshApi: TokenRefreshApi,
-        sessionEvents: SessionEvents,
+        authenticator: TokenAuthenticator,
     ): OkHttpClient = bare.newBuilder()
         .addInterceptor(AuthInterceptor(tokenStore))
-        .authenticator(TokenAuthenticator(tokenStore, refreshApi, sessionEvents))
+        .authenticator(authenticator)
         .build()
 
     @Provides
