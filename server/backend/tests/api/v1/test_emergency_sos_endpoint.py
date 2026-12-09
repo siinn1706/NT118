@@ -418,7 +418,14 @@ async def test_sos_records_unavailable_alert_without_claiming_when_smtp_unconfig
         }
     ]
     assert audits[0]["user_id"] == me.id
-    assert redis.values == {}
+    # Real idempotency claim and real SOS burst/daily/global rate keys must NOT be written.
+    assert sos_svc.event_key(me.id, "evt-nosmtp-0001") not in redis.values
+    assert f"rl:emerg:sos:{me.id}" not in redis.values
+
+    # Replaying the same unavailable event does not write a second audit row.
+    replay_unavail = await client.post("/v1/emergency/sos", json=sos_body("evt-nosmtp-0001"))
+    assert replay_unavail.status_code == 200
+    assert len(audits) == 1
 
     # Once SMTP is configured, retrying the same event sends normally.
     monkeypatch.setattr(settings, "smtp_host", "smtp.test")
@@ -435,3 +442,99 @@ async def test_sos_records_unavailable_alert_without_claiming_when_smtp_unconfig
     }
     assert len(sent) == 2
     assert [event["details"]["delivery"] for event in audits] == ["unavailable", "queued"]
+
+
+@pytest.mark.asyncio
+async def test_sos_unavailable_path_caps_audit_rows_per_user_without_429(client, audits, monkeypatch):
+    monkeypatch.setattr(settings, "smtp_host", None)
+    monkeypatch.setattr(settings, "smtp_user", None)
+    monkeypatch.setattr(settings, "smtp_password", None)
+
+    for i in range(sos_svc.UNAVAIL_RATE_MAX + 5):
+        res = await client.post("/v1/emergency/sos", json=sos_body(f"evt-unavail-cap-{i}"))
+        assert res.status_code == 200
+        assert res.json()["data"]["delivery"] == "unavailable"
+
+    assert len(audits) == sos_svc.UNAVAIL_RATE_MAX
+
+
+def test_email_client_passes_timeout_and_splits_pre_vs_post_data(monkeypatch):
+    from app.adapters import email_client
+
+    monkeypatch.setattr(settings, "smtp_host", "smtp.test")
+    monkeypatch.setattr(settings, "smtp_port", 587)
+    monkeypatch.setattr(settings, "smtp_user", "sos@test")
+    monkeypatch.setattr(settings, "smtp_password", "secret")
+    monkeypatch.setattr(settings, "smtp_use_tls", True)
+
+    seen_timeouts: list[object] = []
+
+    class _PreFailSmtp:
+        def __init__(self, host, port, timeout=None):
+            seen_timeouts.append(timeout)
+
+        def __enter__(self):
+            raise TimeoutError("connect timed out")
+
+        def __exit__(self, *args):
+            return False
+
+    monkeypatch.setattr(email_client.smtplib, "SMTP", _PreFailSmtp)
+    with pytest.raises(email_client.SmtpPreDataError):
+        email_client.send_email("a@example.com", "sub", "body")
+    assert seen_timeouts == [email_client.SMTP_TIMEOUT_S]
+
+    class _PostFailSmtp:
+        def __init__(self, host, port, timeout=None):
+            seen_timeouts.append(timeout)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def starttls(self):
+            return None
+
+        def login(self, _u, _p):
+            return None
+
+        def send_message(self, _msg):
+            raise OSError("broken pipe after DATA")
+
+    monkeypatch.setattr(email_client.smtplib, "SMTP", _PostFailSmtp)
+    with pytest.raises(email_client.SmtpPostDataError):
+        email_client.send_email("a@example.com", "sub", "body")
+    assert seen_timeouts == [email_client.SMTP_TIMEOUT_S, email_client.SMTP_TIMEOUT_S]
+
+
+@pytest.mark.asyncio
+async def test_sos_deliver_retries_only_pre_data_and_replay_stays_200(client, audits, monkeypatch):
+    monkeypatch.setattr(settings, "smtp_host", "smtp.test")
+    monkeypatch.setattr(settings, "smtp_user", "sos@test")
+    monkeypatch.setattr(settings, "smtp_password", "test-password")
+
+    sleeps: list[float] = []
+    calls: dict[str, int] = {}
+
+    def fake_send_email(to_email, subject, text_body, html_body=None, attachments=None):
+        calls[to_email] = calls.get(to_email, 0) + 1
+        if to_email == "me@example.com" and calls[to_email] == 1:
+            raise sos_svc.email_client.SmtpPreDataError("transient connect")
+        if to_email == "chi@example.com":
+            raise sos_svc.email_client.SmtpPostDataError("disconnect after DATA")
+
+    monkeypatch.setattr(sos_svc.time, "sleep", lambda s: sleeps.append(s))
+    monkeypatch.setattr(sos_svc.email_client, "send_email", fake_send_email)
+
+    first = await client.post("/v1/emergency/sos", json=sos_body("evt-retry-smtp-1"))
+    assert first.status_code == 200
+    assert first.json()["data"]["delivery"] == "queued"
+    assert calls["me@example.com"] == 2
+    assert calls["chi@example.com"] == 1
+    assert sleeps == [2]
+
+    replay = await client.post("/v1/emergency/sos", json=sos_body("evt-retry-smtp-1"))
+    assert replay.status_code == 200
+    assert replay.json()["data"]["delivery"] == "queued"

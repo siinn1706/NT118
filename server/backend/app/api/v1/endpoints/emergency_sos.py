@@ -124,5 +124,11 @@ async def send_sos_alert(
         raise
 
     if email is not None:
-        background_tasks.add_task(sos_svc.deliver, recipients, email)
+        background_tasks.add_task(
+            sos_svc.deliver,
+            recipients,
+            email,
+            user_id=current_user.id,
+            client_event_id=body.client_event_id,
+        )
     return SosAlertResponse(data=result)
