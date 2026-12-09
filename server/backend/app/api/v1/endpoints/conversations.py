@@ -13,15 +13,17 @@ import asyncio
 import datetime
 import logging
 import uuid
-from typing import Annotated
+from collections.abc import Awaitable, Callable
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, File, Query, Request, UploadFile, status
-from fastapi.responses import StreamingResponse
+from botocore.exceptions import ClientError
+from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile, status
+from fastapi.responses import Response, StreamingResponse
 from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.database import AsyncSessionLocal, get_db
-from app.adapters.storage import upload_file
+from app.adapters.storage import get_storage_client, upload_file
 from app.core.config import settings
 from app.core.metrics import record_ws_fanout_failure
 from app.core.rate_limit import rate_limit_conversation_create, rate_limit_user_lookup
@@ -40,6 +42,8 @@ from app.services.ai_chat_stream import (
     AttachmentTooLargeError as ChatAttachmentTooLargeError,
     AttachmentUnsupportedMediaError,
     AttachmentValidationError,
+    _LEGACY_CHAT_IMAGE_KEY_RE,
+    _SCOPED_CHAT_IMAGE_KEY_RE,
     is_ai_vision_enabled,
     load_vision_image_parts,
     stream_assistant_response,
@@ -49,6 +53,7 @@ from app.services.ai_chat_stream import (
 from app.schemas.chat import (
     AddMembersBody,
     AttachmentDTO,
+    AttachmentResponseDTO,
     ChatAttachmentUploadResponse,
     ConversationDTO,
     ConversationListResponse,
@@ -71,7 +76,7 @@ from app.schemas.chat import (
     UserLookupResponse,
 )
 from app.schemas.common import ErrorResponse
-from app.services import ai_bot, chat as chat_svc
+from app.services import ai_bot, chat as chat_svc, friends as friends_svc
 from app.services.upload_security import (
     UploadTooLargeError,
     detect_image_mime,
@@ -220,6 +225,12 @@ async def _notify_conversation_members(
 
 # ─── Conversation endpoints ────────────────────────────────────────────────────
 
+_UPLOAD_CONVERSATION_ID_DOC = (
+    "Required: the conversation the image is for, as this query parameter or the "
+    "conversation_id form field (422 when neither is sent)."
+)
+
+
 @router.post(
     "/conversations/uploads/image",
     response_model=ChatAttachmentUploadResponse,
@@ -227,6 +238,7 @@ async def _notify_conversation_members(
     responses={
         400: {"model": ErrorResponse},
         401: {"model": ErrorResponse},
+        403: {"model": ErrorResponse},
         413: {"model": ErrorResponse},
         415: {"model": ErrorResponse},
     },
@@ -234,9 +246,44 @@ async def _notify_conversation_members(
 )
 async def upload_chat_image(
     current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
     image: UploadFile = File(...),
-    conversation_id: Annotated[uuid.UUID | None, Query()] = None,
+    conversation_id: Annotated[uuid.UUID | None, Query(description=_UPLOAD_CONVERSATION_ID_DOC)] = None,
+    form_conversation_id: Annotated[
+        uuid.UUID | None, Form(alias="conversation_id", description=_UPLOAD_CONVERSATION_ID_DOC)
+    ] = None,
 ) -> ChatAttachmentUploadResponse:
+    if conversation_id is not None and form_conversation_id is not None and conversation_id != form_conversation_id:
+        raise _http_error(422, "VALIDATION_ERROR", "Conflicting conversation_id values.")
+    target_conversation_id = conversation_id or form_conversation_id
+    if target_conversation_id is None:
+        raise _http_error(422, "VALIDATION_ERROR", "conversation_id is required.")
+
+    try:
+        await chat_svc.assert_member(db, target_conversation_id, current_user.id)
+    except (ValueError, PermissionError) as exc:
+        raise _http_error(403, "CHAT_FORBIDDEN", str(exc)) from exc
+
+    conv_row = (
+        await db.execute(
+            select(Conversation)
+            .where(Conversation.id == target_conversation_id)
+        )
+    ).scalar_one_or_none()
+    if conv_row is not None and conv_row.type == ConversationTypeEnum.DIRECT:
+        other_id = (
+            await db.execute(
+                select(ConversationMember.user_id).where(
+                    and_(
+                        ConversationMember.conversation_id == target_conversation_id,
+                        ConversationMember.user_id != current_user.id,
+                    )
+                )
+            )
+        ).scalar_one_or_none()
+        if other_id is not None and not await friends_svc.are_friends(db, current_user.id, other_id):
+            raise _http_error(403, "CHAT_FORBIDDEN", "You must be friends to upload attachments in a direct chat.")
+
     try:
         image_bytes = await read_upload_bounded(image, CHAT_IMAGE_MAX_BYTES)
     except UploadTooLargeError as exc:
@@ -252,21 +299,150 @@ async def upload_chat_image(
             "Only JPEG, PNG, and WEBP images are accepted.",
         )
 
-    key = _chat_image_object_key(current_user.id, mime_type, conversation_id=conversation_id)
-    url = upload_file(
+    key = _chat_image_object_key(current_user.id, mime_type, conversation_id=target_conversation_id)
+    upload_file(
         bucket=settings.storage_bucket_docs,
         key=key,
         file_bytes=image_bytes,
         content_type=mime_type,
     )
-    attachment = AttachmentDTO(
+    attachment = AttachmentResponseDTO(
         id=key,
-        url=url,
+        url=f"/v1/conversations/{target_conversation_id}/attachments/{key}",
         name=_chat_image_display_name(image.filename, mime_type),
         size=len(image_bytes),
         mime_type=mime_type,
     )
     return ChatAttachmentUploadResponse(data=attachment)
+
+
+def _read_storage_object_with_meta(bucket: str, key: str) -> tuple[bytes, str]:
+    client = get_storage_client()
+    response = client.get_object(Bucket=bucket, Key=key)
+    body = response["Body"]
+    try:
+        data = body.read()
+    finally:
+        close_fn = getattr(body, "close", None)
+        if callable(close_fn):
+            close_fn()
+    content_type = response.get("ContentType") or "application/octet-stream"
+    return data, content_type
+
+
+@router.get(
+    "/conversations/{conversation_id}/attachments/{attachment_id:path}",
+    response_class=Response,
+    responses={
+        200: {"content": {"image/*": {}}, "description": "The image bytes."},
+        401: {"model": ErrorResponse},
+        403: {"model": ErrorResponse},
+        404: {"model": ErrorResponse},
+    },
+    summary="Download a chat image attachment for a conversation member",
+)
+async def get_chat_attachment(
+    conversation_id: uuid.UUID,
+    attachment_id: str,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> Response:
+    try:
+        await chat_svc.assert_member(db, conversation_id, current_user.id)
+    except (ValueError, PermissionError) as exc:
+        raise _http_error(403, "CHAT_FORBIDDEN", str(exc)) from exc
+
+    conv = (
+        await db.execute(select(Conversation).where(Conversation.id == conversation_id))
+    ).scalar_one_or_none()
+    if conv is None:
+        raise _http_error(404, "CHAT_NOT_FOUND", "Conversation not found.")
+    if conv.type == ConversationTypeEnum.DIRECT:
+        other_id = (
+            await db.execute(
+                select(ConversationMember.user_id).where(
+                    and_(
+                        ConversationMember.conversation_id == conversation_id,
+                        ConversationMember.user_id != current_user.id,
+                    )
+                )
+            )
+        ).scalar_one_or_none()
+        if other_id is not None and not await friends_svc.are_friends(db, current_user.id, other_id):
+            raise _http_error(403, "CHAT_FORBIDDEN", "You must be friends to access direct chat attachments.")
+
+    if (
+        not attachment_id
+        or not attachment_id.startswith("chat-images/")
+        or ".." in attachment_id
+        or "\\" in attachment_id
+        or "\x00" in attachment_id
+    ):
+        raise _http_error(404, "CHAT_ATTACHMENT_NOT_FOUND", "Attachment not found.")
+
+    scoped_match = _SCOPED_CHAT_IMAGE_KEY_RE.match(attachment_id)
+    if scoped_match:
+        if scoped_match.group(2).lower() != str(conversation_id).lower():
+            raise _http_error(404, "CHAT_ATTACHMENT_NOT_FOUND", "Attachment not found.")
+    else:
+        legacy_match = _LEGACY_CHAT_IMAGE_KEY_RE.match(attachment_id)
+        if not legacy_match:
+            raise _http_error(404, "CHAT_ATTACHMENT_NOT_FOUND", "Attachment not found.")
+        uploader_id_str = legacy_match.group(1)
+        try:
+            uploader_uuid = uuid.UUID(uploader_id_str)
+        except ValueError as exc:
+            raise _http_error(404, "CHAT_ATTACHMENT_NOT_FOUND", "Attachment not found.") from exc
+        uploader_member = (
+            await db.execute(
+                select(ConversationMember.user_id).where(
+                    and_(
+                        ConversationMember.conversation_id == conversation_id,
+                        ConversationMember.user_id == uploader_uuid,
+                    )
+                )
+            )
+        ).scalar_one_or_none()
+        if uploader_member is None:
+            raise _http_error(404, "CHAT_ATTACHMENT_NOT_FOUND", "Attachment not found.")
+
+        from app.models.core import Message
+
+        msg_rows = (
+            await db.execute(
+                select(Message.attachments).where(
+                    and_(
+                        Message.conversation_id == conversation_id,
+                        Message.deleted_at.is_(None),
+                        Message.attachments.is_not(None),
+                    )
+                )
+            )
+        ).scalars().all()
+        found_in_conv = any(
+            isinstance(att, dict) and att.get("id") == attachment_id
+            for att_list in msg_rows
+            if isinstance(att_list, list)
+            for att in att_list
+        )
+        if not found_in_conv:
+            raise _http_error(404, "CHAT_ATTACHMENT_NOT_FOUND", "Attachment not found.")
+
+    try:
+        data, content_type = await asyncio.to_thread(
+            _read_storage_object_with_meta, settings.storage_bucket_docs, attachment_id
+        )
+    except ClientError as exc:
+        code = str(exc.response.get("Error", {}).get("Code", ""))
+        if code in {"NoSuchKey", "NoSuchBucket", "404", "NotFound"}:
+            raise _http_error(404, "CHAT_ATTACHMENT_NOT_FOUND", "Attachment not found.") from exc
+        raise
+
+    return Response(
+        content=data,
+        media_type=content_type,
+        headers={"Cache-Control": "private, max-age=3600"},
+    )
 
 
 @router.get(
