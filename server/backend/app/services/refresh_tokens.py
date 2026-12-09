@@ -13,6 +13,8 @@ from app.core.config import settings
 from app.models.core import RefreshTokenSession, User
 from app.services.account_status import is_active_ban
 
+REFRESH_REUSE_GRACE_S = 30
+
 
 class RefreshTokenError(Exception):
     code = "INVALID_REFRESH_TOKEN"
@@ -148,6 +150,62 @@ async def rotate_refresh_token(
 
     if session.revoked_at is not None:
         if session.replaced_by_id is not None:
+            norm_ua = _normalize_user_agent(user_agent)
+            age = now - session.revoked_at
+            within_grace = (
+                not getattr(session, "grace_used", False)
+                and timedelta(0) <= age <= timedelta(seconds=REFRESH_REUSE_GRACE_S)
+                and session.expires_at > now
+                and norm_ua == session.user_agent
+            )
+            if within_grace:
+                successor = (
+                    await db.execute(
+                        select(RefreshTokenSession)
+                        .where(RefreshTokenSession.id == session.replaced_by_id)
+                        .with_for_update()
+                    )
+                ).scalar_one_or_none()
+                if (
+                    successor is not None
+                    and successor.revoked_at is None
+                    and successor.expires_at > now
+                ):
+                    user = (
+                        await db.execute(
+                            select(User)
+                            .options(selectinload(User.profile))
+                            .where(User.id == session.user_id)
+                        )
+                    ).scalar_one_or_none()
+                    if user is None:
+                        raise RefreshTokenError()
+                    if is_active_ban(user, now=now):
+                        raise RefreshTokenUserBannedError()
+
+                    sibling_plaintext = _generate_refresh_token()
+                    sibling = RefreshTokenSession(
+                        user_id=session.user_id,
+                        token_hash=hash_refresh_token(sibling_plaintext),
+                        family_id=session.family_id,
+                        expires_at=now + timedelta(days=settings.refresh_token_expire_days),
+                        ip_address=ip_address,
+                        user_agent=norm_ua,
+                        last_used_at=now,
+                    )
+                    db.add(sibling)
+                    session.grace_used = True
+                    session.last_used_at = now
+                    await db.flush()
+                    from app.core.event_logging import log_event
+                    log_event(
+                        "auth.refresh",
+                        "rotate",
+                        "reuse_within_grace",
+                        user_id=str(session.user_id),
+                    )
+                    return user, sibling_plaintext
+
             await revoke_refresh_token_family(
                 db,
                 family_id=session.family_id,
