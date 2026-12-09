@@ -495,6 +495,27 @@ export async function coreProxy(
 }
 
 /**
+ * Upstream headers passed through for binary (non-SSE) streams. Content-Length is
+ * left out: fetch may decode a compressed body, so the upstream length can be wrong.
+ */
+const BINARY_SAFE_RESPONSE_HEADERS = [
+  "content-type",
+  "cache-control",
+  "content-disposition",
+  "etag",
+  "last-modified",
+] as const;
+
+function pickBinaryHeaders(upstreamHeaders: Headers): Headers {
+  const out = new Headers();
+  for (const name of BINARY_SAFE_RESPONSE_HEADERS) {
+    const value = upstreamHeaders.get(name);
+    if (value) out.set(name, value);
+  }
+  return out;
+}
+
+/**
  * Simple proxy that copies the body from the request and forwards it.
  * Convenience wrapper for single-path endpoints.
  */
@@ -520,24 +541,6 @@ export async function forwardToCore(
  *   - "Cache-Control": "no-cache, no-transform"
  *   - "X-Accel-Buffering": "no"
  */
-const BINARY_SAFE_RESPONSE_HEADERS = [
-  "content-type",
-  "cache-control",
-  "content-length",
-  "content-disposition",
-  "etag",
-  "last-modified",
-] as const;
-
-function pickBinaryHeaders(upstreamHeaders: Headers): Headers {
-  const out = new Headers();
-  for (const name of BINARY_SAFE_RESPONSE_HEADERS) {
-    const value = upstreamHeaders.get(name);
-    if (value) out.set(name, value);
-  }
-  return out;
-}
-
 export async function coreFetchStream(
   req: NextRequest,
   corePath: string,
