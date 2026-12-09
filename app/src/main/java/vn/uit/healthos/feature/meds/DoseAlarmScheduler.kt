@@ -5,6 +5,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import dagger.hilt.android.qualifiers.ApplicationContext
 import vn.uit.healthos.MainActivity
 import javax.inject.Inject
@@ -38,10 +39,15 @@ class DoseAlarmScheduler @Inject constructor(
             Intent(context, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        runCatching {
-            val info = AlarmManager.AlarmClockInfo(triggerAtMs, showIntent)
-            manager.setAlarmClock(info, fireIntent)
-        }.onFailure {
+        val canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || manager.canScheduleExactAlarms()
+        if (canExact) {
+            runCatching {
+                val info = AlarmManager.AlarmClockInfo(triggerAtMs, showIntent)
+                manager.setAlarmClock(info, fireIntent)
+            }.onFailure {
+                runCatching { manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, fireIntent) }
+            }
+        } else {
             runCatching { manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, fireIntent) }
         }
     }
