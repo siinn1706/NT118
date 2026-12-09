@@ -305,6 +305,10 @@ rate_limit_mfa = ip_rate_limiter(
 rate_limit_otp_verify = ip_rate_limiter(
     max_requests=10, window_seconds=60, route_key="otp_verify"
 )
+# Password reset — 5 attempts per minute per IP
+rate_limit_password_reset = ip_rate_limiter(
+    max_requests=5, window_seconds=60, route_key="password_reset"
+)
 
 # Write-path rate limits — user-keyed so shared NAT does not penalise multiple users
 rate_limit_meal_create = user_rate_limiter(
