@@ -34,6 +34,7 @@ private val codeMessages: Map<String, Int> = mapOf(
     "OTP_INVALID" to R.string.error_otp_invalid,
     "OTP_LOCKED" to R.string.error_otp_locked,
     "OTP_REQUIRED" to R.string.error_otp_required,
+    "RESET_TOKEN_INVALID" to R.string.error_otp_required,
     "INVALID_TOTP_CODE" to R.string.error_mfa_invalid,
     "MFA_CHALLENGE_INVALID" to R.string.error_mfa_expired,
     "MFA_CHALLENGE_LOCKED" to R.string.error_mfa_locked,

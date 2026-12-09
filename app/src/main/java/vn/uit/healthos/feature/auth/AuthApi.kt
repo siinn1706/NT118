@@ -64,12 +64,14 @@ data class VerifyOtpBody(
 data class OtpVerifiedDto(
     val email: String,
     @SerialName("next_step") val nextStep: String,
+    @SerialName("reset_token") val resetToken: String? = null,
 )
 
 @Serializable
 data class ResetPasswordBody(
     val email: String,
     @SerialName("new_password") val newPassword: String,
+    @SerialName("reset_token") val resetToken: String,
 )
 
 @Serializable
@@ -113,7 +115,7 @@ interface AuthApi {
     suspend fun verifyOtp(@Body body: VerifyOtpBody): DataEnvelope<JsonElement>
 
     @POST("v1/auth/reset-password")
-    suspend fun resetPassword(@Body body: ResetPasswordBody): DataEnvelope<AuthTokenDto>
+    suspend fun resetPassword(@Body body: ResetPasswordBody): DataEnvelope<JsonElement>
 
     @POST("v1/auth/logout")
     suspend fun logout(@Body body: LogoutBody): DataEnvelope<JsonElement>
