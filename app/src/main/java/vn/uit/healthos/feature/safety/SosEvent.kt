@@ -44,6 +44,9 @@ data class SmsRecord(
             }
         }
 
+    /** Starts a fresh send attempt: reports from an earlier attempt of the same row no longer apply. */
+    fun withPartCount(count: Int): SmsRecord = SmsRecord(launch = launch, partCount = count)
+
     fun record(part: Int, outcome: SmsPartOutcome): SmsRecord {
         if (part !in 0 until partCount) return this
         return when (outcome) {
@@ -139,6 +142,9 @@ object SosEvents {
             }
             if (added.isEmpty()) event else event.copy(contacts = event.contacts + added)
         }
+
+    fun recordPartCount(current: SosEvent?, id: String, phoneKey: String, partCount: Int): SosEvent? =
+        current.updateRow(id, phoneKey) { it.copy(sms = it.sms.withPartCount(partCount)) }
 
     fun recordLaunch(current: SosEvent?, id: String, phoneKey: String, launch: SmsLaunch, partCount: Int): SosEvent? =
         current.updateRow(id, phoneKey) { it.copy(sms = it.sms.copy(launch = launch, partCount = partCount)) }
