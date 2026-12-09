@@ -705,7 +705,7 @@ async def test_sos_rejects_other_users_card_url_and_uses_only_callers_contacts(
     monkeypatch.setattr(
         sos_svc,
         "deliver",
-        lambda recipients, email: delivered.append(([r.email for r in recipients], email)),
+        lambda recipients, email, **_kwargs: delivered.append(([r.email for r in recipients], email)),
     )
 
     resp = await client_b.post(
