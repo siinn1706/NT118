@@ -56,6 +56,9 @@ export interface SafeAttachment {
   previewable: boolean;
 }
 
+const CORE_ATTACHMENT_PATH_RE =
+  /^\/v1\/conversations\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/attachments\/chat-images\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(?:jpg|jpeg|png|webp)$/i;
+
 /** Returns true iff `url` is a syntactically valid https:// URL. */
 function isHttpsUrl(url: string): boolean {
   try {
@@ -108,16 +111,27 @@ export function sanitizeAttachmentForRender(att: {
   name: string;
   mime: string;
 }): SafeAttachment | null {
-  // Reject non-HTTPS URLs unconditionally.
-  if (!isHttpsUrl(att.url)) return null;
+  let safeUrl: string;
 
-  // When the CDN allowlist is populated, reject any host not on it.
-  const host = extractHostname(att.url);
-  if (ALLOWED_HOSTS.size > 0 && !ALLOWED_HOSTS.has(host)) {
-    // Log at warn level so ops can detect unexpected CDN origins without
-    // surfacing raw attachment data to the console in production builds.
-    console.warn("[attachment-trust] rejected non-allowlisted host:", host);
-    return null;
+  if (
+    !att.url.includes("..") &&
+    !att.url.includes("%") &&
+    CORE_ATTACHMENT_PATH_RE.test(att.url)
+  ) {
+    safeUrl = `/api${att.url}`;
+  } else {
+    // Reject non-HTTPS URLs unconditionally.
+    if (!isHttpsUrl(att.url)) return null;
+
+    // When the CDN allowlist is populated, reject any host not on it.
+    const host = extractHostname(att.url);
+    if (ALLOWED_HOSTS.size > 0 && !ALLOWED_HOSTS.has(host)) {
+      // Log at warn level so ops can detect unexpected CDN origins without
+      // surfacing raw attachment data to the console in production builds.
+      console.warn("[attachment-trust] rejected non-allowlisted host:", host);
+      return null;
+    }
+    safeUrl = att.url;
   }
 
   const safeMime = ALLOWED_MIMES.has(att.mime)
@@ -127,7 +141,7 @@ export function sanitizeAttachmentForRender(att: {
   const previewable = PREVIEWABLE_MIMES.has(att.mime);
 
   return {
-    url: att.url,
+    url: safeUrl,
     name: sanitizeFilename(att.name),
     mime: safeMime,
     previewable,

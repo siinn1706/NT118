@@ -9,7 +9,7 @@ import {
   sanitizeAttachmentForRender,
   sanitizeFilename,
   sanitizeFilenameForAiContext,
-} from "../../lib/attachment-trust";
+} from "@/lib/attachment-trust";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -54,6 +54,41 @@ describe("sanitizeAttachmentForRender — URL validation", () => {
     const result = sanitizeAttachmentForRender(att());
     expect(result).not.toBeNull();
     expect(result!.url).toBe("https://cdn.example.com/photo.jpg");
+  });
+
+  it("rewrites a scoped Core attachment path to /api/... and accepts legacy 2-UUID paths", () => {
+    const conv = "11111111-1111-4111-8111-111111111111";
+    const user = "22222222-2222-4222-8222-222222222222";
+    const img = "33333333-3333-4333-8333-333333333333";
+
+    const scoped = `/v1/conversations/${conv}/attachments/chat-images/${user}/${conv}/${img}.webp`;
+    expect(sanitizeAttachmentForRender(att({ url: scoped }))?.url).toBe(`/api${scoped}`);
+
+    const legacy = `/v1/conversations/${conv}/attachments/chat-images/${user}/${img}.jpg`;
+    expect(sanitizeAttachmentForRender(att({ url: legacy }))?.url).toBe(`/api${legacy}`);
+  });
+
+  it("rejects arbitrary relative paths, traversal, percent encoding, and wrong extensions", () => {
+    const conv = "11111111-1111-4111-8111-111111111111";
+    const user = "22222222-2222-4222-8222-222222222222";
+    const img = "33333333-3333-4333-8333-333333333333";
+
+    expect(sanitizeAttachmentForRender(att({ url: "/v1/users/me" }))).toBeNull();
+    expect(
+      sanitizeAttachmentForRender(
+        att({ url: `/v1/conversations/${conv}/attachments/chat-images/${user}/../${img}.png` }),
+      ),
+    ).toBeNull();
+    expect(
+      sanitizeAttachmentForRender(
+        att({ url: `/v1/conversations/${conv}/attachments/chat-images/${user}/%2e%2e/${img}.png` }),
+      ),
+    ).toBeNull();
+    expect(
+      sanitizeAttachmentForRender(
+        att({ url: `/v1/conversations/${conv}/attachments/chat-images/${user}/${conv}/${img}.svg` }),
+      ),
+    ).toBeNull();
   });
 });
 
@@ -137,7 +172,7 @@ describe("sanitizeFilename", () => {
   });
 
   it("strips forward slashes (path separator)", () => {
-    expect(sanitizeFilename("../../etc/passwd")).toBe("..etcpasswd");
+    expect(sanitizeFilename("../../etc/passwd")).toBe("....etcpasswd");
   });
 
   it("strips backslashes (Windows path separator)", () => {
