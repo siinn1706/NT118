@@ -459,3 +459,211 @@ def test_send_message_body_caps_attachment_id_length():
 
     with pytest.raises(ValidationError):
         conv_ep.SendMessageBody(content="xem ảnh", attachment_ids=["a" * 256])
+
+
+async def _drain_stream(response) -> None:
+    async for _chunk in response.body_iterator:
+        pass
+
+
+@pytest.mark.asyncio
+async def test_stream_message_rate_limits_non_emergency_and_exempts_emergency(monkeypatch):
+    conversation_id = uuid.uuid4()
+    user_id = uuid.uuid4()
+    bot_id = uuid.uuid4()
+
+    async def fake_assert_member(*_args, **_kwargs):
+        return None
+
+    async def fake_send_message(*_args, **_kwargs):
+        return SimpleNamespace(id=uuid.uuid4())
+
+    async def fake_ensure_ai_bot_member(*_args, **_kwargs):
+        return bot_id
+
+    def fake_stream_assistant_response(**_kwargs):
+        async def generator():
+            yield "event: done\ndata: {}\n\n"
+        return generator()
+
+    monkeypatch.setattr(conv_ep.chat_svc, "assert_member", fake_assert_member)
+    monkeypatch.setattr(conv_ep.chat_svc, "send_message", fake_send_message)
+    monkeypatch.setattr(conv_ep.ai_bot, "ensure_ai_bot_member", fake_ensure_ai_bot_member)
+    monkeypatch.setattr(conv_ep, "stream_assistant_response", fake_stream_assistant_response)
+
+    user = SimpleNamespace(id=user_id, profile=SimpleNamespace(preferred_language="en"))
+    for _ in range(settings.ai_chat_user_rate_per_minute):
+        db = _FakeDb(_ScalarResult(SimpleNamespace(id=conversation_id, type=ConversationTypeEnum.AI)))
+        resp = await conv_ep.stream_message(
+            conversation_id,
+            conv_ep.SendMessageBody(content="Hello doctor", locale="en"),
+            SimpleNamespace(),
+            user,
+            db,
+        )
+        await _drain_stream(resp)
+
+    db_11 = _FakeDb(_ScalarResult(SimpleNamespace(id=conversation_id, type=ConversationTypeEnum.AI)))
+    with pytest.raises(HTTPException) as exc_info:
+        await conv_ep.stream_message(
+            conversation_id,
+            conv_ep.SendMessageBody(content="11th message", locale="en"),
+            SimpleNamespace(),
+            user,
+            db_11,
+        )
+    assert exc_info.value.status_code == 429
+    assert exc_info.value.detail["code"] == "AI_RATE_LIMITED"
+
+    # Emergency message bypasses the rate limit.
+    db_emerg = _FakeDb(_ScalarResult(SimpleNamespace(id=conversation_id, type=ConversationTypeEnum.AI)))
+    emerg_resp = await conv_ep.stream_message(
+        conversation_id,
+        conv_ep.SendMessageBody(content="I have severe chest pain and cannot breathe", locale="en"),
+        SimpleNamespace(),
+        user,
+        db_emerg,
+    )
+    assert emerg_resp.status_code == 200
+    await _drain_stream(emerg_resp)
+
+
+@pytest.mark.asyncio
+async def test_stream_message_concurrency_guard_and_413_slot_release(monkeypatch):
+    conversation_id = uuid.uuid4()
+    user_id = uuid.uuid4()
+    bot_id = uuid.uuid4()
+    own_id = f"chat-images/{user_id}/{conversation_id}/{uuid.uuid4()}.png"
+
+    async def fake_assert_member(*_args, **_kwargs):
+        return None
+
+    async def fake_send_message(*_args, **_kwargs):
+        return SimpleNamespace(id=uuid.uuid4())
+
+    async def fake_ensure_ai_bot_member(*_args, **_kwargs):
+        return bot_id
+
+    def fake_stream_assistant_response(**_kwargs):
+        async def generator():
+            yield "event: delta\ndata: {}\n\n"
+            yield "event: done\ndata: {}\n\n"
+        return generator()
+
+    monkeypatch.setattr(conv_ep.chat_svc, "assert_member", fake_assert_member)
+    monkeypatch.setattr(conv_ep.chat_svc, "send_message", fake_send_message)
+    monkeypatch.setattr(conv_ep.ai_bot, "ensure_ai_bot_member", fake_ensure_ai_bot_member)
+    monkeypatch.setattr(conv_ep, "stream_assistant_response", fake_stream_assistant_response)
+
+    user = SimpleNamespace(id=user_id, profile=SimpleNamespace(preferred_language="en"))
+
+    # Start first stream without draining it yet -> holds the concurrency slot.
+    db1 = _FakeDb(_ScalarResult(SimpleNamespace(id=conversation_id, type=ConversationTypeEnum.AI)))
+    resp1 = await conv_ep.stream_message(
+        conversation_id,
+        conv_ep.SendMessageBody(content="First", locale="en"),
+        SimpleNamespace(),
+        user,
+        db1,
+    )
+
+    # Second concurrent stream gets 429 AI_BUSY.
+    db2 = _FakeDb(_ScalarResult(SimpleNamespace(id=conversation_id, type=ConversationTypeEnum.AI)))
+    with pytest.raises(HTTPException) as busy_exc:
+        await conv_ep.stream_message(
+            conversation_id,
+            conv_ep.SendMessageBody(content="Second", locale="en"),
+            SimpleNamespace(),
+            user,
+            db2,
+        )
+    assert busy_exc.value.status_code == 429
+    assert busy_exc.value.detail["code"] == "AI_BUSY"
+
+    await _drain_stream(resp1)
+
+    # Rejected attachment (413) must not leak the concurrency slot.
+    async def fail_413(*_args, **_kwargs):
+        raise conv_ep.ChatAttachmentTooLargeError("too large")
+
+    monkeypatch.setattr(conv_ep, "validate_and_resolve_attachments", fail_413)
+    db3 = _FakeDb(_ScalarResult(SimpleNamespace(id=conversation_id, type=ConversationTypeEnum.AI)))
+    with pytest.raises(HTTPException) as exc_413:
+        await conv_ep.stream_message(
+            conversation_id,
+            conv_ep.SendMessageBody(content="Check photo", attachment_ids=[own_id], locale="en"),
+            SimpleNamespace(),
+            user,
+            db3,
+        )
+    assert exc_413.value.status_code == 413
+
+    # Next normal message succeeds (slot was never leaked).
+    db4 = _FakeDb(_ScalarResult(SimpleNamespace(id=conversation_id, type=ConversationTypeEnum.AI)))
+    resp4 = await conv_ep.stream_message(
+        conversation_id,
+        conv_ep.SendMessageBody(content="After 413", locale="en"),
+        SimpleNamespace(),
+        user,
+        db4,
+    )
+    assert resp4.status_code == 200
+    await _drain_stream(resp4)
+
+
+@pytest.mark.asyncio
+async def test_stream_message_releases_slot_when_client_leaves_before_first_chunk(monkeypatch):
+    conversation_id = uuid.uuid4()
+    user_id = uuid.uuid4()
+
+    async def fake_assert_member(*_args, **_kwargs):
+        return None
+
+    async def fake_send_message(*_args, **_kwargs):
+        return SimpleNamespace(id=uuid.uuid4())
+
+    async def fake_ensure_ai_bot_member(*_args, **_kwargs):
+        return uuid.uuid4()
+
+    def fake_stream_assistant_response(**_kwargs):
+        async def generator():
+            yield "event: done\ndata: {}\n\n"
+        return generator()
+
+    monkeypatch.setattr(conv_ep.chat_svc, "assert_member", fake_assert_member)
+    monkeypatch.setattr(conv_ep.chat_svc, "send_message", fake_send_message)
+    monkeypatch.setattr(conv_ep.ai_bot, "ensure_ai_bot_member", fake_ensure_ai_bot_member)
+    monkeypatch.setattr(conv_ep, "stream_assistant_response", fake_stream_assistant_response)
+
+    user = SimpleNamespace(id=user_id, profile=SimpleNamespace(preferred_language="en"))
+    db = _FakeDb(_ScalarResult(SimpleNamespace(id=conversation_id, type=ConversationTypeEnum.AI)))
+    resp = await conv_ep.stream_message(
+        conversation_id,
+        conv_ep.SendMessageBody(content="Hi", locale="en"),
+        SimpleNamespace(),
+        user,
+        db,
+    )
+
+    async def receive():
+        return {"type": "http.disconnect"}
+
+    async def send(_message):
+        raise OSError("client went away")
+
+    scope = {"type": "http", "asgi": {"spec_version": "2.4"}}
+    # Starlette turns the OSError from send() into ClientDisconnect.
+    with pytest.raises(Exception):
+        await resp(scope, receive, send)
+
+    # The body generator never started, yet the slot must be free for the next message.
+    db_next = _FakeDb(_ScalarResult(SimpleNamespace(id=conversation_id, type=ConversationTypeEnum.AI)))
+    resp_next = await conv_ep.stream_message(
+        conversation_id,
+        conv_ep.SendMessageBody(content="Again", locale="en"),
+        SimpleNamespace(),
+        user,
+        db_next,
+    )
+    assert resp_next.status_code == 200
+    await _drain_stream(resp_next)
