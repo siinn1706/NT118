@@ -35,6 +35,7 @@ from __future__ import annotations
 import asyncio
 import datetime
 import time
+import uuid
 from typing import Any
 
 from fastapi import WebSocket
@@ -93,6 +94,7 @@ class ConnectionManager:
         self.presence: dict[str, dict[str, Any]] = {}
         self._rate_limiter = _RateLimiter()
         self._heartbeat_tasks: dict[WebSocket, asyncio.Task] = {}
+        self._background_tasks: set[asyncio.Task[Any]] = set()
 
     # ──────────────────────────────────────────────────────────────────────────
     # Connection lifecycle
@@ -132,8 +134,8 @@ class ConnectionManager:
         self._heartbeat_tasks[ws] = task
         return True
 
-    def disconnect(self, ws: WebSocket) -> str | None:
-        """Remove a WebSocket. Returns the user_id that was disconnected, or None."""
+    def disconnect(self, ws: WebSocket) -> tuple[str | None, bool]:
+        """Remove a WebSocket. Returns (user_id, went_offline)."""
         user_id = self.ws_to_user.pop(ws, None)
         task = self._heartbeat_tasks.pop(ws, None)
         if task and task is not asyncio.current_task():
@@ -143,6 +145,7 @@ class ConnectionManager:
             room_sockets.discard(ws)
             if not room_sockets:
                 self.room_connections.pop(room, None)
+        went_offline = False
         if user_id:
             sockets = self.user_connections.get(user_id, set())
             sockets.discard(ws)
@@ -153,7 +156,34 @@ class ConnectionManager:
                     "is_online": False,
                     "last_seen_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
                 }
-        return user_id
+                went_offline = True
+                self._schedule_offline_broadcast(user_id)
+        return user_id, went_offline
+
+    def _schedule_offline_broadcast(self, user_id: str) -> None:
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        task = asyncio.create_task(self._broadcast_offline(user_id))
+        self._background_tasks.add(task)
+        task.add_done_callback(self._background_tasks.discard)
+
+    async def _broadcast_offline(self, user_id: str) -> None:
+        if self.is_online(user_id):
+            return
+        try:
+            user_uuid = uuid.UUID(user_id)
+        except ValueError:
+            return
+        try:
+            from app.adapters.database import AsyncSessionLocal
+            from app.ws.presence import broadcast_user_status
+
+            async with AsyncSessionLocal() as db:
+                await broadcast_user_status(db, self, user_uuid, is_online=False)
+        except Exception:  # noqa: BLE001 - best-effort offline presence fanout
+            return
 
     # ──────────────────────────────────────────────────────────────────────────
     # Room management

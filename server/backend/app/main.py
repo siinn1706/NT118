@@ -268,7 +268,6 @@ async def websocket_endpoint(ws: WebSocket) -> None:
 
     from app.adapters.database import AsyncSessionLocal
     from app.ws.auth_first_frame import authenticate_first_frame
-    from app.ws.presence import broadcast_user_status
 
     log = logging.getLogger("healthos.ws")
 
@@ -345,12 +344,8 @@ async def websocket_endpoint(ws: WebSocket) -> None:
                 )
 
     except WebSocketDisconnect:
-        disconnected_user = manager.disconnect(ws)
+        disconnected_user, _ = manager.disconnect(ws)
         log.info("WS disconnected: user=%s", disconnected_user)
-        # Tell the user's conversations, but only viewers allowed to see their presence.
-        if disconnected_user:
-            async with AsyncSessionLocal() as db:
-                await broadcast_user_status(db, manager, user_id, is_online=False)
     except Exception as exc:
         log.exception("WS error for user=%s: %s", user_id_str, exc)
         manager.disconnect(ws)
