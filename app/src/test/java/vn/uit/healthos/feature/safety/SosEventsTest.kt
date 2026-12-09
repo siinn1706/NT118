@@ -14,7 +14,7 @@ class SosEventsTest {
 
     private fun armed(trigger: SosTrigger = SosTrigger.FALL) = SosEvents.arm(null, "e1", trigger, t0)
 
-    private fun dispatching() = checkNotNull(SosEvents.beginDispatch(armed(), "e1"))
+    private fun dispatching() = checkNotNull(SosEvents.beginDispatch(armed(), "e1", t0))
 
     private fun contact(name: String, phone: String, email: String? = null) =
         EmergencyContactDto(name = name, phone = phone, relationship = "", email = email)
@@ -54,9 +54,9 @@ class SosEventsTest {
     @Test
     fun beginDispatchIsIdempotentAndIgnoresCancelledEvents() {
         val once = dispatching()
-        assertSame(once, SosEvents.beginDispatch(once, "e1"))
+        assertSame(once, SosEvents.beginDispatch(once, "e1", t0))
         val cancelled = SosEvents.cancel(armed(), "e1", t0)
-        assertEquals(SosPhase.CANCELLED, SosEvents.beginDispatch(cancelled, "e1")?.phase)
+        assertEquals(SosPhase.CANCELLED, SosEvents.beginDispatch(cancelled, "e1", t0)?.phase)
     }
 
     @Test
@@ -115,6 +115,59 @@ class SosEventsTest {
 
         val inFlight = dispatching()
         assertSame(inFlight, SosEvents.dropStaleCountdown(inFlight, longAgo))
+
+        // Stale dispatch (> STALE_DISPATCH_MS since armedAtMs) is closed as DONE; a fresh one survives.
+        val freshDispatch = dispatching()
+        assertSame(freshDispatch, SosEvents.dropStale(freshDispatch, freshDispatch.armedAtMs + 60_000L))
+        val staleAt = freshDispatch.armedAtMs + SosEvents.STALE_DISPATCH_MS + 1L
+        val closed = SosEvents.dropStale(freshDispatch, staleAt)
+        assertEquals(SosPhase.DONE, closed?.phase)
+        assertEquals(staleAt, closed?.finishedAtMs)
+    }
+
+    @Test
+    fun armCreatesNewEventWhenDispatchIsStaleAndKeepsRecentOne() {
+        val inFlight = dispatching()
+        assertSame(inFlight, SosEvents.arm(inFlight, "e2", SosTrigger.MANUAL, inFlight.armedAtMs + 60_000L))
+
+        val staleAt = inFlight.armedAtMs + SosEvents.STALE_DISPATCH_MS + 1L
+        val next = SosEvents.arm(inFlight, "e2", SosTrigger.MANUAL, staleAt)
+        assertEquals("e2", next.id)
+        assertEquals(SosPhase.COUNTDOWN, next.phase)
+    }
+
+    @Test
+    fun dispatchStartedLateCountsStalenessFromDispatchStart() {
+        val armedEvent = armed()
+        val lateStart = armedEvent.armedAtMs + SosEvents.STALE_DISPATCH_MS - 1_000L
+        val started = SosEvents.beginDispatch(armedEvent, "e1", lateStart)
+        assertEquals(lateStart, started?.dispatchStartedAtMs)
+
+        val shortlyAfter = armedEvent.armedAtMs + SosEvents.STALE_DISPATCH_MS + 30_000L
+        assertSame(started, SosEvents.dropStale(started, shortlyAfter))
+        val muchLater = lateStart + SosEvents.STALE_DISPATCH_MS + 1L
+        assertEquals(SosPhase.DONE, SosEvents.dropStale(started, muchLater)?.phase)
+    }
+
+    @Test
+    fun resendDropsReportsFromTheEarlierAttempt() {
+        var event = SosEvents.addContacts(dispatching(), "e1", listOf(contact("A", "0912345678")))
+        event = SosEvents.recordPartCount(event, "e1", "0912345678", 1)
+        event = SosEvents.recordSmsPart(event, "e1", "0912345678", 0, SmsPartOutcome.SEND_FAILED)
+        event = SosEvents.recordPartCount(event, "e1", "0912345678", 1)
+        val sms = event?.contacts?.single()?.sms
+        assertTrue(sms?.sentFailed?.isEmpty() == true)
+        assertEquals(1, sms?.partCount)
+    }
+
+    @Test
+    fun earlySendFailedReportAfterPartCountIsKeptAndEndsFailed() {
+        var event = SosEvents.addContacts(dispatching(), "e1", listOf(contact("A", "0912345678")))
+        event = SosEvents.recordPartCount(event, "e1", "0912345678", 2)
+        assertEquals(SmsLaunch.PENDING, event?.contacts?.single()?.sms?.launch)
+        event = SosEvents.recordSmsPart(event, "e1", "0912345678", 0, SmsPartOutcome.SEND_FAILED)
+        event = SosEvents.recordLaunch(event, "e1", "0912345678", SmsLaunch.QUEUED, 2)
+        assertEquals(SmsStatus.FAILED, event?.contacts?.single()?.sms?.status)
     }
 
     @Test
