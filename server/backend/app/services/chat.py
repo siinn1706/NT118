@@ -234,10 +234,11 @@ async def _build_conversation_dto(
 ) -> ConversationDTO:
     """Enrich a Conversation ORM object into a full ConversationDTO."""
     all_accepted = bool(conv.members) and all(m.is_accepted for m in conv.members)
+    is_direct = conv.type == ConversationTypeEnum.DIRECT
     accepted_friend_ids = preloaded_friend_ids if preloaded_friend_ids is not None else set()
     if (
         presence_map
-        and not all_accepted
+        and (is_direct or not all_accepted)
         and preloaded_friend_ids is None
         and any(
             m.user_id != current_user_id and presence_map.get(str(m.user_id), False)
@@ -256,11 +257,12 @@ async def _build_conversation_dto(
             current_member = m
         if m.user:
             is_online = False
-            if presence_map and (
+            can_see_presence = (
                 m.user_id == current_user_id
-                or all_accepted
                 or m.user_id in accepted_friend_ids
-            ):
+                or (not is_direct and all_accepted)
+            )
+            if presence_map and can_see_presence:
                 is_online = bool(presence_map.get(str(m.user_id), False))
             participants.append(
                 ParticipantDTO(
@@ -505,7 +507,8 @@ async def get_conversations(
 
     accepted_friend_ids: set[uuid.UUID] | None = None
     if presence_map and any(
-        not (bool(conv.members) and all(m.is_accepted for m in conv.members))
+        conv.type == ConversationTypeEnum.DIRECT
+        or not (bool(conv.members) and all(m.is_accepted for m in conv.members))
         for conv in convs
     ):
         from app.services.friends import friend_ids
@@ -1157,6 +1160,15 @@ async def send_message(
 ) -> MessageDTO:
     await assert_member(db, conversation_id, sender_id)
 
+    conv_result = await db.execute(
+        select(Conversation)
+        .options(selectinload(Conversation.members))
+        .where(Conversation.id == conversation_id)
+    )
+    conv = conv_result.scalar_one_or_none()
+    if conv is None:
+        raise ValueError("Conversation not found.")
+
     async def load_existing_client_message() -> MessageDTO | None:
         if not client_message_id:
             return None
@@ -1174,11 +1186,30 @@ async def send_message(
         return await _load_message_dto(db, message_id, conversation_id)
 
     # Fast idempotency path. The DB unique index below is still authoritative
-    # for concurrent retries that race past this read.
+    # for concurrent retries that race past this read. It runs before the
+    # friendship gate so a retry of a message stored before an unfriend gets
+    # that message back instead of a 403.
     if client_message_id:
         existing_dto = await load_existing_client_message()
         if existing_dto:
             return existing_dto
+
+    if conv.type == ConversationTypeEnum.DIRECT:
+        other_member = next(
+            (m for m in conv.members if m.user_id != sender_id),
+            None,
+        )
+        if other_member is not None:
+            from app.services.friends import are_friends
+
+            if not await are_friends(db, sender_id, other_member.user_id):
+                raise PermissionError("You must be friends to send messages in a direct chat.")
+
+    _validate_attachment_urls_and_ownership(
+        user_id=sender_id,
+        conversation_id=conversation_id,
+        attachments=attachments,
+    )
 
     if reply_to_id:
         reply_result = await db.execute(
@@ -1218,10 +1249,6 @@ async def send_message(
         raise
 
     # Update conversation.updated_at
-    conv_result = await db.execute(
-        select(Conversation).where(Conversation.id == conversation_id)
-    )
-    conv = conv_result.scalar_one()
     conv.updated_at = datetime.datetime.now(datetime.timezone.utc)
     await db.flush()
 
