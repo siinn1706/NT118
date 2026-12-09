@@ -18,23 +18,29 @@ import { BFF_CSRF_GUARD_MODE, BFF_TRUSTED_ORIGINS, isProtectedAppEnv } from "@/l
 const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 /**
- * Request path prefixes exempt from the CSRF guard.
+ * Request paths exempt from the CSRF guard. An entry ending in "/" exempts everything
+ * under it; any other entry exempts that exact path only.
  *
  * Mobile clients call these endpoints with no Origin header and no session cookie
- * (they authenticate via Bearer tokens stored in SecureStore). These paths return
- * JWT tokens — they never set httpOnly session cookies — so they are not CSRF targets.
- * /api/v1/auth/session (cookie-login) is intentionally NOT listed here.
+ * (they authenticate via Bearer tokens). These paths never set httpOnly session
+ * cookies, so they are not CSRF targets. Routes that do set session cookies
+ * (/session, /login/mfa, /verify-otp, /reset-password) are intentionally NOT listed:
+ * a cross-site form post to them would sign the victim into the attacker's account.
  */
 export const EXEMPT_PATH_PREFIXES = [
   "/api/v1/public/",
   "/api/v1/auth/login",
-  "/api/v1/auth/login/mfa",
   "/api/v1/auth/request-otp",
-  "/api/v1/auth/verify-otp",
   "/api/v1/auth/mobile-refresh",
   "/api/v1/auth/mobile-oauth/",
-  "/api/v1/auth/reset-password",
 ] as const;
+
+/** True when [path] is covered by an [EXEMPT_PATH_PREFIXES] entry. */
+export function isExemptPath(path: string): boolean {
+  return EXEMPT_PATH_PREFIXES.some((entry) =>
+    entry.endsWith("/") ? path.startsWith(entry) : path === entry,
+  );
+}
 
 let _coldStartChecked = false;
 
@@ -141,8 +147,8 @@ export function assertSameOrigin(req: NextRequest): NextResponse | null {
 
   const path = req.nextUrl.pathname;
 
-  // Exempt path prefixes (e.g. public emergency token endpoints).
-  if (EXEMPT_PATH_PREFIXES.some((prefix) => path.startsWith(prefix))) return null;
+  // Exempt paths (e.g. public emergency token endpoints).
+  if (isExemptPath(path)) return null;
 
   const isProtectedEnv = isProtectedAppEnv();
   const allowedHosts = parseAllowedOrigins(BFF_TRUSTED_ORIGINS.join(","), isProtectedEnv);
