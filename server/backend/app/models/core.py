@@ -412,6 +412,12 @@ class RefreshTokenSession(Base):
     )
     ip_address: Mapped[str | None] = mapped_column(String(45), nullable=True)
     user_agent: Mapped[str | None] = mapped_column(Text, nullable=True)
+    grace_used: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=text("false"),
+    )
 
     user: Mapped[User] = relationship("User", back_populates="refresh_token_sessions")
     replaced_by: Mapped["RefreshTokenSession | None"] = relationship(
