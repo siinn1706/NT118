@@ -38,6 +38,9 @@ interface OutboxDao : OutboxStore {
     @Query("DELETE FROM outbox WHERE dedupe_key = :key")
     suspend fun deleteByDedupeKey(key: String)
 
+    @Query("DELETE FROM outbox WHERE type = :type AND (dedupe_key = :dedupeKey OR instr(payload_json, :clientEventToken) > 0)")
+    suspend fun deleteByTypeAndEvent(type: String, dedupeKey: String, clientEventToken: String): Int
+
     @Query("SELECT EXISTS(SELECT 1 FROM outbox WHERE dedupe_key = :key)")
     suspend fun hasDedupeKey(key: String): Boolean
 
