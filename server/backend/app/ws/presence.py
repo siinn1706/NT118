@@ -84,6 +84,7 @@ async def _broadcast(
                 ConversationMember.user_id,
                 ConversationMember.is_accepted,
                 Conversation.type,
+                Conversation.friendship_ended_at,
             )
             .join(Conversation, Conversation.id == ConversationMember.conversation_id)
             .where(
@@ -100,10 +101,11 @@ async def _broadcast(
         return
 
     members: dict[uuid.UUID, dict[str, bool]] = {}
-    conv_types: dict[uuid.UUID, ConversationTypeEnum] = {}
-    for conv_id, member_id, accepted, conv_type in rows:
+    gated_convs: set[uuid.UUID] = set()
+    for conv_id, member_id, accepted, conv_type, friendship_ended_at in rows:
         members.setdefault(conv_id, {})[str(member_id)] = bool(accepted)
-        conv_types[conv_id] = conv_type
+        if conv_type == ConversationTypeEnum.DIRECT and friendship_ended_at is not None:
+            gated_convs.add(conv_id)
     friends = {str(fid) for fid in await friend_ids(db, user_id)}
 
     subject = str(user_id)
@@ -121,7 +123,7 @@ async def _broadcast(
     delivered: set[WebSocket] = set()
     for conv_id, conv_members in members.items():
         all_accepted = all(conv_members.values())
-        is_direct = conv_types.get(conv_id) == ConversationTypeEnum.DIRECT
+        gated = conv_id in gated_convs
         room = f"{_CONV_ROOM_PREFIX}{conv_id}"
         for ws in list(manager.room_connections.get(room, set())):
             if ws is exclude_ws or ws in delivered:
@@ -129,7 +131,7 @@ async def _broadcast(
             viewer = manager.ws_to_user.get(ws)
             if viewer is None or viewer not in conv_members:
                 continue
-            if viewer == subject or viewer in friends or (not is_direct and all_accepted):
+            if viewer == subject or viewer in friends or (not gated and all_accepted):
                 delivered.add(ws)
                 await manager.send_to_ws(ws, frame)
 

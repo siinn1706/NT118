@@ -272,7 +272,7 @@ async def upload_chat_image(
             .where(Conversation.id == target_conversation_id)
         )
     ).scalar_one_or_none()
-    if conv_row is not None and conv_row.type == ConversationTypeEnum.DIRECT:
+    if conv_row is not None and chat_svc.friendship_required(conv_row):
         other_id = (
             await db.execute(
                 select(ConversationMember.user_id).where(
@@ -359,7 +359,7 @@ async def get_chat_attachment(
     ).scalar_one_or_none()
     if conv is None:
         raise _http_error(404, "CHAT_NOT_FOUND", "Conversation not found.")
-    if conv.type == ConversationTypeEnum.DIRECT:
+    if chat_svc.friendship_required(conv):
         other_id = (
             await db.execute(
                 select(ConversationMember.user_id).where(
