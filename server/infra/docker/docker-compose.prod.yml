@@ -227,7 +227,7 @@
         DEV_BYPASS_CREDENTIALS: ${DEV_BYPASS_CREDENTIALS}
     restart: unless-stopped
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     env_file:
       - ../../frontend/.env.local
     environment:
