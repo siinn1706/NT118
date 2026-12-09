@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.database import get_db
 from app.adapters.redis_client import get_redis
+from app.core.rate_limit import client_ip
 from app.exceptions import ApiException
 from app.models.audit import AuditEventTypeEnum
 from app.models.core import NotificationKindEnum
@@ -105,23 +106,11 @@ async def get_public_emergency_card(
 ) -> PublicEmergencyCardResponse:
     _set_privacy_headers(response)
 
-    # Resolve the caller IP. Trust the proxy-supplied X-Forwarded-For first
-    # (the BFF guarantees this is set when proxying); fall back to the raw
-    # socket peer when no proxy is in front.
-    #
-    # H4 — DO NOT pool unparseable IPs into a shared bucket. An attacker
-    # spoofing `X-Forwarded-For: garbage` would otherwise share a single
-    # rate-limit bucket with every other broken-proxy user. We try the raw
-    # socket address as a fallback; if even that is missing the request is
-    # rejected as a deployment misconfig (400, not 410 — this isn't a
-    # card-availability question).
-    xff_first = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
-    socket_host = request.client.host if request.client else None
-
-    ip_truncated = (
-        emergency_svc.truncate_ip(xff_first)
-        or emergency_svc.truncate_ip(socket_host)
-    )
+    # Resolve the caller IP from trusted proxies only (CF-Connecting-IP / right-most
+    # untrusted X-Forwarded-For entry), falling back to the raw socket peer.
+    # Unparseable IPs are rejected as 400 MISSING_CLIENT_IP rather than pooled.
+    raw_ip = client_ip(request)
+    ip_truncated = emergency_svc.truncate_ip(raw_ip)
     if ip_truncated is None:
         raise ApiException(
             status_code=status.HTTP_400_BAD_REQUEST,
