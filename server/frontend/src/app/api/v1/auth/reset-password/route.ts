@@ -8,10 +8,12 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { CORE_API_URL } from "@/lib/env";
+import { applyAuthCookies, readCoreAuthPayload } from "@/lib/bff-auth-session";
 import { fetchWithTimeout, parseJsonBody } from "@/lib/bff-fetch-utils";
 import { assertSameOrigin } from "@/lib/bff-origin-guard";
 import { enforceRateLimit, RATE_LIMITS } from "@/lib/bff-rate-limit";
 import { normalizeCoreError } from "@/lib/bff-error-normalize";
+import { visitorIpHeaders } from "@/lib/client-ip";
 
 export async function POST(req: NextRequest) {
   const csrfReject = assertSameOrigin(req);
@@ -42,7 +44,10 @@ export async function POST(req: NextRequest) {
   try {
     res = await fetchWithTimeout(`${CORE_API_URL}/v1/auth/reset-password`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        ...visitorIpHeaders(req.headers),
+      },
       body: JSON.stringify(body),
     });
   } catch {
@@ -64,5 +69,35 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(normalizeCoreError(data, res.status), { status: res.status });
   }
 
-  return NextResponse.json(data, { status: res.status });
+  const inner =
+    data && typeof data === "object" && !Array.isArray(data)
+      ? ((data as Record<string, unknown>).data as Record<string, unknown> | undefined)
+      : undefined;
+
+  if (inner && inner.mfa_required === true && typeof inner.challenge_id === "string") {
+    return NextResponse.json(
+      {
+        data: {
+          mfa_required: true,
+          challenge_id: inner.challenge_id,
+          ...(typeof inner.expires_in_seconds === "number"
+            ? { expires_in_seconds: inner.expires_in_seconds }
+            : {}),
+        },
+      },
+      { status: res.status },
+    );
+  }
+
+  const auth = readCoreAuthPayload(data);
+  if (!auth) {
+    return NextResponse.json(
+      { error: { code: "UPSTREAM_ERROR", message: "Core API returned no token." } },
+      { status: 502 },
+    );
+  }
+
+  const response = NextResponse.json({ data: { reset: true } }, { status: res.status });
+  applyAuthCookies(response, auth);
+  return response;
 }

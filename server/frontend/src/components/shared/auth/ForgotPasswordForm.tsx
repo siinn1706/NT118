@@ -19,12 +19,12 @@ import { useBreachCheck } from "./primitives/useBreachCheck";
 import { PasswordStrengthMeter } from "./password-strength-meter";
 import { track } from "@/lib/analytics";
 
-type Step = "email" | "otp" | "reset";
+type Step = "email" | "otp" | "reset" | "mfa";
 
-const STEPS: Step[] = ["email", "otp", "reset"];
+const STEPS: Array<Exclude<Step, "mfa">> = ["email", "otp", "reset"];
 
 function StepIndicator({ current }: { current: Step }) {
-  const currentIndex = STEPS.indexOf(current);
+  const currentIndex = current === "mfa" ? STEPS.length : STEPS.indexOf(current);
   return (
     <div className="flex items-center justify-center gap-2 mb-2">
       {STEPS.map((step, i) => (
@@ -65,6 +65,9 @@ export function ForgotPasswordForm() {
 
   const [email, setEmail] = useState("");
   const [otp, setOtp] = useState("");
+  const [resetToken, setResetToken] = useState<string | null>(null);
+  const [mfaChallengeId, setMfaChallengeId] = useState<string | null>(null);
+  const [totpCode, setTotpCode] = useState("");
   const [isResending, setIsResending] = useState(false);
 
   const [newPassword, setNewPassword] = useState("");
@@ -139,6 +142,18 @@ export function ForgotPasswordForm() {
         });
         return;
       }
+      const token =
+        typeof data?.data?.reset_token === "string" && data.data.reset_token.trim()
+          ? data.data.reset_token
+          : null;
+      if (!token) {
+        setError(t("otpInvalid"));
+        track("auth.forgot_password.otp_failed", {
+          code: "MISSING_RESET_TOKEN",
+        });
+        return;
+      }
+      setResetToken(token);
       setStep("reset");
       track("auth.forgot_password.otp_succeeded");
     } catch {
@@ -185,6 +200,12 @@ export function ForgotPasswordForm() {
       setError(t("passwordMismatch"));
       return;
     }
+    if (!resetToken) {
+      setOtp("");
+      setStep("otp");
+      setError(t("otpInvalid"));
+      return;
+    }
 
     setError(null);
     setIsLoading(true);
@@ -196,23 +217,75 @@ export function ForgotPasswordForm() {
       const res = await fetch("/api/v1/auth/reset-password", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, new_password: newPassword }),
+        body: JSON.stringify({
+          email,
+          new_password: newPassword,
+          reset_token: resetToken,
+        }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) {
-        setError(data?.error?.message || t("resetPasswordFailed"));
+        const errCode = data?.error?.code;
         track("auth.forgot_password.reset_failed", {
+          code: errCode ?? "UNKNOWN",
+        });
+        if (res.status === 400 && errCode === "RESET_TOKEN_INVALID") {
+          setResetToken(null);
+          setOtp("");
+          setStep("otp");
+          setError(t("otpInvalid"));
+          return;
+        }
+        setError(data?.error?.message || t("resetPasswordFailed"));
+        return;
+      }
+
+      if (data?.data?.mfa_required && typeof data?.data?.challenge_id === "string") {
+        setMfaChallengeId(data.data.challenge_id);
+        setTotpCode("");
+        setStep("mfa");
+        track("auth.forgot_password.reset_submitted", { stage: "mfa_required" });
+        return;
+      }
+
+      setDone(true);
+      notifySuccess(t("resetPasswordSuccess"));
+      track("auth.forgot_password.reset_succeeded");
+      setTimeout(() => router.push("/login"), 1500);
+    } catch {
+      setError(tErrors("genericTryAgain"));
+    } finally {
+      setIsLoading(false);
+    }
+  }
+
+  async function handleVerifyMfa(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const code = totpCode.trim();
+    if (!code || !mfaChallengeId) return;
+
+    setError(null);
+    setIsLoading(true);
+    track("auth.forgot_password.reset_submitted", { stage: "mfa" });
+
+    try {
+      const res = await fetch("/api/v1/auth/login/mfa", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ challenge_id: mfaChallengeId, code }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        setError(data?.error?.message || t("mfaInvalidCode"));
+        track("auth.forgot_password.reset_failed", {
+          stage: "mfa",
           code: data?.error?.code ?? "UNKNOWN",
         });
         return;
       }
-      // Reset succeeded; the user must re-authenticate with the new password.
-      // We deliberately do NOT auto-log them in: forcing a fresh /login round-trip
-      // ensures a clean session and exercises the standard auth path (rate limits,
-      // device fingerprint, etc.).
       setDone(true);
       notifySuccess(t("resetPasswordSuccess"));
-      track("auth.forgot_password.reset_succeeded");
+      track("auth.forgot_password.reset_succeeded", { stage: "mfa" });
       setTimeout(() => router.push("/login"), 1500);
     } catch {
       setError(tErrors("genericTryAgain"));
@@ -346,6 +419,68 @@ export function ForgotPasswordForm() {
                 : t("resendOtp")}
           </Button>
         </div>
+      </AuthShell>
+    );
+  }
+
+  // ─── STEP 4 (MFA) ──────────────────────────────────────────────────────────
+  if (step === "mfa") {
+    return (
+      <AuthShell
+        title={t("mfaResetTitle")}
+        titleAs="h1"
+        subtitle={t("mfaResetSubtitle")}
+        brand={
+          <>
+            <StepIndicator current="mfa" />
+            <div className="mx-auto flex size-12 items-center justify-center rounded-full bg-primary/10">
+              <ShieldCheck className="size-6 text-primary" aria-hidden="true" />
+            </div>
+          </>
+        }
+        banner={
+          done ? (
+            <AuthBanner variant="success" description={t("resetPasswordSuccess")} />
+          ) : (
+            banner
+          )
+        }
+        footer={
+          <Link
+            href="/login"
+            className="text-sm text-muted-foreground hover:text-foreground transition-colors duration-200"
+          >
+            ← {t("backToLogin")}
+          </Link>
+        }
+      >
+        <form onSubmit={handleVerifyMfa} noValidate className="space-y-4">
+          <div className="space-y-1.5">
+            <Label htmlFor="mfa-code">{t("mfaCodeLabel")}</Label>
+            <Input
+              id="mfa-code"
+              type="text"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              placeholder={t("mfaCodePlaceholder")}
+              value={totpCode}
+              onChange={(e) => setTotpCode(e.target.value)}
+              required
+              disabled={isLoading || done}
+              autoFocus
+            />
+          </div>
+
+          <PendingButton
+            type="submit"
+            className="w-full"
+            size="lg"
+            pending={isLoading}
+            disabled={isLoading || done || !totpCode.trim()}
+          >
+            {t("mfaVerifyButton")}
+          </PendingButton>
+        </form>
       </AuthShell>
     );
   }
