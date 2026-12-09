@@ -18,6 +18,7 @@ import { fetchWithTimeout, parseJsonBody } from "@/lib/bff-fetch-utils";
 import { assertSameOrigin } from "@/lib/bff-origin-guard";
 import { enforceRateLimit, RATE_LIMITS } from "@/lib/bff-rate-limit";
 import { normalizeCoreError } from "@/lib/bff-error-normalize";
+import { visitorIpHeaders } from "@/lib/client-ip";
 
 export async function POST(req: NextRequest) {
   const csrfReject = assertSameOrigin(req);
@@ -48,7 +49,10 @@ export async function POST(req: NextRequest) {
   try {
     res = await fetchWithTimeout(`${CORE_API_URL}/v1/auth/verify-otp`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        ...visitorIpHeaders(req.headers),
+      },
       body: JSON.stringify(body),
     });
   } catch {
