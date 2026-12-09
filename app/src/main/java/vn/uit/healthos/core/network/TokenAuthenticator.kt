@@ -32,12 +32,12 @@ class TokenAuthenticator(
             val current = tokenStore.current() ?: return null
             if (current.accessToken != failedToken) return response.request.withBearer(current.accessToken)
 
-            val refreshToken = current.refreshToken ?: return expire()
+            val refreshToken = current.refreshToken ?: return expire(null)
             // A network failure during refresh keeps the session; only an explicit rejection signs out.
             val refreshResponse = runCatching { refreshApi.refresh(RefreshTokenBody(refreshToken)).execute() }
                 .getOrNull()
                 ?: return null
-            if (refreshResponse.code() == 401 || refreshResponse.code() == 403) return expire()
+            if (refreshResponse.code() == 401 || refreshResponse.code() == 403) return expire(refreshToken)
             val refreshed = refreshResponse.takeIf { it.isSuccessful }?.body()?.data ?: return null
 
             val next = SessionTokens(
@@ -45,14 +45,16 @@ class TokenAuthenticator(
                 refreshToken = refreshed.refreshToken ?: refreshToken,
                 userId = refreshed.userId,
             )
-            runBlocking { tokenStore.save(next) }
+            val replaced = runBlocking { tokenStore.replaceIfCurrent(refreshToken, next) }
+            if (!replaced) return null
             return response.request.withBearer(next.accessToken)
         }
     }
 
-    private fun expire(): Request? {
-        runBlocking { tokenStore.clear() }
-        sessionEvents.notifyExpired()
+    private fun expire(expectedRefreshToken: String?): Request? {
+        if (runBlocking { tokenStore.clearIfCurrent(expectedRefreshToken) }) {
+            sessionEvents.notifyExpired()
+        }
         return null
     }
 

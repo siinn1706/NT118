@@ -20,4 +20,10 @@ interface TokenStore {
     suspend fun save(tokens: SessionTokens)
 
     suspend fun clear()
+
+    /** Replaces the stored tokens only if [expectedRefreshToken] still matches the current session. */
+    suspend fun replaceIfCurrent(expectedRefreshToken: String, next: SessionTokens): Boolean
+
+    /** Clears the stored tokens only if [expectedRefreshToken] still matches the current session. */
+    suspend fun clearIfCurrent(expectedRefreshToken: String?): Boolean
 }
