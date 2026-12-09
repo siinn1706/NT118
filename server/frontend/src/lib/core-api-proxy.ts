@@ -22,6 +22,7 @@ import {
   refreshCoreAuth,
 } from "@/lib/bff-auth-session";
 import { assertSameOrigin } from "@/lib/bff-origin-guard";
+import { stripForwardingHeaders, visitorIpHeaders } from "@/lib/client-ip";
 import { CORE_API_URL } from "@/lib/env";
 import { REQUEST_ID_HEADER, getOrCreateRequestId } from "@/lib/request-id";
 
@@ -315,8 +316,12 @@ export async function coreProxy(
     options.bodySizeLimit ?? (isMultipart ? MULTIPART_BODY_LIMIT : JSON_BODY_LIMIT);
 
   // Build forwarded headers. For multipart we preserve the browser-supplied
-  // Content-Type so the boundary stays intact.
-  const headers: Record<string, string> = { ...options.extraHeaders };
+  // Content-Type so the boundary stays intact. Inbound forwarding headers are
+  // dropped and replaced with the visitor IP resolved for Core (C4).
+  const headers: Record<string, string> = {
+    ...stripForwardingHeaders(options.extraHeaders),
+    ...visitorIpHeaders(req.headers),
+  };
   if (isMultipart) {
     const incomingCt = req.headers.get("content-type");
     if (incomingCt) headers["Content-Type"] = incomingCt;
