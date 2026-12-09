@@ -222,6 +222,16 @@ async def _get_unread_count(
     return result.scalar_one()
 
 
+def friendship_required(conv: Conversation) -> bool:
+    """True for a direct chat whose members stopped being friends.
+
+    Such a chat needs the friendship back to send, see presence or read
+    attachments; its history stays readable. A chat between users who were never
+    friends keeps the stranger-request acceptance rules.
+    """
+    return conv.type == ConversationTypeEnum.DIRECT and conv.friendship_ended_at is not None
+
+
 async def _build_conversation_dto(
     db: AsyncSession,
     conv: Conversation,
@@ -234,11 +244,11 @@ async def _build_conversation_dto(
 ) -> ConversationDTO:
     """Enrich a Conversation ORM object into a full ConversationDTO."""
     all_accepted = bool(conv.members) and all(m.is_accepted for m in conv.members)
-    is_direct = conv.type == ConversationTypeEnum.DIRECT
+    gated = friendship_required(conv)
     accepted_friend_ids = preloaded_friend_ids if preloaded_friend_ids is not None else set()
     if (
         presence_map
-        and (is_direct or not all_accepted)
+        and (gated or not all_accepted)
         and preloaded_friend_ids is None
         and any(
             m.user_id != current_user_id and presence_map.get(str(m.user_id), False)
@@ -260,7 +270,7 @@ async def _build_conversation_dto(
             can_see_presence = (
                 m.user_id == current_user_id
                 or m.user_id in accepted_friend_ids
-                or (not is_direct and all_accepted)
+                or (not gated and all_accepted)
             )
             if presence_map and can_see_presence:
                 is_online = bool(presence_map.get(str(m.user_id), False))
@@ -507,7 +517,7 @@ async def get_conversations(
 
     accepted_friend_ids: set[uuid.UUID] | None = None
     if presence_map and any(
-        conv.type == ConversationTypeEnum.DIRECT
+        friendship_required(conv)
         or not (bool(conv.members) and all(m.is_accepted for m in conv.members))
         for conv in convs
     ):
@@ -1194,7 +1204,7 @@ async def send_message(
         if existing_dto:
             return existing_dto
 
-    if conv.type == ConversationTypeEnum.DIRECT:
+    if friendship_required(conv):
         other_member = next(
             (m for m in conv.members if m.user_id != sender_id),
             None,

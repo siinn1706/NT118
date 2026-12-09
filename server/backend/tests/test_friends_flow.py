@@ -292,6 +292,10 @@ async def test_cancel_and_unfriend(pg_db):
     await friends_svc.unfriend(db, bob.id, alice.id)
     await db.commit()
     assert not await friends_svc.are_friends(db, alice.id, bob.id)
+    # Their direct chat now needs the friendship back to send.
+    conversation = await chat_svc.create_direct_conversation(db, alice.id, bob.id)
+    assert conversation.friendship_ended_at is not None
+    assert chat_svc.friendship_required(conversation)
     with pytest.raises(ApiException) as not_friend:
         await friends_svc.unfriend(db, alice.id, bob.id)
     assert not_friend.value.detail["code"] == "FRIEND_NOT_FOUND"

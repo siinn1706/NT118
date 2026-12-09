@@ -16,6 +16,7 @@ from app.main import app
 from app.models.core import Conversation, ConversationMember, ConversationTypeEnum, User
 from app.models.social import Friendship
 from app.services import chat as chat_svc
+from app.services import friends as friends_svc
 from app.ws import presence as presence_mod
 from app.ws.handlers import ConnectionManager
 
@@ -103,7 +104,9 @@ def _participant_map(conv_data: dict) -> dict[str, dict]:
 
 @_NEEDS_PG
 @pytest.mark.asyncio
-async def test_stranger_dm_hides_presence_even_when_accepted_without_friendship(presence_env, monkeypatch):
+async def test_dm_presence_follows_acceptance_for_strangers_and_friendship_after_unfriend(
+    presence_env, monkeypatch
+):
     alice, bob, _ = presence_env
     monkeypatch.setattr(
         conv_ep.ws_manager,
@@ -127,15 +130,28 @@ async def test_stranger_dm_hides_presence_even_when_accepted_without_friendship(
         )
         assert accept_res.status_code == 204
 
-        # Under D4, accepting alone does not expose direct-chat presence without friendship.
+        # Users who were never friends keep the stranger-request rules: an accepted chat shows presence.
         after_detail = await client.get(
             f"/v1/conversations/{conv_id}",
             headers=_auth_header(alice),
         )
         assert after_detail.status_code == 200
-        assert _participant_map(after_detail.json()["data"])[str(bob.id)]["is_online"] is False
+        assert _participant_map(after_detail.json()["data"])[str(bob.id)]["is_online"] is True
 
-        # Becoming friends exposes presence without any extra step.
+        # Once they were friends and unfriended, the chat needs the friendship back.
+        async with AsyncSessionLocal() as db:
+            db.add(Friendship(requester_id=alice.id, addressee_id=bob.id, status="accepted"))
+            await db.commit()
+            await friends_svc.unfriend(db, alice.id, bob.id)
+            await db.commit()
+
+        unfriended_detail = await client.get(
+            f"/v1/conversations/{conv_id}",
+            headers=_auth_header(alice),
+        )
+        assert _participant_map(unfriended_detail.json()["data"])[str(bob.id)]["is_online"] is False
+
+        # Becoming friends again exposes presence without any extra step.
         async with AsyncSessionLocal() as db:
             db.add(Friendship(requester_id=alice.id, addressee_id=bob.id, status="accepted"))
             await db.commit()
@@ -243,7 +259,8 @@ async def test_connection_manager_disconnect_broadcasts_offline_only_on_last_soc
 
 
 @pytest.mark.asyncio
-async def test_direct_chat_requires_friendship_for_presence_and_sending(monkeypatch):
+async def test_former_friends_direct_chat_requires_friendship_for_presence_and_sending(monkeypatch):
+    import datetime
     from contextlib import asynccontextmanager
     from types import SimpleNamespace
     from starlette.websockets import WebSocketState
@@ -264,7 +281,9 @@ async def test_direct_chat_requires_friendship_for_presence_and_sending(monkeypa
     monkeypatch.setattr("app.services.friends.are_friends", fake_are_friends)
     monkeypatch.setattr(presence_mod, "friend_ids", fake_friend_ids)
 
-    # 1) WS presence broadcast skips non-friend even if both accepted in DIRECT chat.
+    ended_at = datetime.datetime.now(datetime.timezone.utc)
+
+    # 1) WS presence broadcast skips a former friend even if both accepted the DIRECT chat.
     mgr = ConnectionManager()
 
     class _FakeWs:
@@ -287,17 +306,25 @@ async def test_direct_chat_requires_friendship_for_presence_and_sending(monkeypa
             return self._rows
 
     class _PresenceDb:
+        def __init__(self, friendship_ended_at):
+            self._ended = friendship_ended_at
+
         async def execute(self, _stmt):
             return _RowsResult([
-                (conv_id, alice_id, True, ConversationTypeEnum.DIRECT),
-                (conv_id, bob_id, True, ConversationTypeEnum.DIRECT),
+                (conv_id, alice_id, True, ConversationTypeEnum.DIRECT, self._ended),
+                (conv_id, bob_id, True, ConversationTypeEnum.DIRECT, self._ended),
             ])
 
-    await presence_mod.broadcast_user_status(_PresenceDb(), mgr, alice_id, is_online=True)
+    # Never friends: an accepted stranger chat shares presence.
+    await presence_mod.broadcast_user_status(_PresenceDb(None), mgr, alice_id, is_online=True)
+    assert len(bob_ws.frames) == 1
+    bob_ws.frames.clear()
+
+    await presence_mod.broadcast_user_status(_PresenceDb(ended_at), mgr, alice_id, is_online=True)
     assert bob_ws.frames == []
 
     are_friends_flag = True
-    await presence_mod.broadcast_user_status(_PresenceDb(), mgr, alice_id, is_online=True)
+    await presence_mod.broadcast_user_status(_PresenceDb(ended_at), mgr, alice_id, is_online=True)
     assert len(bob_ws.frames) == 1
     assert bob_ws.frames[0]["payload"]["is_online"] is True
 
@@ -311,6 +338,7 @@ async def test_direct_chat_requires_friendship_for_presence_and_sending(monkeypa
         type=ConversationTypeEnum.DIRECT,
         members=[SimpleNamespace(user_id=alice_id), SimpleNamespace(user_id=bob_id)],
         updated_at=None,
+        friendship_ended_at=ended_at,
     )
 
     class _ScalarRes:
