@@ -36,6 +36,7 @@ from app.models.core import (
     User,
     UserPreference,
 )
+from app.services.ai_chat_orchestrator import get_concurrency_guard, get_rate_limiter
 from app.services.ai_chat_stream import (
     AttachmentAccessDeniedError,
     AttachmentNotFoundError,
@@ -50,6 +51,7 @@ from app.services.ai_chat_stream import (
     validate_and_resolve_attachments,
     validate_request_attachments_ownership,
 )
+from app.services.medical_safety import MedicalSafetyLevel, classify_by_rules
 from app.schemas.chat import (
     AddMembersBody,
     AttachmentDTO,
@@ -728,6 +730,7 @@ async def send_message(
         404: {"model": ErrorResponse},
         413: {"model": ErrorResponse},
         415: {"model": ErrorResponse},
+        429: {"model": ErrorResponse},
     },
     summary="AI conversation streaming endpoint (Server-Sent Events).",
 )
@@ -760,6 +763,19 @@ async def stream_message(
         await chat_svc.assert_member(db, conversation_id, current_user.id)
     except (ValueError, PermissionError) as exc:
         raise _http_error(403, "CHAT_FORBIDDEN", str(exc))
+
+    user_key = str(current_user.id)
+    is_emergency = classify_by_rules(body.content).level is MedicalSafetyLevel.EMERGENCY
+    if not is_emergency:
+        if not get_rate_limiter().allow(
+            user_key,
+            max_per_minute=settings.ai_chat_user_rate_per_minute,
+        ):
+            raise _http_error(
+                status.HTTP_429_TOO_MANY_REQUESTS,
+                "AI_RATE_LIMITED",
+                "Too many AI messages. Please wait a moment.",
+            )
 
     try:
         validate_request_attachments_ownership(
@@ -849,16 +865,70 @@ async def stream_message(
         stream_kwargs["image_parts"] = vision_image_parts
     if vision_ignored_count > 0:
         stream_kwargs["vision_ignored_count"] = vision_ignored_count
-    generator = stream_assistant_response(**stream_kwargs)
-    return StreamingResponse(
-        generator,
-        media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache, no-transform",
-            "X-Accel-Buffering": "no",
-            "Connection": "keep-alive",
-        },
-    )
+
+    guard = get_concurrency_guard()
+    acquired = False
+    if not is_emergency:
+        acquired = await guard.try_acquire(
+            user_key,
+            limit=settings.ai_chat_max_concurrent_per_user,
+        )
+        if not acquired:
+            raise _http_error(
+                status.HTTP_429_TOO_MANY_REQUESTS,
+                "AI_BUSY",
+                "Another AI response is already streaming.",
+            )
+
+    released = False
+
+    async def _release_once() -> None:
+        nonlocal released
+        if acquired and not released:
+            released = True
+            await guard.release(user_key)
+
+    try:
+        raw_generator = stream_assistant_response(**stream_kwargs)
+
+        async def _guarded_generator():
+            try:
+                async for chunk in raw_generator:
+                    yield chunk
+            finally:
+                await _release_once()
+
+        return _SlotReleasingStreamingResponse(
+            _release_once,
+            _guarded_generator(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache, no-transform",
+                "X-Accel-Buffering": "no",
+                "Connection": "keep-alive",
+            },
+        )
+    except BaseException:
+        await _release_once()
+        raise
+
+
+class _SlotReleasingStreamingResponse(StreamingResponse):
+    """Releases the AI concurrency slot even when the body generator never starts.
+
+    A client that disconnects before the first chunk makes Starlette stop before it iterates the
+    generator, and an unstarted async generator never runs its ``finally``.
+    """
+
+    def __init__(self, release: Callable[[], Awaitable[None]], *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._release = release
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            await self._release()
 
 
 @router.patch(
