@@ -52,7 +52,14 @@ object SosSmsFormatter {
         sb.append("[SOS HealthOS] ").append(userName.ifBlank { "Người dùng" })
             .append(" ").append(reason).append(" lúc ").append(time).append(".")
         if (location != null) {
-            sb.append(" Vị trí: ").append(location.mapsUrl())
+            val fixTimeMs = location.fixTimeMs
+            if (fixTimeMs != null && LocationFreshness.shouldLabelTime(occurredAt.toEpochMilli(), fixTimeMs)) {
+                val fixLabel = Instant.ofEpochMilli(fixTimeMs).atZone(zone)
+                    .format(DateTimeFormatter.ofPattern("HH:mm"))
+                sb.append(" Vị trí (lúc ").append(fixLabel).append("): ").append(location.mapsUrl())
+            } else {
+                sb.append(" Vị trí: ").append(location.mapsUrl())
+            }
         }
         if (!cardUrl.isNullOrBlank()) {
             sb.append(" Thẻ y tế: ").append(cardUrl)
