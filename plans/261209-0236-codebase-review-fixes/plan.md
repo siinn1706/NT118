@@ -46,7 +46,7 @@ Phases 2, 5 and 6 code against the contracts below and are checked against Phase
 - **D1:** an SOS stuck mid-send for more than 10 min is closed, not resent, and its queued email is deleted.
 - **D2:** a last-known location older than 30 min is not sent; a 2-30 min old one is sent with its time in the SMS.
 - **D3:** a refresh token replayed within 30 s of its rotation, once and from the same user agent, gets a sibling token without revoking the successor; anything else revokes the family.
-- **D4 (changed):** unfriending leaves the direct chat's acceptance alone; sending, presence and attachments in a direct chat require the two users to be friends, and history stays readable.
+- **D4 (changed twice):** unfriending leaves the direct chat's acceptance alone and stamps the chat with `friendship_ended_at`. From then on sending, presence and attachments in that chat require the two users to be friends again; history stays readable. Users who were never friends keep the stranger-request flow and its acceptance rules (owner decision after the pre-commit review, 2026-12-09).
 - **D5:** Core (8000) and the frontend (3000) are published on loopback only; phones use the tunnel, and the Wi-Fi fallback on port 8000 is dropped.
 - **D6:** #5 is fixed on the server only (timeout, safe retry, real outcome in log and audit); the app keeps showing "email queued".
 
