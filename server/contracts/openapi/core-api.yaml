@@ -916,7 +916,7 @@ components:
           type: integer
         url:
           maxLength: 2048
-          pattern: ^https?://
+          pattern: ^(?:https?://|/v1/conversations/[0-9a-fA-F-]{36}/attachments/chat-images/[0-9a-fA-F-]{36}/[0-9a-fA-F-]{36}/[0-9a-fA-F-]{36}\.(?:jpg|jpeg|png|webp)$)
           title: Url
           type: string
       required:
@@ -925,6 +925,39 @@ components:
       - size
       - mime_type
       title: AttachmentDTO
+      type: object
+    AttachmentResponseDTO:
+      properties:
+        id:
+          anyOf:
+          - maxLength: 255
+            type: string
+          - type: 'null'
+          title: Id
+        mime_type:
+          maxLength: 128
+          title: Mime Type
+          type: string
+        name:
+          maxLength: 255
+          title: Name
+          type: string
+        size:
+          maximum: 104857600.0
+          minimum: 0.0
+          title: Size
+          type: integer
+        url:
+          maxLength: 2048
+          pattern: ^(?:https?://|/v1/conversations/[0-9a-fA-F-]{36}/attachments/chat-images/[0-9a-fA-F-]{36}(?:/[0-9a-fA-F-]{36})?/[0-9a-fA-F-]{36}\.(?:jpg|jpeg|png|webp)$)
+          title: Url
+          type: string
+      required:
+      - url
+      - name
+      - size
+      - mime_type
+      title: AttachmentResponseDTO
       type: object
     AuthLoginResponse:
       properties:
@@ -1055,6 +1088,13 @@ components:
       type: object
     Body_upload_chat_image_v1_conversations_uploads_image_post:
       properties:
+        conversation_id:
+          anyOf:
+          - format: uuid
+            type: string
+          - type: 'null'
+          description: 'Required: the conversation the image is for, as this query parameter or the conversation_id form field (422 when neither is sent).'
+          title: Conversation Id
         image:
           format: binary
           title: Image
@@ -1099,7 +1139,7 @@ components:
     ChatAttachmentUploadResponse:
       properties:
         data:
-          $ref: '#/components/schemas/AttachmentDTO'
+          $ref: '#/components/schemas/AttachmentResponseDTO'
       required:
       - data
       title: ChatAttachmentUploadResponse
@@ -1933,6 +1973,18 @@ components:
       required:
       - data
       title: DataResponse[MFAStatusResponse]
+      type: object
+    DataResponse_Union_AuthToken__MfaLoginRequired__OtpVerified__:
+      properties:
+        data:
+          anyOf:
+          - $ref: '#/components/schemas/AuthToken'
+          - $ref: '#/components/schemas/MfaLoginRequired'
+          - $ref: '#/components/schemas/OtpVerified'
+          title: Data
+      required:
+      - data
+      title: DataResponse[Union[AuthToken, MfaLoginRequired, OtpVerified]]
       type: object
     DataResponse_dict_:
       properties:
@@ -4339,7 +4391,7 @@ components:
         attachments:
           anyOf:
           - items:
-              $ref: '#/components/schemas/AttachmentDTO'
+              $ref: '#/components/schemas/AttachmentResponseDTO'
             type: array
           - type: 'null'
           title: Attachments
@@ -5217,6 +5269,33 @@ components:
       required:
       - data
       title: OtpRequestedResponse
+      type: object
+    OtpVerified:
+      description: 'Returned after a successful OTP verification that needs a follow-up
+        step.
+
+
+        The caller must follow up with the matching endpoint within the TTL.'
+      properties:
+        email:
+          format: email
+          title: Email
+          type: string
+        next_step:
+          default: reset_password
+          enum:
+          - reset_password
+          - delete_account
+          title: Next Step
+          type: string
+        reset_token:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Reset Token
+      required:
+      - email
+      title: OtpVerified
       type: object
     PaginationMeta:
       properties:
@@ -6494,9 +6573,15 @@ components:
           description: New password
           title: New Password
           type: string
+        reset_token:
+          maxLength: 128
+          minLength: 16
+          title: Reset Token
+          type: string
       required:
       - email
       - new_password
+      - reset_token
       title: ResetPasswordBody
       type: object
     RiskPredictionResponse:
@@ -11229,11 +11314,11 @@ paths:
       description: 'Complete a password-reset flow.
 
 
-        Requires a prior successful call to POST /auth/verify-otp with
+        Requires the single-use reset_token returned by POST /auth/verify-otp with
 
-        purpose=''reset_password'' (which stores a short-lived verified marker).
+        purpose=''reset_password''. For MFA-enabled accounts, returns an MFA challenge
 
-        Updates the user''s hashed password and returns a JWT access token.'
+        and applies the new password only when POST /auth/login/mfa succeeds.'
       operationId: reset_password_v1_auth_reset_password_post
       requestBody:
         content:
@@ -11246,7 +11331,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AuthTokenResponse'
+                $ref: '#/components/schemas/AuthLoginResponse'
           description: Successful Response
         '400':
           content:
@@ -11386,7 +11471,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AuthTokenResponse'
+                $ref: '#/components/schemas/DataResponse_Union_AuthToken__MfaLoginRequired__OtpVerified__'
           description: Successful Response
         '400':
           content:
@@ -12873,7 +12958,8 @@ paths:
     post:
       operationId: upload_chat_image_v1_conversations_uploads_image_post
       parameters:
-      - in: query
+      - description: 'Required: the conversation the image is for, as this query parameter or the conversation_id form field (422 when neither is sent).'
+        in: query
         name: conversation_id
         required: false
         schema:
@@ -12881,6 +12967,7 @@ paths:
           - format: uuid
             type: string
           - type: 'null'
+          description: 'Required: the conversation the image is for, as this query parameter or the conversation_id form field (422 when neither is sent).'
           title: Conversation Id
       requestBody:
         content:
@@ -12952,6 +13039,57 @@ paths:
       security:
       - bearerAuth: []
       summary: Upload a chat image attachment
+      tags:
+      - Chat
+  /v1/conversations/{conversation_id}/attachments/{attachment_id}:
+    get:
+      operationId: get_chat_attachment_v1_conversations__conversation_id__attachments__attachment_id__get
+      parameters:
+      - in: path
+        name: conversation_id
+        required: true
+        schema:
+          format: uuid
+          title: Conversation Id
+          type: string
+      - in: path
+        name: attachment_id
+        required: true
+        schema:
+          title: Attachment Id
+          type: string
+      responses:
+        '200':
+          content:
+            image/*: {}
+          description: The image bytes.
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - bearerAuth: []
+      summary: Download a chat image attachment for a conversation member
       tags:
       - Chat
   /v1/conversations/{conversation_id}:
