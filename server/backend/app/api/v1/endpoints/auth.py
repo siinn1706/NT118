@@ -20,7 +20,14 @@ from app.adapters.database import get_db
 from app.adapters.email_client import send_otp_email
 from app.adapters.redis_client import get_redis
 from app.core.security import create_ws_ticket, get_current_user, http_bearer, revoke_token
-from app.core.rate_limit import rate_limit_login, rate_limit_otp_request, rate_limit_availability, rate_limit_mfa, rate_limit_otp_verify
+from app.core.rate_limit import (
+    rate_limit_availability,
+    rate_limit_login,
+    rate_limit_mfa,
+    rate_limit_otp_request,
+    rate_limit_otp_verify,
+    rate_limit_password_reset,
+)
 from app.core.config import settings
 from app.exceptions import (
     ApiException,
@@ -61,7 +68,7 @@ from app.schemas.auth import (
     WsTicket,
     WsTicketResponse,
 )
-from app.schemas.common import ErrorResponse
+from app.schemas.common import DataResponse, ErrorResponse
 from app.services.otp import (
     OTP_MAX_ATTEMPTS,
     OTP_TTL_SECONDS,
@@ -131,6 +138,19 @@ def _mfa_login_challenge_key(challenge_id: str) -> str:
     return f"auth:mfa:login:{challenge_id}"
 
 
+def _reset_ticket_key(ticket: str) -> str:
+    digest = hashlib.sha256(ticket.encode("utf-8")).hexdigest()
+    return f"auth:otp:reset_ticket:{digest}"
+
+
+def _decode_redis_str(value: object) -> str | None:
+    if value is None:
+        return None
+    if isinstance(value, bytes):
+        return value.decode("utf-8", errors="ignore")
+    return str(value)
+
+
 async def _rbac_snapshot(db: AsyncSession, user_id: uuid.UUID) -> tuple[list[str], list[str]]:
     roles = list(await rbac_service.list_user_roles(db, user_id))
     permissions = sorted(await rbac_service.list_user_permissions(db, user_id))
@@ -178,6 +198,40 @@ async def _issue_auth_token(
         roles=roles,
         permissions=permissions,
     )
+
+
+async def _mfa_challenge_or_token(
+    *,
+    db: AsyncSession,
+    redis: Redis,
+    user: User,
+    request: Request,
+    pending_password_hash: str | None = None,
+    log_scope: str = "login_password",
+) -> AuthLoginResponse:
+    if getattr(user, "mfa_enabled", False):
+        challenge_id = secrets.token_urlsafe(24)
+        challenge_payload: dict[str, object] = {
+            "user_id": str(user.id),
+            "attempts_left": MFA_LOGIN_MAX_ATTEMPTS,
+        }
+        if pending_password_hash is not None:
+            challenge_payload["pending_password_hash"] = pending_password_hash
+        await redis.setex(
+            _mfa_login_challenge_key(challenge_id),
+            MFA_LOGIN_CHALLENGE_TTL_SECONDS,
+            json.dumps(challenge_payload),
+        )
+        log_event("auth", log_scope, "mfa_required", user_id=str(user.id))
+        return AuthLoginResponse(
+            data=MfaLoginRequired(
+                challenge_id=challenge_id,
+                expires_in_seconds=MFA_LOGIN_CHALLENGE_TTL_SECONDS,
+            )
+        )
+
+    token = await _issue_auth_token(db=db, user=user, request=request)
+    return AuthLoginResponse(data=token)
 
 
 @router.get(
@@ -293,22 +347,12 @@ async def login_with_password(
         )
 
     if user.mfa_enabled:
-        challenge_id = str(uuid.uuid4())
-        challenge_payload = {
-            "user_id": str(user.id),
-            "attempts_left": MFA_LOGIN_MAX_ATTEMPTS,
-        }
-        await redis.setex(
-            _mfa_login_challenge_key(challenge_id),
-            MFA_LOGIN_CHALLENGE_TTL_SECONDS,
-            json.dumps(challenge_payload),
-        )
-        log_event("auth", "login_password", "mfa_required", user_id=str(user.id))
-        return AuthLoginResponse(
-            data=MfaLoginRequired(
-                challenge_id=challenge_id,
-                expires_in_seconds=MFA_LOGIN_CHALLENGE_TTL_SECONDS,
-            )
+        return await _mfa_challenge_or_token(
+            db=db,
+            redis=redis,
+            user=user,
+            request=request,
+            log_scope="login_password",
         )
 
     await reset_failed_login_attempts(db, user)
@@ -321,9 +365,15 @@ async def login_with_password(
     )
     log_event("auth", "login_password", "ok",
               user_id=str(user.id), ip=request.client.host if request.client else None)
-    token = await _issue_auth_token(db=db, user=user, request=request)
+    resp = await _mfa_challenge_or_token(
+        db=db,
+        redis=redis,
+        user=user,
+        request=request,
+        log_scope="login_password",
+    )
     await db.commit()
-    return AuthLoginResponse(data=token)
+    return resp
 
 
 @router.post(
@@ -400,10 +450,15 @@ async def login_with_mfa(
         else:
             ttl = await redis.ttl(challenge_key)
             ttl_seconds = int(ttl) if isinstance(ttl, int) and ttl > 0 else MFA_LOGIN_CHALLENGE_TTL_SECONDS
+            updated_payload = {
+                **payload,
+                "user_id": str(user.id),
+                "attempts_left": remaining_attempts,
+            }
             await redis.setex(
                 challenge_key,
                 ttl_seconds,
-                json.dumps({"user_id": str(user.id), "attempts_left": remaining_attempts}),
+                json.dumps(updated_payload),
             )
         await record_failed_login(db, user)
         await log_security_event(
@@ -419,7 +474,12 @@ async def login_with_mfa(
             message="Invalid verification code.",
         )
 
-    await redis.delete(challenge_key)
+    pending_password_hash = payload.get("pending_password_hash")
+    if isinstance(pending_password_hash, str) and pending_password_hash:
+        user.hashed_password = pending_password_hash
+        user.has_password = True
+        await revoke_refresh_tokens_for_user(db, user_id=user.id)
+
     await reset_failed_login_attempts(db, user)
     await log_security_event(
         db,
@@ -427,7 +487,7 @@ async def login_with_mfa(
         user_id=user.id,
         ip_address=request.client.host if request.client else None,
         user_agent=request.headers.get("user-agent"),
-        details={"method": method, "context": "login"},
+        details={"method": method, "context": "password_reset" if pending_password_hash else "login"},
     )
     await log_security_event(
         db,
@@ -439,6 +499,7 @@ async def login_with_mfa(
     )
     token = await _issue_auth_token(db=db, user=user, request=request)
     await db.commit()
+    await redis.delete(challenge_key)
     return AuthTokenResponse(data=token)
 
 
@@ -1093,7 +1154,7 @@ async def request_email_otp(
 @router.post(
     "/verify-otp",
     responses={
-        200: {"model": AuthTokenResponse},
+        200: {"model": DataResponse[AuthToken | MfaLoginRequired | OtpVerified]},
         400: {"model": ErrorResponse},
         403: {"model": ErrorResponse},
         404: {"model": ErrorResponse},
@@ -1163,7 +1224,7 @@ async def verify_email_otp(
     if otp_record is not None:
         await mark_otp_consumed(db, otp_record)
 
-    # ── reset_password: verify only — do NOT create a new user ──────────────
+    # ── reset_password: verify only — issue single-use reset ticket ─────────
     if body.purpose == "reset_password":
         result = await db.execute(select(User).where(func.lower(User.email) == body.email.lower()))
         user = result.scalar_one_or_none()
@@ -1174,12 +1235,15 @@ async def verify_email_otp(
                 code="ACCOUNT_NOT_FOUND_EMAIL",
             )
         _raise_if_account_banned(user)
-        # Store a "verified" marker so reset-password can proceed (TTL 5 min)
-        verified_key = f"auth:otp:reset_verified:{body.email}"
-        await redis.setex(verified_key, OTP_TTL_SECONDS, "1")
+        ticket = secrets.token_urlsafe(32)
+        await redis.setex(_reset_ticket_key(ticket), OTP_TTL_SECONDS, body.email.lower())
         await db.commit()
         return OtpVerifiedResponse(
-            data=OtpVerified(email=body.email, next_step="reset_password")
+            data=OtpVerified(
+                email=body.email,
+                next_step="reset_password",
+                reset_token=ticket,
+            )
         )
 
     if body.purpose == "delete_account":
@@ -1201,7 +1265,7 @@ async def verify_email_otp(
             data=OtpVerified(email=user.email, next_step="delete_account")
         )
 
-    # ── login: verify OTP for existing user, return JWT ─────────────────────
+    # ── login: verify OTP for existing user, honor TOTP if enabled ────────
     if body.purpose == "login":
         result = await db.execute(
             select(User)
@@ -1217,10 +1281,17 @@ async def verify_email_otp(
         _raise_if_account_banned(user)
         if user.email_verified_at is None:
             user.email_verified_at = datetime.now(timezone.utc)
-        log_event("auth", "otp_verify", "ok", user_id=str(user.id))
-        token = await _issue_auth_token(db=db, user=user, request=request)
+        resp = await _mfa_challenge_or_token(
+            db=db,
+            redis=redis,
+            user=user,
+            request=request,
+            log_scope="otp_verify",
+        )
+        if isinstance(resp.data, AuthToken):
+            log_event("auth", "otp_verify", "ok", user_id=str(user.id))
         await db.commit()
-        return AuthTokenResponse(data=token)
+        return resp
 
     # ── signup: create / fetch user and issue JWT ────────────────────────────
 
@@ -1335,11 +1406,12 @@ async def verify_email_otp(
 
 @router.post(
     "/reset-password",
-    response_model=AuthTokenResponse,
+    response_model=AuthLoginResponse,
     responses={
         400: {"model": ErrorResponse},
         403: {"model": ErrorResponse},
         404: {"model": ErrorResponse},
+        429: {"model": ErrorResponse},
         500: {"model": ErrorResponse},
     },
 )
@@ -1348,20 +1420,22 @@ async def reset_password(
     request: Request,
     redis: Redis = Depends(get_redis),
     db: AsyncSession = Depends(get_db),
-) -> AuthTokenResponse:
+    _rate: None = Depends(rate_limit_password_reset),
+) -> AuthLoginResponse:
     """
     Complete a password-reset flow.
 
-    Requires a prior successful call to POST /auth/verify-otp with
-    purpose=\'reset_password\' (which stores a short-lived verified marker).
-    Updates the user\'s hashed password and returns a JWT access token.
+    Requires the single-use reset_token returned by POST /auth/verify-otp with
+    purpose='reset_password'. For MFA-enabled accounts, returns an MFA challenge
+    and applies the new password only when POST /auth/login/mfa succeeds.
     """
-    verified_key = f"auth:otp:reset_verified:{body.email}"
-    if await redis.get(verified_key) is None:
+    ticket_key = _reset_ticket_key(body.reset_token)
+    stored_email = _decode_redis_str(await redis.get(ticket_key))
+    if stored_email is None or stored_email.lower() != body.email.lower():
         raise ApiException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            code="OTP_REQUIRED",
-            message="Please verify your OTP before resetting your password.",
+            code="RESET_TOKEN_INVALID",
+            message="Reset token is invalid or expired. Please verify your OTP again.",
         )
 
     from app.core.security import hash_password
@@ -1389,20 +1463,31 @@ async def reset_password(
         )
     _raise_if_account_banned(user)
 
-    consumed = await redis_getdel_compat(redis, verified_key)
-    if consumed is None:
+    consumed_email = _decode_redis_str(await redis_getdel_compat(redis, ticket_key))
+    if consumed_email is None or consumed_email.lower() != body.email.lower():
         raise ApiException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            code="OTP_REQUIRED",
-            message="Please verify your OTP before resetting your password.",
+            code="RESET_TOKEN_INVALID",
+            message="Reset token is invalid or expired. Please verify your OTP again.",
         )
 
-    user.hashed_password = hash_password(body.new_password)
+    new_hash = hash_password(body.new_password)
+    if getattr(user, "mfa_enabled", False):
+        return await _mfa_challenge_or_token(
+            db=db,
+            redis=redis,
+            user=user,
+            request=request,
+            pending_password_hash=new_hash,
+            log_scope="reset_password",
+        )
+
+    user.hashed_password = new_hash
     user.has_password = True
     await revoke_refresh_tokens_for_user(db, user_id=user.id)
     token = await _issue_auth_token(db=db, user=user, request=request)
     await db.commit()
-    return AuthTokenResponse(data=token)
+    return AuthLoginResponse(data=token)
 
 
 @router.post(

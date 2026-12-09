@@ -77,5 +77,19 @@ class DoseActionOutboxTest {
         val req2 = server.takeRequest()
         assertEquals("/v1/reminders/rem-1/snooze", req2.path)
         assertTrue(req2.body.readUtf8().contains("\"minutes\":10"))
+
+        // Offline snooze with absolute snoozeUntilMs sends ISO `until` and omits `minutes`.
+        server.enqueue(MockResponse().setResponseCode(200).setBody(occJson))
+        val untilMs = 1_765_000_000_000L
+        val absolutePayload = json.encodeToString(
+            DoseActionOutboxPayload.serializer(),
+            DoseActionOutboxPayload("rem-1", "occ-1", snoozeMinutes = 10, snoozeUntilMs = untilMs),
+        )
+        val absRes = DoseSnoozeOutboxHandler(api, json).send(absolutePayload)
+        assertTrue(absRes is ApiResult.Success)
+        val req3 = server.takeRequest()
+        val req3Body = req3.body.readUtf8()
+        assertTrue(req3Body.contains("\"until\":\"2025-12-06T05:46:40Z\""))
+        org.junit.Assert.assertFalse(req3Body.contains("\"minutes\""))
     }
 }

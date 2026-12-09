@@ -44,6 +44,9 @@ data class SmsRecord(
             }
         }
 
+    /** Starts a fresh send attempt: reports from an earlier attempt of the same row no longer apply. */
+    fun withPartCount(count: Int): SmsRecord = SmsRecord(launch = launch, partCount = count)
+
     fun record(part: Int, outcome: SmsPartOutcome): SmsRecord {
         if (part !in 0 until partCount) return this
         return when (outcome) {
@@ -76,6 +79,14 @@ internal fun sosEmailDeliveryOf(delivery: String?): SosEmailDelivery =
         SosEmailDelivery.QUEUED
     }
 
+/** Snapshot of contacts and card metadata captured when an SOS enters dispatch. */
+@Serializable
+data class SosDispatchSnapshot(
+    val contacts: List<EmergencyContactDto> = emptyList(),
+    val userName: String = "",
+    val shareUrl: String? = null,
+)
+
 /** One SOS incident, persisted so countdown and dispatch survive Activity and process recreation. */
 @Serializable
 data class SosEvent(
@@ -91,6 +102,10 @@ data class SosEvent(
     val emailDelivery: SosEmailDelivery = SosEmailDelivery.PENDING,
     val contactsRefreshed: Boolean = false,
     val finishedAtMs: Long? = null,
+    val ownerUserId: String? = null,
+    val dispatchSnapshot: SosDispatchSnapshot? = null,
+    val clearAfterDispatch: Boolean = false,
+    val dispatchStartedAtMs: Long? = null,
 ) {
     val isActive: Boolean get() = phase == SosPhase.COUNTDOWN || phase == SosPhase.DISPATCHING
 
@@ -102,13 +117,21 @@ data class SosEvent(
 object SosEvents {
 
     /** Returns the still-active event unchanged, so a repeated trigger never starts a second incident. */
-    fun arm(current: SosEvent?, newId: String, trigger: SosTrigger, nowMs: Long): SosEvent {
-        if (current != null && current.isActive) return current
+    fun arm(
+        current: SosEvent?,
+        newId: String,
+        trigger: SosTrigger,
+        nowMs: Long,
+        ownerUserId: String? = null,
+    ): SosEvent {
+        val checked = dropStale(current, nowMs)
+        if (checked != null && checked.isActive) return checked
         return SosEvent(
             id = newId,
             trigger = trigger,
             armedAtMs = nowMs,
             deadlineMs = nowMs + trigger.countdownSeconds * 1_000L,
+            ownerUserId = ownerUserId,
         )
     }
 
@@ -117,8 +140,8 @@ object SosEvents {
     }
 
     /** Countdown expiry and "send now" both land here; only a counting-down event moves on. */
-    fun beginDispatch(current: SosEvent?, id: String): SosEvent? = current.ifTarget(id) {
-        if (it.phase == SosPhase.COUNTDOWN) it.copy(phase = SosPhase.DISPATCHING) else it
+    fun beginDispatch(current: SosEvent?, id: String, nowMs: Long): SosEvent? = current.ifTarget(id) {
+        if (it.phase == SosPhase.COUNTDOWN) it.copy(phase = SosPhase.DISPATCHING, dispatchStartedAtMs = nowMs) else it
     }
 
     fun withLocation(current: SosEvent?, id: String, location: SosLocation?): SosEvent? = current.ifDispatching(id) {
@@ -140,8 +163,27 @@ object SosEvents {
             if (added.isEmpty()) event else event.copy(contacts = event.contacts + added)
         }
 
+    fun recordPartCount(current: SosEvent?, id: String, phoneKey: String, partCount: Int): SosEvent? =
+        current.updateRow(id, phoneKey) { it.copy(sms = it.sms.withPartCount(partCount)) }
+
     fun recordLaunch(current: SosEvent?, id: String, phoneKey: String, launch: SmsLaunch, partCount: Int): SosEvent? =
         current.updateRow(id, phoneKey) { it.copy(sms = it.sms.copy(launch = launch, partCount = partCount)) }
+
+    fun withSnapshot(
+        current: SosEvent?,
+        id: String,
+        snapshot: SosDispatchSnapshot,
+        ownerUserId: String?,
+    ): SosEvent? = current.ifDispatching(id) { event ->
+        event.copy(
+            dispatchSnapshot = snapshot,
+            ownerUserId = event.ownerUserId ?: ownerUserId,
+        )
+    }
+
+    fun markClearAfterDispatch(current: SosEvent?, id: String): SosEvent? = current.ifDispatching(id) {
+        it.copy(clearAfterDispatch = true)
+    }
 
     fun recordSmsPart(current: SosEvent?, id: String, phoneKey: String, part: Int, outcome: SmsPartOutcome): SosEvent? =
         current.updateRow(id, phoneKey) { it.copy(sms = it.sms.record(part, outcome)) }
@@ -178,7 +220,22 @@ object SosEvents {
         return current.copy(phase = SosPhase.CANCELLED, finishedAtMs = nowMs)
     }
 
+    /**
+     * Closes an in-flight dispatch stuck past [STALE_DISPATCH_MS] so a later SOS starts fresh. The age counts from
+     * when sending began, so a countdown resumed late still gets its full sending window.
+     */
+    fun dropStaleDispatch(current: SosEvent?, nowMs: Long): SosEvent? {
+        if (current == null || current.phase != SosPhase.DISPATCHING) return current
+        val startedAtMs = current.dispatchStartedAtMs ?: current.armedAtMs
+        if (nowMs - startedAtMs <= STALE_DISPATCH_MS) return current
+        return current.copy(phase = SosPhase.DONE, finishedAtMs = nowMs)
+    }
+
+    fun dropStale(current: SosEvent?, nowMs: Long): SosEvent? =
+        dropStaleDispatch(dropStaleCountdown(current, nowMs), nowMs)
+
     const val STALE_COUNTDOWN_MS = 10 * 60_000L
+    const val STALE_DISPATCH_MS = 10 * 60_000L
 
     fun remainingSeconds(event: SosEvent, nowMs: Long): Int {
         val remainingMs = (event.deadlineMs - nowMs).coerceAtLeast(0L)

@@ -24,6 +24,7 @@ import {
   stripSecretFields,
 } from "@/lib/bff-auth-session";
 import { assertSameOrigin } from "@/lib/bff-origin-guard";
+import { visitorIpHeaders } from "@/lib/client-ip";
 import { CORE_API_URL, isDevBypassAllowed } from "@/lib/env";
 import { enforceRateLimit, RATE_LIMITS } from "@/lib/bff-rate-limit";
 import { normalizeCoreError } from "@/lib/bff-error-normalize";
@@ -61,7 +62,7 @@ function parseDevToken(token: string): { email: string; display_name: string } |
 }
 
 // ── GET /api/v1/auth/session → Return current user ──────────────────────────
-export async function GET() {
+export async function GET(req: NextRequest) {
   const cookieStore = await cookies();
   const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
 
@@ -92,7 +93,10 @@ export async function GET() {
 
   try {
     const res = await fetch(`${CORE_API_URL}/v1/auth/me`, {
-      headers: { Authorization: `Bearer ${token}` },
+      headers: {
+        Authorization: `Bearer ${token}`,
+        ...visitorIpHeaders(req.headers),
+      },
       cache: "no-store",
     });
 
@@ -181,7 +185,10 @@ export async function POST(req: NextRequest) {
 
     const coreRes = await fetch(`${CORE_API_URL}/v1/auth/login`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        ...visitorIpHeaders(req.headers),
+      },
       body: JSON.stringify({ identifier: body.identifier, password: body.password }),
       cache: "no-store",
     });

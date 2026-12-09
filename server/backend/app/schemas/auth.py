@@ -176,6 +176,7 @@ class OtpVerified(BaseModel):
 
     email: EmailStr
     next_step: Literal["reset_password", "delete_account"] = "reset_password"
+    reset_token: str | None = None
 
 
 class OtpVerifiedResponse(DataResponse[OtpVerified]):
@@ -187,6 +188,7 @@ class ResetPasswordBody(BaseModel):
 
     email: EmailStr
     new_password: str = Field(description="New password")
+    reset_token: str = Field(min_length=16, max_length=128)
 
     @field_validator('new_password', mode='before')
     @classmethod

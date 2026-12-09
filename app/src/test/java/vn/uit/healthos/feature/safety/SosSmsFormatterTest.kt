@@ -76,4 +76,19 @@ class SosSmsFormatterTest {
         assertTrue(parts[1].startsWith(ambulance))
         assertEquals(msg, parts.joinToString(separator = ""))
     }
+
+    @Test
+    fun olderLocationFixIncludesLocalFixTime() {
+        val occurredAt = Instant.parse("2026-11-23T05:30:00Z") // 12:30 Saigon
+        val tenMinEarlier = occurredAt.minusSeconds(10 * 60).toEpochMilli()
+        val msg = SosSmsFormatter.formatMessage(
+            userName = "Nguyễn Văn An",
+            trigger = SosTrigger.MANUAL.apiValue,
+            occurredAt = occurredAt,
+            location = SosLocation(10.8700, 106.8031, 8.0f, fixTimeMs = tenMinEarlier),
+            cardUrl = null,
+            zone = saigon,
+        )
+        assertTrue(msg.contains("Vị trí (lúc 12:20): https://maps.google.com/?q=10.87,106.8031"))
+    }
 }

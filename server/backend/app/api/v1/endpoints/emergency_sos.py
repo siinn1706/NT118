@@ -77,9 +77,15 @@ async def send_sos_alert(
     recipients, skipped = sos_svc.split_contacts(contacts)
     if not sos_svc.is_smtp_configured():
         # Nothing is claimed, so a retry after SMTP is configured still sends;
-        # the attempt itself is still recorded.
+        # the attempt itself is audited at most once per event and bounded per user.
         unavailable = SosAlertResult(emailed=0, skipped_no_email=skipped, delivery="unavailable")
-        await _audit_alert(db, request, current_user, body, unavailable)
+        if await sos_svc.should_audit_unavailable(redis, current_user.id, body.client_event_id):
+            try:
+                await _audit_alert(db, request, current_user, body, unavailable)
+            except Exception:
+                # Let a retry of this event write the row instead of it being deduped away.
+                await sos_svc.forget_unavailable_audit(redis, current_user.id, body.client_event_id)
+                raise
         return SosAlertResponse(data=unavailable)
     result = SosAlertResult(
         emailed=len(recipients), skipped_no_email=skipped, delivery="queued"
@@ -118,5 +124,11 @@ async def send_sos_alert(
         raise
 
     if email is not None:
-        background_tasks.add_task(sos_svc.deliver, recipients, email)
+        background_tasks.add_task(
+            sos_svc.deliver,
+            recipients,
+            email,
+            user_id=current_user.id,
+            client_event_id=body.client_event_id,
+        )
     return SosAlertResponse(data=result)

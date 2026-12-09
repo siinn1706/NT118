@@ -22,6 +22,9 @@ import javax.inject.Singleton
  */
 fun interface UserDataCleanup {
     suspend fun clear()
+
+    /** Called instead of [clear] when a different account signs in. */
+    suspend fun clearForAccountSwitch() = clear()
 }
 
 /**
@@ -47,7 +50,7 @@ class SessionCleaner @Inject constructor(
     suspend fun onSignedIn(userId: String) {
         val owner = preferences.localDataOwner()
         if (owner != null && owner != userId) {
-            clearUserData()
+            clearUserData(accountSwitch = true)
             preferences.clearNutritionTargets()
         }
         if (OutboxRetention.dropsUnownedKeptItems(previousOwner = owner, userId = userId)) {
@@ -74,12 +77,12 @@ class SessionCleaner @Inject constructor(
         widgetUpdater.update(WidgetKind.entries)
     }
 
-    private suspend fun clearUserData() {
+    private suspend fun clearUserData(accountSwitch: Boolean = false) {
         outboxRepository.cancelSync()
         userDataDao.clearAll()
         cleanups.forEach { cleanup ->
             try {
-                cleanup.clear()
+                if (accountSwitch) cleanup.clearForAccountSwitch() else cleanup.clear()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

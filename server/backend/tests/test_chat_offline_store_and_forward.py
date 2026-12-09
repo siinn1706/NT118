@@ -19,7 +19,7 @@ from unittest.mock import patch
 
 import pytest
 import pytest_asyncio
-from sqlalchemy import delete, func, select
+from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.database import AsyncSessionLocal, engine
@@ -32,6 +32,7 @@ from app.models.core import (
     MessageContentTypeEnum,
     User,
 )
+from app.models.social import Friendship
 from app.services import chat as chat_svc
 
 
@@ -87,6 +88,28 @@ async def _create_direct_conversation(
         role="member",
         is_accepted=True,
     ))
+    existing_friend = (
+        await db.execute(
+            select(Friendship).where(
+                or_(
+                    and_(
+                        Friendship.requester_id == sender.id,
+                        Friendship.addressee_id == recipient.id,
+                    ),
+                    and_(
+                        Friendship.requester_id == recipient.id,
+                        Friendship.addressee_id == sender.id,
+                    ),
+                )
+            )
+        )
+    ).scalar_one_or_none()
+    if existing_friend is None:
+        db.add(Friendship(
+            requester_id=sender.id,
+            addressee_id=recipient.id,
+            status="accepted",
+        ))
     await db.flush()
     return conv
 

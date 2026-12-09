@@ -23,6 +23,7 @@ fun mapDoseAction(
     reminderId: String,
     occurrenceId: String,
     snoozeMinutes: Int = 10,
+    snoozeUntilMs: Long? = null,
 ): DoseActionSpec? = when (action) {
     DoseActionReceiver.ACTION_DONE -> DoseActionSpec(
         outboxType = OUTBOX_TYPE_DOSE_DONE,
@@ -37,7 +38,7 @@ fun mapDoseAction(
     DoseActionReceiver.ACTION_SNOOZE -> DoseActionSpec(
         outboxType = OUTBOX_TYPE_DOSE_SNOOZE,
         cacheStatus = DoseStatus.SNOOZED.wire,
-        payload = DoseActionOutboxPayload(reminderId, occurrenceId, snoozeMinutes),
+        payload = DoseActionOutboxPayload(reminderId, occurrenceId, snoozeMinutes, snoozeUntilMs),
     )
     else -> null
 }

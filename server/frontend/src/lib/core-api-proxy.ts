@@ -22,6 +22,7 @@ import {
   refreshCoreAuth,
 } from "@/lib/bff-auth-session";
 import { assertSameOrigin } from "@/lib/bff-origin-guard";
+import { stripForwardingHeaders, visitorIpHeaders } from "@/lib/client-ip";
 import { CORE_API_URL } from "@/lib/env";
 import { REQUEST_ID_HEADER, getOrCreateRequestId } from "@/lib/request-id";
 
@@ -315,8 +316,12 @@ export async function coreProxy(
     options.bodySizeLimit ?? (isMultipart ? MULTIPART_BODY_LIMIT : JSON_BODY_LIMIT);
 
   // Build forwarded headers. For multipart we preserve the browser-supplied
-  // Content-Type so the boundary stays intact.
-  const headers: Record<string, string> = { ...options.extraHeaders };
+  // Content-Type so the boundary stays intact. Inbound forwarding headers are
+  // dropped and replaced with the visitor IP resolved for Core (C4).
+  const headers: Record<string, string> = {
+    ...stripForwardingHeaders(options.extraHeaders),
+    ...visitorIpHeaders(req.headers),
+  };
   if (isMultipart) {
     const incomingCt = req.headers.get("content-type");
     if (incomingCt) headers["Content-Type"] = incomingCt;
@@ -490,6 +495,27 @@ export async function coreProxy(
 }
 
 /**
+ * Upstream headers passed through for binary (non-SSE) streams. Content-Length is
+ * left out: fetch may decode a compressed body, so the upstream length can be wrong.
+ */
+const BINARY_SAFE_RESPONSE_HEADERS = [
+  "content-type",
+  "cache-control",
+  "content-disposition",
+  "etag",
+  "last-modified",
+] as const;
+
+function pickBinaryHeaders(upstreamHeaders: Headers): Headers {
+  const out = new Headers();
+  for (const name of BINARY_SAFE_RESPONSE_HEADERS) {
+    const value = upstreamHeaders.get(name);
+    if (value) out.set(name, value);
+  }
+  return out;
+}
+
+/**
  * Simple proxy that copies the body from the request and forwards it.
  * Convenience wrapper for single-path endpoints.
  */
@@ -518,7 +544,13 @@ export async function forwardToCore(
 export async function coreFetchStream(
   req: NextRequest,
   corePath: string,
-  options: { method?: string; bodySizeLimit?: number; requireAuth?: boolean } = {},
+  options: {
+    method?: string;
+    bodySizeLimit?: number;
+    requireAuth?: boolean;
+    binary?: boolean;
+    accept?: string;
+  } = {},
 ): Promise<Response> {
   const requestId = getOrCreateRequestId(req);
   const csrfReject = assertSameOrigin(req);
@@ -581,11 +613,15 @@ export async function coreFetchStream(
   };
 
   const fetchStream = async (authToken: string | null): Promise<Response> => {
+    const isBinary = options.binary === true;
     const headers: Record<string, string> = {
-      "Content-Type": "application/json",
-      Accept: "text/event-stream",
+      Accept: options.accept ?? (isBinary ? "*/*" : "text/event-stream"),
       [REQUEST_ID_HEADER]: requestId,
+      ...visitorIpHeaders(req.headers),
     };
+    if (!isBinary) {
+      headers["Content-Type"] = "application/json";
+    }
     if (authToken) headers.Authorization = `Bearer ${authToken}`;
 
     // Propagate the inbound AbortSignal so client cancellation tears down the
@@ -597,10 +633,13 @@ export async function coreFetchStream(
       cache: "no-store",
       signal: req.signal,
     });
+    const responseHeaders = isBinary
+      ? pickBinaryHeaders(upstream.headers)
+      : upstream.headers;
     const response = new Response(upstream.body, {
       status: upstream.status,
       statusText: upstream.statusText,
-      headers: upstream.headers,
+      headers: responseHeaders,
     });
     response.headers.set(REQUEST_ID_HEADER, requestId);
     return response;
