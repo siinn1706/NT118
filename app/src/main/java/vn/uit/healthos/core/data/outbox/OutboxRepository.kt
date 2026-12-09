@@ -48,6 +48,14 @@ class OutboxRepository @Inject constructor(
     /** Whether an item queued with [dedupeKey] is still waiting to be sent. */
     suspend fun isQueued(dedupeKey: String): Boolean = dao.hasDedupeKey(dedupeKey)
 
+    suspend fun deleteSosEmailForEvent(eventId: String) {
+        dao.deleteByTypeAndEvent(
+            type = "sos.email",
+            dedupeKey = "sos.email:$eventId",
+            clientEventToken = "\"client_event_id\":\"$eventId\"",
+        )
+    }
+
     fun cancelSync() {
         workManager.cancelUniqueWork(OutboxWorker.UNIQUE_NAME)
     }
