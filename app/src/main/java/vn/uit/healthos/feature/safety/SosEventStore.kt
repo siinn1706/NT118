@@ -12,6 +12,12 @@ import kotlinx.serialization.json.Json
 import javax.inject.Inject
 import javax.inject.Singleton
 
+interface SosEventStorage {
+    val event: StateFlow<SosEvent?>
+    fun update(transform: (SosEvent?) -> SosEvent?): SosEvent?
+    fun clear()
+}
+
 /**
  * Synchronous, durable holder of the current [SosEvent]. SharedPreferences with `commit` is used instead of
  * DataStore so that a transition is on disk before the caller acts on it (sending SMS, posting notifications)
@@ -21,14 +27,14 @@ import javax.inject.Singleton
 class SosEventStore @Inject constructor(
     @ApplicationContext context: Context,
     private val json: Json,
-) {
+) : SosEventStorage {
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val lock = Any()
     private val _event = MutableStateFlow(read())
-    val event: StateFlow<SosEvent?> = _event.asStateFlow()
+    override val event: StateFlow<SosEvent?> = _event.asStateFlow()
 
     /** Atomically applies [transform] to the current event, persisting before publishing. Returns the new value. */
-    fun update(transform: (SosEvent?) -> SosEvent?): SosEvent? = synchronized(lock) {
+    override fun update(transform: (SosEvent?) -> SosEvent?): SosEvent? = synchronized(lock) {
         val current = _event.value
         val next = transform(current)
         if (next != current) {
@@ -38,7 +44,7 @@ class SosEventStore @Inject constructor(
         next
     }
 
-    fun clear() {
+    override fun clear() {
         update { null }
     }
 
