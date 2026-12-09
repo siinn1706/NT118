@@ -178,9 +178,14 @@ class MedsRepository @Inject constructor(
             null
         }
         doseCacheDao.upsertAll(listOf(current.copy(status = spec.cacheStatus, snoozedUntilMs = snoozeUntil)))
+        val outboxPayload = if (snoozeUntil != null) {
+            spec.payload.copy(snoozeUntilMs = snoozeUntil)
+        } else {
+            spec.payload
+        }
         outboxRepository.enqueue(
             type = spec.outboxType,
-            payload = spec.payload,
+            payload = outboxPayload,
             serializer = DoseActionOutboxPayload.serializer(),
         )
         return true
