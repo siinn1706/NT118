@@ -1231,7 +1231,7 @@ async def verify_email_otp(
             data=OtpVerified(email=user.email, next_step="delete_account")
         )
 
-    # ── login: verify OTP for existing user, return JWT ─────────────────────
+    # ── login: verify OTP for existing user, honor TOTP if enabled ────────
     if body.purpose == "login":
         result = await db.execute(
             select(User)
@@ -1247,10 +1247,17 @@ async def verify_email_otp(
         _raise_if_account_banned(user)
         if user.email_verified_at is None:
             user.email_verified_at = datetime.now(timezone.utc)
-        log_event("auth", "otp_verify", "ok", user_id=str(user.id))
-        token = await _issue_auth_token(db=db, user=user, request=request)
+        resp = await _mfa_challenge_or_token(
+            db=db,
+            redis=redis,
+            user=user,
+            request=request,
+            log_scope="otp_verify",
+        )
+        if isinstance(resp.data, AuthToken):
+            log_event("auth", "otp_verify", "ok", user_id=str(user.id))
         await db.commit()
-        return AuthTokenResponse(data=token)
+        return resp
 
     # ── signup: create / fetch user and issue JWT ────────────────────────────
 
