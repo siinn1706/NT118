@@ -1,10 +1,11 @@
+import json
 from types import SimpleNamespace
 import uuid
 
 import pytest
 
 from app.api.v1.endpoints import auth as auth_endpoints
-from app.schemas.auth import AuthToken, LoginBody, MfaLoginVerifyBody
+from app.schemas.auth import AuthToken, LoginBody, MfaLoginRequired, MfaLoginVerifyBody, VerifyOtpBody
 
 
 class _FakeResult:
@@ -19,9 +20,13 @@ class _FakeDb:
     def __init__(self, user):
         self._user = user
         self.commits = 0
+        self.flushes = 0
 
     async def execute(self, _stmt):
         return _FakeResult(self._user)
+
+    async def flush(self):
+        self.flushes += 1
 
     async def commit(self):
         self.commits += 1
@@ -38,6 +43,10 @@ class _FakeRedis:
 
     async def get(self, key: str):
         return self.values.get(key)
+
+    async def getdel(self, key: str):
+        self.ttls.pop(key, None)
+        return self.values.pop(key, None)
 
     async def delete(self, key: str):
         self.values.pop(key, None)
@@ -63,6 +72,10 @@ def _fake_user(*, mfa_enabled: bool = True):
         onboarding_status="pending",
         profile=SimpleNamespace(avatar_url=None),
         hashed_password="hashed",
+        has_password=True,
+        banned_at=None,
+        banned_until=None,
+        email_verified_at=None,
         deleted_at=None,
         purge_at=None,
         mfa_enabled=mfa_enabled,
@@ -113,6 +126,35 @@ async def test_login_with_password_returns_mfa_challenge(monkeypatch):
     challenge_key = auth_endpoints._mfa_login_challenge_key(response.data.challenge_id)
     assert challenge_key in redis.values
     assert reset_calls == []
+
+
+@pytest.mark.asyncio
+async def test_verify_otp_login_returns_mfa_challenge_for_mfa_user(monkeypatch):
+    user = _fake_user(mfa_enabled=True)
+    db = _FakeDb(user)
+    redis = _FakeRedis()
+    from app.services.otp import hash_otp_code
+
+    otp_key = f"auth:otp:login:{user.email}"
+    redis.values[otp_key] = hash_otp_code("123456")
+
+    async def _latest(_db, _email, _purpose):
+        return None
+
+    monkeypatch.setattr(auth_endpoints, "get_latest_active_otp", _latest)
+
+    response = await auth_endpoints.verify_email_otp(
+        body=VerifyOtpBody(email=user.email, code="123456", purpose="login"),
+        request=_fake_request(),
+        redis=redis,
+        db=db,
+        _rate=None,
+    )
+
+    assert isinstance(response.data, MfaLoginRequired)
+    assert response.data.mfa_required is True
+    assert auth_endpoints._mfa_login_challenge_key(response.data.challenge_id) in redis.values
+    assert db.commits == 1
 
 
 @pytest.mark.asyncio
@@ -183,3 +225,80 @@ async def test_login_with_mfa_success_issues_tokens(monkeypatch):
     assert response.data.refresh_token == "refresh-token"
     assert reset_calls == [True]
     assert auth_endpoints._mfa_login_challenge_key(challenge_id) not in redis.values
+
+
+@pytest.mark.asyncio
+async def test_login_with_mfa_applies_pending_reset_hash_only_on_valid_totp(monkeypatch):
+    user = _fake_user()
+    db = _FakeDb(user)
+    redis = _FakeRedis()
+    challenge_id = "reset-mfa-123"
+    challenge_key = auth_endpoints._mfa_login_challenge_key(challenge_id)
+    await redis.setex(
+        challenge_key,
+        auth_endpoints.MFA_LOGIN_CHALLENGE_TTL_SECONDS,
+        json.dumps({
+            "user_id": str(user.id),
+            "attempts_left": 5,
+            "pending_password_hash": "new-reset-hash",
+        }),
+    )
+    events: list[str] = []
+
+    async def _reset_failed_login_attempts(_db, _user):
+        events.append("reset_failed")
+
+    async def _record_failed_login(_db, _user):
+        events.append("record_failed")
+
+    async def _log_security_event(*_args, **_kwargs):
+        return None
+
+    async def _revoke_tokens(_db, *, user_id):
+        events.append(f"revoke:{user_id}")
+
+    async def _issue_auth_token(**_kwargs):
+        events.append("issue")
+        return AuthToken(
+            access_token="access-token",
+            refresh_token="refresh-token",
+            user_id=str(user.id),
+            email=user.email,
+            username=user.username,
+            display_name=user.display_name,
+        )
+
+    monkeypatch.setattr("app.services.auth.reset_failed_login_attempts", _reset_failed_login_attempts)
+    monkeypatch.setattr("app.services.auth.record_failed_login", _record_failed_login)
+    monkeypatch.setattr(auth_endpoints, "log_security_event", _log_security_event)
+    monkeypatch.setattr(auth_endpoints, "revoke_refresh_tokens_for_user", _revoke_tokens)
+    monkeypatch.setattr(auth_endpoints, "_issue_auth_token", _issue_auth_token)
+    monkeypatch.setattr(auth_endpoints.totp_service, "verify_recovery_code", lambda _c, _codes: (False, _codes))
+
+    # First, invalid TOTP must keep password unchanged and preserve pending_password_hash.
+    monkeypatch.setattr(auth_endpoints.totp_service, "verify", lambda _s, _c: False)
+    with pytest.raises(Exception) as bad_exc:
+        await auth_endpoints.login_with_mfa(
+            body=MfaLoginVerifyBody(challenge_id=challenge_id, code="000000"),
+            request=_fake_request(),
+            db=db,
+            redis=redis,
+            _rate=None,
+        )
+    assert getattr(bad_exc.value, "detail", {}).get("code") == "INVALID_TOTP_CODE"
+    assert user.hashed_password == "hashed"
+    assert json.loads(redis.values[challenge_key])["pending_password_hash"] == "new-reset-hash"
+
+    # Then, valid TOTP applies the password, revokes old tokens, then issues new tokens.
+    monkeypatch.setattr(auth_endpoints.totp_service, "verify", lambda _s, _c: True)
+    response = await auth_endpoints.login_with_mfa(
+        body=MfaLoginVerifyBody(challenge_id=challenge_id, code="123456"),
+        request=_fake_request(),
+        db=db,
+        redis=redis,
+        _rate=None,
+    )
+    assert response.data.access_token == "access-token"
+    assert user.hashed_password == "new-reset-hash"
+    assert events.index(f"revoke:{user.id}") < events.index("issue")
+    assert challenge_key not in redis.values
