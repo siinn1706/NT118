@@ -30,6 +30,7 @@
  *      doesn't pin BFF workers.
  */
 import { NextRequest, NextResponse } from "next/server";
+import { visitorIpHeaders } from "@/lib/client-ip";
 import { CORE_API_URL } from "@/lib/env";
 
 const PRIVACY_HEADERS: Record<string, string> = {
@@ -80,18 +81,12 @@ export async function GET(
   );
 
   // Build outbound headers from scratch — DO NOT spread `req.headers`.
-  // We only forward what the upstream genuinely needs.
+  // Resolve visitor IP (CF-Connecting-IP or right-most XFF) instead of copying
+  // client-controlled forwarding headers verbatim.
   const outboundHeaders: Record<string, string> = {
     Accept: "application/json",
+    ...visitorIpHeaders(req.headers),
   };
-
-  const fwd =
-    req.headers.get("x-forwarded-for") ??
-    req.headers.get("x-real-ip") ??
-    "";
-  if (fwd) {
-    outboundHeaders["X-Forwarded-For"] = fwd;
-  }
   const userAgent = req.headers.get("user-agent");
   if (userAgent) {
     // Truncated by the upstream service before persistence.

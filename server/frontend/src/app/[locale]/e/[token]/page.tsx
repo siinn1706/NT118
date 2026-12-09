@@ -17,10 +17,12 @@
  *     "user soft-deleted", "card unpublished".
  */
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import { setRequestLocale, getTranslations } from "next-intl/server";
 import { Activity, AlertTriangle, Clock, Shield } from "lucide-react";
 
 import { EmergencyCardView } from "@/components/dashboard/emergency-card/EmergencyCardView";
+import { visitorIp } from "@/lib/client-ip";
 import { getPublicEmergencyCard } from "@/lib/emergency-card-data";
 import { formatDate } from "@/lib/format-utils";
 
@@ -69,7 +71,8 @@ export default async function PublicEmergencyPage({ params }: PublicCardPageProp
   setRequestLocale(locale);
 
   const t = await getTranslations({ locale, namespace: "publicEmergency" });
-  const result = await getPublicEmergencyCard(token);
+  const reqHeaders = await headers();
+  const result = await getPublicEmergencyCard(token, visitorIp(reqHeaders));
 
   if (result.kind === "rate_limited") {
     return (
