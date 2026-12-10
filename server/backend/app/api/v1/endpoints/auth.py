@@ -134,6 +134,23 @@ def _should_skip_otp_email_delivery_for_dev() -> bool:
     return _can_use_debug_otp_delivery_fallback() and not _smtp_configured()
 
 
+# Headers a tunnel or reverse proxy (cloudflared, nginx, the web BFF) adds on the way to Core. A client that
+# reaches Core directly, such as an emulator, a phone over `adb reverse` or a local test, sends none of them.
+_FORWARDING_HEADERS = ("cf-connecting-ip", "x-forwarded-for", "forwarded", "x-real-ip")
+
+
+def _may_echo_debug_otp(request: Request, *, email_sent: bool) -> bool:
+    """Whether the OTP may be returned in the response so local debugging works without SMTP.
+
+    Only when the debug fallback applies, the email was not delivered, and the request reached Core directly. A
+    request relayed through a tunnel can come from anyone on the Internet, and echoing the code to it would hand
+    out the login or reset code of any account.
+    """
+    if email_sent or not _can_use_debug_otp_delivery_fallback():
+        return False
+    return not any(request.headers.get(name) for name in _FORWARDING_HEADERS)
+
+
 def _mfa_login_challenge_key(challenge_id: str) -> str:
     return f"auth:mfa:login:{challenge_id}"
 
@@ -984,6 +1001,7 @@ async def remove_oauth_link(
 )
 async def request_email_otp(
     body: RequestOtpBody,
+    request: Request,
     redis: Redis = Depends(get_redis),
     _rate: None = Depends(rate_limit_otp_request),
 ) -> OtpRequestedResponse:
@@ -1099,6 +1117,7 @@ async def request_email_otp(
     await redis.setex(otp_key, expires_in_seconds, hashed_code)
     await redis.setex(cooldown_key, 60, "1")
 
+    email_sent = False
     if _should_skip_otp_email_delivery_for_dev():
         logger.warning(
             "Skipping OTP email delivery because SMTP is not configured in debug runtime",
@@ -1107,6 +1126,7 @@ async def request_email_otp(
     else:
         try:
             await asyncio.to_thread(send_otp_email, body.email, code, body.purpose)
+            email_sent = True
         except Exception as exc:  # pragma: no cover - external I/O
             if _can_use_debug_otp_delivery_fallback():
                 logger.warning(
@@ -1146,7 +1166,7 @@ async def request_email_otp(
         data=OtpRequested(
             delivery="email",
             expires_in_seconds=expires_in_seconds,
-            otp=code if settings.debug else None,
+            otp=code if _may_echo_debug_otp(request, email_sent=email_sent) else None,
         )
     )
 

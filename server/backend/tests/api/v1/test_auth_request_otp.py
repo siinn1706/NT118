@@ -127,7 +127,7 @@ async def test_request_otp_reset_password_unknown_email_returns_generic_success(
     redis = _FakeRedis()
     body = RequestOtpBody(email="unknown@example.com", purpose="reset_password")
 
-    res = await request_email_otp(body=body, redis=redis, _rate=None)
+    res = await request_email_otp(body=body, request=_request(), redis=redis, _rate=None)
 
     assert res.data.delivery == "email"
     assert res.data.expires_in_seconds == OTP_TTL_SECONDS
@@ -167,7 +167,7 @@ async def test_request_otp_signup_debug_without_smtp_returns_otp(monkeypatch):
         name="New User",
     )
 
-    res = await request_email_otp(body=body, redis=redis, _rate=None)
+    res = await request_email_otp(body=body, request=_request(), redis=redis, _rate=None)
 
     assert res.data.delivery == "email"
     assert res.data.expires_in_seconds == OTP_TTL_SECONDS
@@ -209,7 +209,7 @@ async def test_request_otp_signup_debug_smtp_failure_keeps_otp(monkeypatch):
         name="SMTP Fail",
     )
 
-    res = await request_email_otp(body=body, redis=redis, _rate=None)
+    res = await request_email_otp(body=body, request=_request(), redis=redis, _rate=None)
 
     assert res.data.otp is not None
     assert hash_otp_code(res.data.otp) == redis.values["auth:otp:signup:smtp-fail@example.com"]
@@ -406,3 +406,65 @@ def test_delete_account_otp_openapi_enums_align():
 
     assert "delete_account" in components["RequestOtpBody"]["properties"]["purpose"]["enum"]
     assert "delete_account" in components["VerifyOtpBody"]["properties"]["purpose"]["enum"]
+
+
+def _signup_otp_body(email: str) -> RequestOtpBody:
+    return RequestOtpBody(
+        email=email,
+        purpose="signup",
+        username=email.split("@")[0].replace("-", ""),
+        password="Str0ng!LocalOtp123",
+        name="Echo Test",
+    )
+
+
+def _debug_signup_settings(monkeypatch, *, smtp: bool) -> None:
+    import app.adapters.database as db_module
+
+    monkeypatch.setattr(db_module, "AsyncSessionLocal", lambda: _FakeSessionContext())
+
+    async def _not_breached(_password):
+        return False, 0
+
+    monkeypatch.setattr(auth_endpoints, "check_password_breach", _not_breached)
+    monkeypatch.setattr(auth_endpoints.settings, "debug", True)
+    monkeypatch.setattr(auth_endpoints.settings, "smtp_host", "smtp.example.com" if smtp else None)
+    monkeypatch.setattr(auth_endpoints.settings, "smtp_user", "dev@example.com" if smtp else None)
+    monkeypatch.setattr(auth_endpoints.settings, "smtp_password", "app-password" if smtp else None)
+    monkeypatch.setattr(auth_endpoints.settings, "app_env", "development")
+    monkeypatch.setattr(auth_endpoints.settings, "node_env", "")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("header", ["cf-connecting-ip", "x-forwarded-for", "forwarded", "x-real-ip"])
+async def test_request_otp_debug_does_not_echo_through_a_tunnel(monkeypatch, header):
+    """With DEBUG on and no SMTP, a request relayed by a tunnel must not receive the code."""
+    _debug_signup_settings(monkeypatch, smtp=False)
+    redis = _FakeRedis()
+    tunneled = SimpleNamespace(
+        client=SimpleNamespace(host="127.0.0.1"),
+        headers={"user-agent": "pytest", header: "203.0.113.7"},
+    )
+
+    res = await request_email_otp(
+        body=_signup_otp_body("tunnel-user@example.com"), request=tunneled, redis=redis, _rate=None
+    )
+
+    assert res.data.otp is None
+    assert "auth:otp:signup:tunnel-user@example.com" in redis.values
+
+
+@pytest.mark.asyncio
+async def test_request_otp_debug_does_not_echo_when_email_was_sent(monkeypatch):
+    """The echo is a fallback for missing SMTP; once the email went out, the code stays in the mailbox."""
+    _debug_signup_settings(monkeypatch, smtp=True)
+    sent: list[str] = []
+    monkeypatch.setattr(auth_endpoints, "send_otp_email", lambda email, _code, _purpose: sent.append(email))
+    redis = _FakeRedis()
+
+    res = await request_email_otp(
+        body=_signup_otp_body("mailed-user@example.com"), request=_request(), redis=redis, _rate=None
+    )
+
+    assert sent == ["mailed-user@example.com"]
+    assert res.data.otp is None
