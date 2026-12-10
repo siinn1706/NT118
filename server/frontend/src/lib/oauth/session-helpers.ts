@@ -1,31 +1,42 @@
 /**
- * Tiny helpers shared by the B7 P3 link/init + link/callback BFF routes.
+ * Session lookup shared by the OAuth link/init + link/callback BFF routes.
  *
- * The link flow runs while the user is already signed in: we need to read the
- * current `user_id` from the session JWT, attach it to the OAuth link state
- * cookie, then on callback verify the cookie matches the still-authenticated
- * session before posting to Core's `/v1/auth/oauth/links/attach`.
+ * The link flow runs while the user is already signed in: we need the
+ * current `user_id` to bind the OAuth link state cookie at init time, then on
+ * callback check it still matches before posting to Core's
+ * `/v1/auth/oauth/links/attach`. Core trusts the `user_id` the BFF sends there,
+ * so it must come from Core itself, never from the unverified JWT payload: a
+ * browser can hand-craft a session cookie carrying any `sub`.
  */
 import { NextRequest } from "next/server";
 import { SESSION_COOKIE_NAME } from "@/lib/bff-auth-cookie";
+import { readCoreSessionSnapshot } from "@/lib/bff-auth-session";
+import { fetchWithTimeout } from "@/lib/bff-fetch-utils";
+import { CORE_API_URL } from "@/lib/env";
+
+const AUTH_ME_TIMEOUT_MS = 5_000;
 
 /**
- * Decode the JWT `sub` claim from the session cookie.
- *
- * We verify the user is signed in by the *presence* of the cookie; the JWT
- * itself was minted by Core BE so the BFF only needs `sub` for routing.
- * Core re-validates everything on `/v1/auth/oauth/links/attach`.
+ * Resolve the signed-in user's id by asking Core `/v1/auth/me` with the
+ * session token. Returns null when there is no session, Core rejects the
+ * token, or Core cannot be reached.
  */
-export function getUserIdFromSession(req: NextRequest): string | null {
+export async function getVerifiedUserIdFromSession(req: NextRequest): Promise<string | null> {
   const token = req.cookies.get(SESSION_COOKIE_NAME)?.value;
   if (!token) return null;
-  const parts = token.split(".");
-  if (parts.length < 2) return null;
   try {
-    const payload = JSON.parse(
-      Buffer.from(parts[1], "base64url").toString("utf-8"),
-    ) as { sub?: string };
-    return typeof payload.sub === "string" && payload.sub.length > 0 ? payload.sub : null;
+    const res = await fetchWithTimeout(
+      `${CORE_API_URL}/v1/auth/me`,
+      {
+        method: "GET",
+        headers: { Authorization: `Bearer ${token}` },
+        cache: "no-store",
+      },
+      AUTH_ME_TIMEOUT_MS,
+    );
+    if (!res.ok) return null;
+    const userId = readCoreSessionSnapshot(await res.json())?.user_id;
+    return userId && userId.length > 0 ? userId : null;
   } catch {
     return null;
   }

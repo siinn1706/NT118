@@ -349,6 +349,9 @@ describe("OAuth route handlers", () => {
   });
 
   it("redirects GitHub link callback failures to the tunnel profile page without using Referer", async () => {
+    vi.spyOn(global, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ data: { id: "current-session-user" } }), { status: 200 }),
+    );
     const response = await githubLinkCallback(
       makeRequest(
         "https://healthos-dev.example.com/api/v1/auth/oauth/github/link/callback?code=oauth-code&state=expected-state",
