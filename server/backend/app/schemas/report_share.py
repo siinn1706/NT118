@@ -43,13 +43,31 @@ class ShareRecipient(BaseModel):
 class ShareReportRequest(BaseModel):
     report_id: str = Field(..., min_length=1, max_length=200)
     recipients: list[ShareRecipient] = Field(..., min_length=1, max_length=20)
-    channels: list[ShareChannelLiteral] = Field(..., min_length=1)
+    # One message goes out per recipient and channel, so a repeated channel or address would send it again.
+    channels: list[ShareChannelLiteral] = Field(..., min_length=1, max_length=3)
     message: Optional[str] = Field(default=None, max_length=2000)
     include_pdf: bool = False
     # `period` lets the backend re-render the report PDF; `locale` selects the
     # email / in-app / SMS language. Both default safely.
     period: str = Field(default="7d", pattern="^(7d|30d|90d)$")
     locale: str = Field(default="vi", pattern="^(vi|en)$")
+
+    @field_validator("channels")
+    @classmethod
+    def _dedupe_channels(cls, v: list[ShareChannelLiteral]) -> list[ShareChannelLiteral]:
+        return list(dict.fromkeys(v))
+
+    @field_validator("recipients")
+    @classmethod
+    def _dedupe_recipients(cls, v: list[ShareRecipient]) -> list[ShareRecipient]:
+        unique: dict[str, ShareRecipient] = {}
+        for recipient in v:
+            unique.setdefault(recipient.email.lower(), recipient)
+        return list(unique.values())
+
+    def message_count(self) -> int:
+        """Number of messages this request sends: one per recipient and channel."""
+        return len(self.recipients) * len(self.channels)
 
 
 class ShareResultItem(BaseModel):
