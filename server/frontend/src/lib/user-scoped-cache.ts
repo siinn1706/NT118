@@ -1,36 +1,13 @@
 /**
- * userScopedCacheKey — derive an authenticated user id from the session JWT
- * so every BFF Redis cache key is scoped to a single user.
+ * Per-session scope for BFF Redis cache keys.
  *
- * P0 fix: Previously many BFF routes used the literal string `"user"` as the
- * userId in cache keys, causing all users to share a single cached payload
- * (cross-user data collision). Always use this helper for user-scoped routes.
+ * The scope is a hash of the access token itself, never the token's `sub` claim. The BFF does not verify JWT
+ * signatures, so a hand-made session cookie could name any user and read, or overwrite, that user's cached data.
+ * A token hash cannot be produced without the token, and Core still decides whether the token is valid before
+ * anything is cached under it.
  */
-import { cookies } from "next/headers";
-import { SESSION_COOKIE_NAME } from "@/lib/bff-auth-cookie";
+import { createHash } from "node:crypto";
 
-/** Decode `sub` (or `user_id`) claim from the session JWT cookie. */
-export async function getAuthUserId(): Promise<string | null> {
-  try {
-    const store = await cookies();
-    const token = store.get(SESSION_COOKIE_NAME)?.value ?? null;
-    if (!token) return null;
-    const parts = token.split(".");
-    if (parts.length < 2) return null;
-    const payloadStr = parts[1].replace(/-/g, "+").replace(/_/g, "/");
-    const payload = JSON.parse(Buffer.from(payloadStr, "base64").toString()) as Record<string, unknown>;
-    const sub = payload.sub ?? payload.user_id;
-    return sub != null ? String(sub) : null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Resolve a stable per-user cache scope.
- * Falls back to the literal `"anon"` only when no session is present —
- * routes that require auth should bail with 401 before reaching here.
- */
-export async function getUserCacheScope(): Promise<string> {
-  return (await getAuthUserId()) ?? "anon";
+export function sessionCacheScope(token: string): string {
+  return `session:${createHash("sha256").update(token).digest("hex")}`;
 }
