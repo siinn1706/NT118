@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi, afterEach } from "vitest";
+import { createHash } from "node:crypto";
 import { NextRequest } from "next/server";
 
 const getBffAuthContextMock = vi.hoisted(() => vi.fn());
@@ -58,51 +59,48 @@ describe("GET /api/v1/analytics/gamification-summary — dual auth + cache", () 
     expect(options.headers.Authorization).toBe(`Bearer ${token}`);
   });
 
-  it("caches results only for user: principal (not tk: fallback)", async () => {
-    const userPrincipal = "user:user-123-uuid";
+  it("keys the cache by a hash of the token, not by the user id the token claims", async () => {
+    const token = "header.eyJzdWIiOiJ2aWN0aW0tdXNlciJ9.signature";
     getBffAuthContextMock.mockResolvedValue({
-      token: "some-jwt",
-      kind: "bearer",
-      principal: userPrincipal,
+      token,
+      kind: "cookie",
+      principal: "user:victim-user",
     });
     cacheGetMock.mockResolvedValue(null);
 
     fetchMock.mockResolvedValue(
-      new Response(JSON.stringify({ points: 50, level: 2 }), { status: 200 }),
+      new Response(JSON.stringify({ display_name: "Owner" }), { status: 200 }),
     );
 
     const req = new NextRequest("http://localhost/api/v1/analytics/gamification-summary");
     const { GET } = await import("@/app/api/v1/analytics/gamification-summary/route");
     const response = await GET(req);
 
+    const expectedScope = `session:${createHash("sha256").update(token).digest("hex")}`;
     expect(response.status).toBe(200);
-    expect(cacheGetMock).toHaveBeenCalledWith(
-      expect.stringContaining(userPrincipal),
-    );
-    expect(cacheSetMock).toHaveBeenCalled();
+    expect(cacheGetMock).toHaveBeenCalledWith(`${expectedScope}:gamification-summary`);
+    expect(cacheGetMock).not.toHaveBeenCalledWith(expect.stringContaining("victim-user"));
+    expect(cacheSetMock).toHaveBeenCalledWith(`${expectedScope}:gamification-summary`, expect.any(String), 300);
   });
 
-  it("skips cache for tk: (opaque token) principal", async () => {
-    const opaquePrincipal = "tk:abc12345";
+  it("does not cache the placeholder built when Core rejects the token", async () => {
     getBffAuthContextMock.mockResolvedValue({
-      token: "opaque-token",
-      kind: "bearer",
-      principal: opaquePrincipal,
+      token: "forged-token",
+      kind: "cookie",
+      principal: "user:victim-user",
     });
+    cacheGetMock.mockResolvedValue(null);
 
-    fetchMock.mockResolvedValue(
-      new Response(JSON.stringify({ points: 75 }), { status: 200 }),
-    );
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ detail: "Invalid token" }), { status: 401 }));
 
     const req = new NextRequest("http://localhost/api/v1/analytics/gamification-summary");
     const { GET } = await import("@/app/api/v1/analytics/gamification-summary/route");
     await GET(req);
 
-    expect(cacheGetMock).not.toHaveBeenCalled();
     expect(cacheSetMock).not.toHaveBeenCalled();
   });
 
-  it("returns cached result when available for user: principal", async () => {
+  it("returns the cached result for the same token", async () => {
     const userPrincipal = "user:cached-user";
     getBffAuthContextMock.mockResolvedValue({
       token: "cached-jwt",

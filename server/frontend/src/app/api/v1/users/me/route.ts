@@ -17,22 +17,9 @@ import {
   SESSION_COOKIE_SECURE,
 } from "@/lib/bff-auth-cookie";
 import { coreProxy } from "@/lib/core-api-proxy";
+import { getBffAuthContext } from "@/lib/bff-auth-context";
 import { cacheDel, cacheKey } from "@/lib/redis-cache";
-
-/** Decode userId from the session cookie for cache invalidation. */
-async function getUserIdFromCookie(): Promise<string | null> {
-  try {
-    const { cookies } = await import("next/headers");
-    const { SESSION_COOKIE_NAME } = await import("@/lib/bff-auth-cookie");
-    const token = (await cookies()).get(SESSION_COOKIE_NAME)?.value ?? null;
-    if (!token) return null;
-    const payloadStr = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
-    const payload = JSON.parse(Buffer.from(payloadStr, "base64").toString());
-    return (payload.sub ?? payload.user_id ?? null) as string | null;
-  } catch {
-    return null;
-  }
-}
+import { sessionCacheScope } from "@/lib/user-scoped-cache";
 
 export async function GET(req: NextRequest) {
   return coreProxy(req, "/v1/users/me");
@@ -61,10 +48,11 @@ export async function DELETE(req: NextRequest) {
 }
 
 export async function PATCH(req: NextRequest) {
-  // Invalidate gamification-summary cache so progress page picks up new height/weight
-  const userId = await getUserIdFromCookie();
-  if (userId) {
-    await cacheDel(cacheKey(userId, "gamification-summary", {}));
+  // Invalidate gamification-summary cache so progress page picks up new height/weight.
+  // The key must match the one the summary route writes: cookie or bearer token, scoped by token hash.
+  const { token } = await getBffAuthContext(req);
+  if (token) {
+    await cacheDel(cacheKey(sessionCacheScope(token), "gamification-summary", {}));
   }
 
   const upstream = await coreProxy(req, "/v1/users/me", { method: "PATCH" });
