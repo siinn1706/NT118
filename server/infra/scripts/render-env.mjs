@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
@@ -321,6 +322,35 @@ export function applyEnvDefaults(env) {
     }
   }
   return base;
+}
+
+// Signing secrets whose example value is public. Anyone who reaches a stack running with them, for example through
+// the dev tunnel, can mint its sessions, so a placeholder or empty value is replaced with a random one.
+export const GENERATED_SECRET_KEYS = ["SECRET_KEY", "BFF_SHARED_SECRET"];
+
+function randomSecret() {
+  return randomBytes(32).toString("base64url");
+}
+
+/**
+ * Returns the master env text with each GENERATED_SECRET_KEYS entry that is empty or still a placeholder set to a
+ * fresh random value, and the keys that were replaced. Every other line is kept as it was.
+ */
+export function replacePlaceholderSecrets(masterText, generate = randomSecret) {
+  const env = parseDotenv(masterText);
+  const replaced = [];
+  let text = masterText;
+  for (const key of GENERATED_SECRET_KEYS) {
+    const value = String(env[key] ?? "");
+    if (value && !PLACEHOLDER_PATTERN.test(value)) continue;
+    const line = `${key}=${generate()}`;
+    const existing = new RegExp(`^[ \\t]*(?:export[ \\t]+)?${key}[ \\t]*=.*$`, "m");
+    text = existing.test(text)
+      ? text.replace(existing, line)
+      : `${text}${text === "" || text.endsWith("\n") ? "" : "\n"}${line}\n`;
+    replaced.push(key);
+  }
+  return { text, replaced };
 }
 
 export function parseDotenv(text) {
@@ -750,8 +780,22 @@ function main() {
     throw new Error(`Master env file not found: ${args.master}`);
   }
   const targetNames = resolveTargetNames(args.target);
-  const env = parseDotenv(fs.readFileSync(args.master, "utf8"));
-  validateEnv(env, targetNames, { requireProdValidation: args.target === "prod" || args.target === "compose-prod" });
+  const requireProdValidation = args.target === "prod" || args.target === "compose-prod";
+  let masterText = fs.readFileSync(args.master, "utf8");
+  // Production keeps failing validation on placeholders instead: its secrets are set on purpose, not generated.
+  if (!args.check && !requireProdValidation) {
+    const { text, replaced } = replacePlaceholderSecrets(masterText);
+    if (replaced.length > 0) {
+      writeRenderedFile({ absolutePath: args.master, content: text });
+      masterText = text;
+      console.log(
+        `[GENERATED] ${replaced.join(", ")} in ${path.relative(args.root, args.master)}: the public placeholder was `
+          + "replaced with a random value. Existing sessions end; sign in again on every device.",
+      );
+    }
+  }
+  const env = parseDotenv(masterText);
+  validateEnv(env, targetNames, { requireProdValidation });
   const rendered = renderTargets(env, targetNames, args.root);
 
   if (args.check) {

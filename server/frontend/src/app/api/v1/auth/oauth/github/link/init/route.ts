@@ -8,7 +8,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { generateState } from "@/lib/oauth/pkce";
 import { getGitHubAuthUrl } from "@/lib/oauth/github";
-import { getUserIdFromSession } from "@/lib/oauth/session-helpers";
+import { getVerifiedUserIdFromSession } from "@/lib/oauth/session-helpers";
 import {
   buildLocalizedAppUrl,
   buildOAuthCallbackUrl,
@@ -30,7 +30,7 @@ export async function GET(request: NextRequest) {
     },
     [process.env.OAUTH_GITHUB_LINK_CALLBACK_URL, process.env.OAUTH_GITHUB_CALLBACK_URL, process.env.NEXT_PUBLIC_APP_URL],
   );
-  const userId = getUserIdFromSession(request);
+  const userId = await getVerifiedUserIdFromSession(request);
   if (!userId) {
     return NextResponse.redirect(
       buildLocalizedAppUrl(context, "/login", { from: "/dashboard/profile" }),

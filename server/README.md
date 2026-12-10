@@ -191,6 +191,7 @@ docker compose --env-file infra/docker/.env.dev -f infra/docker/docker-compose.d
 .\start_infra.bat        # Postgres, Redis, MinIO
 .\start_BE.bat           # FastAPI backend
 .\start_queue_worker.bat # Backend Celery worker for async jobs, including meal analysis
+.\start_queue_beat.bat   # Celery beat (exactly one): reminders, medication pauses, account purge, cleanup
 .\start_ai_worker.bat    # AI worker (required for meal photo analysis)
 .\start_FE.bat           # Next.js frontend
 ```

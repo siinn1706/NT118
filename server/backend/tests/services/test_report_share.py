@@ -227,3 +227,56 @@ def test_schema_request_defaults_and_channel_literal():
     assert req.period == "7d" and req.locale == "vi" and req.include_pdf is False
     with pytest.raises(ValueError):
         _request(channels=["pager"])
+
+
+def test_schema_drops_repeated_channels_and_recipients():
+    req = _request(
+        recipients=[
+            ShareRecipient(name="Mom", email="Mom@Example.com"),
+            ShareRecipient(name="Mom again", email="mom@example.com"),
+            ShareRecipient(name="Dad", email="dad@example.com"),
+        ],
+        channels=["email", "sms", "email"],
+    )
+    assert req.channels == ["email", "sms"]
+    assert [r.name for r in req.recipients] == ["Mom", "Dad"]
+    assert req.message_count() == 4
+
+
+def test_schema_rejects_more_than_three_channels():
+    with pytest.raises(ValueError):
+        _request(channels=["email"] * 4)
+
+
+# ── rate limit ───────────────────────────────────────────────────────────
+
+class _FakeCounterRedis:
+    def __init__(self):
+        self.values: dict[str, int] = {}
+        self.ttls: dict[str, int] = {}
+
+    async def incrby(self, key, amount):
+        self.values[key] = self.values.get(key, 0) + amount
+        return self.values[key]
+
+    async def expire(self, key, seconds):
+        self.ttls[key] = seconds
+
+    async def ttl(self, key):
+        return self.ttls.get(key, -1)
+
+
+def test_share_rate_limit_counts_messages_not_only_requests():
+    from app.api.v1.endpoints import reports as reports_endpoints
+    from app.exceptions import ApiException
+
+    redis = _FakeCounterRedis()
+    user_id = uuid.uuid4()
+
+    # Three full requests (20 recipients x 3 channels = 60 messages) would pass a requests-only limit.
+    asyncio.run(reports_endpoints._enforce_share_rate_limit(redis, user_id, 60))
+    with pytest.raises(ApiException) as exc:
+        asyncio.run(reports_endpoints._enforce_share_rate_limit(redis, user_id, 1))
+
+    assert exc.value.status_code == 429
+    assert redis.ttls[f"rate:reports.share.messages:{user_id}"] == 3600

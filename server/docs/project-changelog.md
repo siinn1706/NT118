@@ -8,6 +8,14 @@
 
 ### Fixed
 
+#### Security and Scheduler Fixes from the Codebase Review (2026-12-10)
+- **OAuth account linking**: Link init and callback now confirm the session with Core `/v1/auth/me` instead of decoding the session JWT unverified, so a forged cookie can no longer attach a provider to another account.
+- **Debug OTP echo**: With `DEBUG=true` and no SMTP, Core returns the OTP only to direct local requests; requests relayed by a tunnel or proxy, and requests whose email was sent, never receive the code.
+- **Public placeholder secrets**: `sync-env` (non-production targets) replaces an empty or placeholder `SECRET_KEY` and `BFF_SHARED_SECRET` in `infra/env/.env.master` with random values. Existing sessions end once, so every device signs in again.
+- **Analytics cache**: BFF analytics caches are keyed by a hash of the session token instead of the unverified user id claim, and Core failures are no longer cached.
+- **Report sharing**: At most 3 distinct channels, duplicate recipients dropped, and a budget of 60 messages per user per hour on top of 10 shares per hour.
+- **Celery beat runs**: Compose dev and prod gain a single `queue-beat` service, and `start_ALL.bat` / `start_queue_beat.bat` start it on the host, so the periodic jobs in `backend/app/tasks/__init__.py` now run. With beat live, the reminder materializer no longer re-creates a snoozed dose, and the account purge anonymizes audit rows for real, one savepoint per user.
+
 #### Mobile Android Native Physical Device Metro Host (2026-06-30)
 - **Physical dev-client Metro load fixed**: `npm run android:native` now injects `REACT_NATIVE_PACKAGER_HOSTNAME=127.0.0.1` for physical USB devices when no Metro host/proxy override exists, so Expo dev-client loads Metro through ADB reverse instead of timing out on the LAN URL.
 - **LAN API contract preserved**: Physical-device public API/WS/web env checks still require LAN-reachable BFF/Core/web URLs; only the Metro packager URL uses USB loopback.
