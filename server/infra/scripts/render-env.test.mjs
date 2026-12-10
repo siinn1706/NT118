@@ -8,6 +8,7 @@ import test from "node:test";
 import {
   assertPublicKeyIsSafe,
   parseDotenv,
+  replacePlaceholderSecrets,
   renderTargets,
   resolveTargetNames,
   stringifyEnvValue,
@@ -389,4 +390,38 @@ test("mobile production render preserves HTTPS and WSS values", () => {
   assert.match(mobile.content, /^EXPO_PUBLIC_CORE_WS_URL=wss:\/\/api\.healthos\.test$/m);
   assert.match(mobile.content, /^EXPO_PUBLIC_WEB_APP_URL=https:\/\/healthos\.test$/m);
   assert.match(mobile.content, /^EXPO_PUBLIC_MOBILE_OAUTH_REDIRECT_URI=https:\/\/healthos\.test\/auth\/oauth\/mobile-callback$/m);
+});
+
+test("replaces placeholder and empty signing secrets and keeps every other line", () => {
+  const master = [
+    "# App",
+    "SECRET_KEY=dev-secret-key-change-in-production-min-32-chars",
+    "BFF_SHARED_SECRET=",
+    "SMTP_PASSWORD=dev-secret-stays",
+    "",
+  ].join("\r\n");
+  let counter = 0;
+  const { text, replaced } = replacePlaceholderSecrets(master, () => `generated-${++counter}`);
+
+  assert.deepEqual(replaced, ["SECRET_KEY", "BFF_SHARED_SECRET"]);
+  assert.equal(
+    text,
+    ["# App", "SECRET_KEY=generated-1", "BFF_SHARED_SECRET=generated-2", "SMTP_PASSWORD=dev-secret-stays", ""].join("\r\n"),
+  );
+});
+
+test("keeps signing secrets that were already set", () => {
+  const master = "SECRET_KEY=Zq3v9xR2mK8pL5tW1yB7nC4hD6fG0jA3sE9uI2oP\nBFF_SHARED_SECRET=Hk7Pq2Wm9Xr4Tz8Lb3Nc6Vd1Fg5Jy0Sa\n";
+  const { text, replaced } = replacePlaceholderSecrets(master, () => "unused");
+
+  assert.deepEqual(replaced, []);
+  assert.equal(text, master);
+});
+
+test("appends a signing secret that is missing from the master env", () => {
+  const { text, replaced } = replacePlaceholderSecrets("SECRET_KEY=Zq3v9xR2mK8pL5tW1yB7nC4hD6fG0jA3sE9uI2oP", () => "fresh");
+
+  assert.deepEqual(replaced, ["BFF_SHARED_SECRET"]);
+  assert.equal(text, "SECRET_KEY=Zq3v9xR2mK8pL5tW1yB7nC4hD6fG0jA3sE9uI2oP\nBFF_SHARED_SECRET=fresh\n");
+  assert.equal(parseDotenv(text).BFF_SHARED_SECRET, "fresh");
 });
