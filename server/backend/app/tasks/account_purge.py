@@ -33,6 +33,8 @@ from app.tasks import celery_app
 
 logger = logging.getLogger(__name__)
 
+_REDACTED_DETAIL_KEYS = ("email", "username", "ip_address")
+
 
 def _safe_delete(bucket: str | None, key: str | None) -> bool:
     if not bucket or not key:
@@ -136,6 +138,25 @@ def _purge_user_blobs(db, user_id) -> int:
     return deleted
 
 
+def _anonymize_audit_logs(db, user: User) -> str:
+    """Redact the user's identifiers from their audit rows and return the email hash that replaces them.
+
+    `details` is a plain JSONB column, so editing the loaded dict in place would not be persisted: each row
+    gets a new dict. The request IP and user agent live in their own columns and are cleared too.
+    """
+    email_hash = hashlib.sha256(user.email.lower().encode("utf-8")).hexdigest()
+    logs = db.execute(select(AuditLog).where(AuditLog.user_id == user.id)).scalars().all()
+    for log in logs:
+        details = log.details if isinstance(log.details, dict) else {}
+        redacted = {key: "[redacted]" if key in _REDACTED_DETAIL_KEYS else value for key, value in details.items()}
+        redacted["email_hash"] = email_hash
+        log.details = redacted
+        log.ip_address = None
+        log.user_agent = None
+    db.flush()
+    return email_hash
+
+
 @celery_app.task(name="app.tasks.account_purge.purge_expired_accounts")
 def purge_expired_accounts() -> dict:
     purged = 0
@@ -151,48 +172,32 @@ def purge_expired_accounts() -> dict:
         ).scalars().all()
         for user in users:
             try:
-                # B7 review P1-3 — wipe owned MinIO objects BEFORE the FK
-                # cascade, so the bytes are gone even if a downstream cascade
-                # delete strips the row pointers. Failures here are logged
-                # but don't block the purge — the row removal still proceeds
-                # so we don't loop on a permanently-stuck user.
-                blobs_deleted += _purge_user_blobs(db, user.id)
+                # A savepoint per user: a failure rolls back this user only, never the users purged
+                # earlier in the same run, whose blobs are already gone.
+                with db.begin_nested():
+                    user_blobs = _purge_user_blobs(db, user.id)
+                    blobs_deleted += user_blobs
+                    email_hash = _anonymize_audit_logs(db, user)
 
-                # Anonymize audit logs.
-                logs = db.execute(
-                    select(AuditLog).where(AuditLog.user_id == user.id)
-                ).scalars().all()
-                email_hash = hashlib.sha256(user.email.lower().encode("utf-8")).hexdigest()
-                for log in logs:
-                    details = log.details or {}
-                    if isinstance(details, dict):
-                        for k in ("email", "username", "ip_address"):
-                            if k in details:
-                                details[k] = "[redacted]"
-                        details["email_hash"] = email_hash
-                        log.details = details
-                db.flush()
+                    # Final audit row — no user_id, just the hash.
+                    final_log = AuditLog(
+                        user_id=None,
+                        event_type=AuditEventTypeEnum.ACCOUNT_PURGED,
+                        details={
+                            "email_hash": email_hash,
+                            "purged_at": now.isoformat(),
+                            "blobs_deleted": user_blobs,
+                        },
+                    )
+                    db.add(final_log)
 
-                # Final audit row — no user_id, just the hash.
-                final_log = AuditLog(
-                    user_id=None,
-                    event_type=AuditEventTypeEnum.ACCOUNT_PURGED,
-                    details={
-                        "email_hash": email_hash,
-                        "purged_at": now.isoformat(),
-                        "blobs_deleted": blobs_deleted,
-                    },
-                )
-                db.add(final_log)
-
-                # Hard delete; FK cascades take care of owned table rows.
-                db.delete(user)
-                db.flush()
+                    # Hard delete; FK cascades take care of owned table rows.
+                    db.delete(user)
+                    db.flush()
                 purged += 1
                 record_account_purge("purged")
             except Exception:  # noqa: BLE001
                 logger.exception("Failed to purge user %s", user.id)
-                db.rollback()
                 skipped += 1
                 record_account_purge("skipped")
     # We don't have per-user byte totals from `_purge_user_blobs` (it returns
