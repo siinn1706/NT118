@@ -7,7 +7,7 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { exchangeGoogleCodeForToken, getGoogleUserInfo } from "@/lib/oauth/google";
-import { getUserIdFromSession } from "@/lib/oauth/session-helpers";
+import { getVerifiedUserIdFromSession } from "@/lib/oauth/session-helpers";
 import { CORE_API_URL } from "@/lib/env";
 import { isCoreUpstreamUnreachable } from "@/lib/core-upstream-errors";
 import { buildSignedBffOAuthProfile } from "@/lib/oauth/bff-exchange-signature";
@@ -47,7 +47,7 @@ export async function GET(request: NextRequest) {
   const state = url.searchParams.get("state");
   const error = url.searchParams.get("error");
 
-  const sessionUserId = getUserIdFromSession(request);
+  const sessionUserId = await getVerifiedUserIdFromSession(request);
   if (!sessionUserId) {
     // The user signed out mid-flow; nothing to attach to.
     return profileRedirect(context, { link_error: "auth_required" });
