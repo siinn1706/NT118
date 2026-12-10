@@ -141,7 +141,7 @@ services:
       retries: 10
 
   # â”€â”€â”€ Queue Worker (canonical backend task worker) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-  queue-worker:
+  queue-worker: &queue-worker
     <<: *default-logging
     build:
       context: ../../backend
@@ -172,6 +172,16 @@ services:
     volumes:
       - ../../backend:/app
     command: celery -A app.tasks:celery_app worker --loglevel=info --pool=solo
+
+  # Celery beat: enqueues the periodic jobs in app/tasks/__init__.py (reminders, medication pauses, account
+  # purge, blob cleanup). Exactly one instance may run, or every job is enqueued twice; never scale it.
+  queue-beat:
+    <<: *queue-worker
+    depends_on:
+      redis:
+        condition: service_healthy
+    # The schedule file lives in /tmp so it never lands in the bind-mounted source tree.
+    command: celery -A app.tasks:celery_app beat --loglevel=info --schedule /tmp/celerybeat-schedule
 
   # â”€â”€â”€ AI Worker â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   ai-worker:

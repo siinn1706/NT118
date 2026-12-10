@@ -15,6 +15,7 @@ This guide maps old startup workflows to the current standardized scripts.
 | `start_BE.bat` | `infra/scripts/start_be.ps1` | Runs `python -m alembic upgrade head` then FastAPI on port 8000 |
 | `start_ai_worker.bat` | `infra/scripts/start_ai_worker.ps1` | Starts AI worker on port 8001 |
 | `start_queue_worker.bat` | `infra/scripts/start_queue_worker.ps1` | Starts Celery worker |
+| `start_queue_beat.bat` | `infra/scripts/start_queue_beat.ps1` | Starts the single Celery beat that enqueues periodic jobs |
 | `start_notification.bat` | `infra/scripts/start_notification.ps1` | Starts notification service on port 8002 |
 | `start_infra.bat` | `infra/scripts/start_infra.ps1` | Starts infra (Postgres, Redis, MinIO) |
 | `start_ALL.bat` | `infra/scripts/start_all.ps1` | Orchestrates full stack: infra + BE + FE + AI + queue + notification |

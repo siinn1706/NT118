@@ -11,7 +11,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { generateCodeChallenge, generateCodeVerifier, generateNonce, generateState } from "@/lib/oauth/pkce";
 import { getGoogleAuthUrl } from "@/lib/oauth/google";
-import { getUserIdFromSession } from "@/lib/oauth/session-helpers";
+import { getVerifiedUserIdFromSession } from "@/lib/oauth/session-helpers";
 import {
   buildLocalizedAppUrl,
   buildOAuthCallbackUrl,
@@ -33,7 +33,7 @@ export async function GET(request: NextRequest) {
     },
     [process.env.OAUTH_GOOGLE_LINK_CALLBACK_URL, process.env.OAUTH_GOOGLE_CALLBACK_URL, process.env.NEXT_PUBLIC_APP_URL],
   );
-  const userId = getUserIdFromSession(request);
+  const userId = await getVerifiedUserIdFromSession(request);
   if (!userId) {
     return NextResponse.redirect(
       buildLocalizedAppUrl(context, "/login", { from: "/dashboard/profile" }),

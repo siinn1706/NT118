@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getBffAuthContext } from "@/lib/bff-auth-context";
 import { cacheGet, cacheSet, cacheKey } from "@/lib/redis-cache";
+import { sessionCacheScope } from "@/lib/user-scoped-cache";
 
 import { CORE_API_URL } from "@/lib/env";
 
@@ -22,15 +23,10 @@ export async function GET(req: NextRequest) {
     );
   }
 
-  // Only cache when principal is user-bucketed (JWT-derived). Opaque-token fallback
-  // (tk: prefix, 32-bit collision space) skips cache to prevent cross-user bleed.
-  const allowCache = ctx.principal?.startsWith("user:") ?? false;
-  const ck = allowCache ? cacheKey(ctx.principal!, "gamification-summary", {}) : null;
-  if (ck) {
-    const cached = await cacheGet(ck);
-    if (cached) {
-      return NextResponse.json(JSON.parse(cached));
-    }
+  const ck = cacheKey(sessionCacheScope(ctx.token), "gamification-summary", {});
+  const cached = await cacheGet(ck);
+  if (cached) {
+    return NextResponse.json(JSON.parse(cached));
   }
 
   const profileRes = await coreFetch("/v1/users/me", ctx.token);
@@ -81,6 +77,7 @@ export async function GET(req: NextRequest) {
     recentUnlocked: [],
   };
 
-  if (ck) await cacheSet(ck, JSON.stringify(response), 300);
+  // A placeholder built after Core rejected the token or failed must not be served from cache afterwards.
+  if (profileRes !== null) await cacheSet(ck, JSON.stringify(response), 300);
   return NextResponse.json(response);
 }

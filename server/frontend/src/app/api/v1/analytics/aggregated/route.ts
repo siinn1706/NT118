@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { SESSION_COOKIE_NAME } from "@/lib/bff-auth-cookie";
 import { cacheGet, cacheSet, cacheKey } from "@/lib/redis-cache";
-import { getUserCacheScope } from "@/lib/user-scoped-cache";
+import { sessionCacheScope } from "@/lib/user-scoped-cache";
 import { CORE_API_URL } from "@/lib/env";
 
 async function getToken(): Promise<string | null> {
@@ -43,9 +43,13 @@ export async function GET(req: NextRequest) {
     );
   }
 
-  // P0 fix — scope cache key to authenticated user id (was the literal "user").
-  const userId = await getUserCacheScope();
-  const ck = cacheKey(userId, "aggregated", { metricType, period, dateFrom: dateFrom ?? "", dateTo: dateTo ?? "" });
+  // Scoped to this session token; see sessionCacheScope for why the user id claim is not used.
+  const ck = cacheKey(sessionCacheScope(token), "aggregated", {
+    metricType,
+    period,
+    dateFrom: dateFrom ?? "",
+    dateTo: dateTo ?? "",
+  });
   const cached = await cacheGet(ck);
   if (cached) {
     return NextResponse.json(JSON.parse(cached));
@@ -75,7 +79,8 @@ export async function GET(req: NextRequest) {
     // This makes the BFF resilient to BE-side data issues (e.g. empty user data for this metric).
     if (beRes.status === 404 || beRes.status >= 500) {
       const result = await aggregateClientSide(token, metricType, period, dateFrom, dateTo);
-      await cacheSet(ck, JSON.stringify(result), 300);
+      // An upstream failure (including a rejected token) must not be served from cache afterwards.
+      if (!("error" in result)) await cacheSet(ck, JSON.stringify(result), 300);
       return NextResponse.json(result);
     }
 

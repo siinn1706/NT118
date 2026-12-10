@@ -52,6 +52,14 @@ def materialize_reminders_horizon() -> dict:
                 continue
             if not slots:
                 continue
+            # Only top up slots that are still ahead. Every slot is materialized days in advance, so a past slot
+            # with no row is one whose row moved: snoozing rewrites `scheduled_at` to the snooze time, and
+            # re-inserting the original slot would fire a second, already-due reminder for the same dose.
+            now_utc = datetime.datetime.now(datetime.timezone.utc)
+            slots = [s for s in slots if s >= now_utc]
+            if not slots:
+                reminder.next_occurrence_at = None
+                continue
             existing = set(
                 row[0]
                 for row in db.execute(
@@ -72,13 +80,8 @@ def materialize_reminders_horizon() -> dict:
                     )
                 )
                 inserted += 1
-            # B7 review P2-3 — denormalized pointer must never be in the past.
-            # Filter to future slots before `min(...)`; if all slots are past
-            # (e.g. a `once` reminder whose start_date already elapsed and is
-            # waiting for the user to mark it done), leave the pointer NULL.
-            now_utc = datetime.datetime.now(datetime.timezone.utc)
-            future_slots = [s for s in slots if s >= now_utc]
-            reminder.next_occurrence_at = min(future_slots) if future_slots else None
+            # The denormalized pointer must never be in the past; `slots` holds future slots only.
+            reminder.next_occurrence_at = min(slots)
     return {"reminders": swept, "occurrences_inserted": inserted}
 
 

@@ -59,26 +59,45 @@ async def _enforce_pdf_rate_limit(redis: Redis, user_id: uuid.UUID) -> None:
         )
 
 
-# Report sharing sends email to arbitrary external addresses, so it is a spam
-# vector — cap it per user the same way as the PDF export.
+# Report sharing sends email and SMS to arbitrary external addresses through the SMTP account and SMS
+# provider that SOS and OTP also use, so it is a spam vector. Cap both the requests and the messages they
+# send, per user and per hour: a provider that suspends the account for spam also stops SOS and OTP.
 _SHARE_RATE_LIMIT_KEY = "rate:reports.share:{user_id}"
 _SHARE_RATE_LIMIT_MAX = 10
-_SHARE_RATE_LIMIT_WINDOW_S = 60 * 60  # 10 shares per rolling hour per user
+_SHARE_MESSAGE_LIMIT_KEY = "rate:reports.share.messages:{user_id}"
+_SHARE_MESSAGE_LIMIT_MAX = 60
+_SHARE_RATE_LIMIT_WINDOW_S = 60 * 60
 
 
-async def _enforce_share_rate_limit(redis: Redis, user_id: uuid.UUID) -> None:
-    key = _SHARE_RATE_LIMIT_KEY.format(user_id=user_id)
-    current = await redis.incr(key)
-    if current == 1:
+async def _consume_hourly_budget(redis: Redis, key: str, amount: int, limit: int, message: str) -> None:
+    current = await redis.incrby(key, amount)
+    if current == amount:
         await redis.expire(key, _SHARE_RATE_LIMIT_WINDOW_S)
-    if current > _SHARE_RATE_LIMIT_MAX:
+    if current > limit:
         ttl = await redis.ttl(key)
         raise ApiException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             code="RATE_LIMITED",
-            message=f"You can share at most {_SHARE_RATE_LIMIT_MAX} reports per hour.",
-            details={"retry_after_s": max(60, int(ttl) if ttl else _SHARE_RATE_LIMIT_WINDOW_S)},
+            message=message,
+            details={"retry_after_s": max(60, int(ttl) if ttl and ttl > 0 else _SHARE_RATE_LIMIT_WINDOW_S)},
         )
+
+
+async def _enforce_share_rate_limit(redis: Redis, user_id: uuid.UUID, message_count: int) -> None:
+    await _consume_hourly_budget(
+        redis,
+        _SHARE_RATE_LIMIT_KEY.format(user_id=user_id),
+        1,
+        _SHARE_RATE_LIMIT_MAX,
+        f"You can share at most {_SHARE_RATE_LIMIT_MAX} reports per hour.",
+    )
+    await _consume_hourly_budget(
+        redis,
+        _SHARE_MESSAGE_LIMIT_KEY.format(user_id=user_id),
+        message_count,
+        _SHARE_MESSAGE_LIMIT_MAX,
+        f"You can send at most {_SHARE_MESSAGE_LIMIT_MAX} report messages per hour.",
+    )
 
 router = APIRouter(prefix="/reports", tags=["Reports"])
 _LOGGER = logging.getLogger(__name__)
@@ -165,7 +184,7 @@ async def share_report_endpoint(
     db: Annotated[AsyncSession, Depends(get_db)],
     redis: Annotated[Redis, Depends(get_redis)],
 ) -> ShareReportResponse:
-    await _enforce_share_rate_limit(redis, current_user.id)
+    await _enforce_share_rate_limit(redis, current_user.id, body.message_count())
     results = await report_share_svc.share_report(db, current_user, body)
     await db.commit()
     return ShareReportResponse(data=results)
