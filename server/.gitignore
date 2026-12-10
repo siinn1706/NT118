@@ -99,6 +99,7 @@ infra/data/
 /.data
 /.husky
 /backend/.venv
+/backend/celerybeat-schedule*
 /_design
 /.codex
 .repomixignore

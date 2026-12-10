@@ -28,3 +28,20 @@ test("docker queue workers use the backend Celery app entrypoint", () => {
   assert.doesNotMatch(devCompose, /app\.tasks\.celery_app/);
   assert.doesNotMatch(prodCompose, /app\.tasks\.celery_app/);
 });
+
+test("every runtime starts exactly one Celery beat next to the queue worker", () => {
+  const beatCommand = /command: celery -A app\.tasks:celery_app beat --loglevel=info --schedule \/tmp\/celerybeat-schedule/g;
+  for (const composeFile of ["infra/docker/docker-compose.dev.yml", "infra/docker/docker-compose.prod.yml"]) {
+    const compose = read(composeFile);
+    assert.equal(compose.match(/^  queue-beat:$/gm)?.length, 1, composeFile);
+    assert.equal(compose.match(beatCommand)?.length, 1, composeFile);
+  }
+
+  const beatScript = read("infra/scripts/start_queue_beat.ps1");
+  assert.match(beatScript, /-StartCommand "celery -A app\.tasks:celery_app beat --loglevel=info --schedule celerybeat-schedule"/);
+  assert.match(beatScript, /-SkipInstall -CheckOnly:\$CheckOnly/);
+
+  const startAll = read("infra/scripts/start_all.ps1");
+  assert.match(startAll, /queue = @\("queue-worker", "queue-beat"\)/);
+  assert.match(startAll, /Invoke-LocalScript -Component "queue-beat" -ScriptName "start_queue_beat\.ps1"/);
+});
