@@ -129,7 +129,7 @@ function Invoke-DockerComponents {
         be = @("core-be")
         fe = @("frontend")
         ai = @("ai-worker")
-        queue = @("queue-worker")
+        queue = @("queue-worker", "queue-beat")
         notification = @("notification")
     }
 
@@ -295,7 +295,10 @@ try {
                     "be" { Invoke-LocalScript -Component "be" -ScriptName "start_be.ps1" -ExtraParams @{ Mode = "local" } }
                     "fe" { Invoke-LocalScript -Component "fe" -ScriptName "start_fe.ps1" }
                     "ai" { Invoke-LocalScript -Component "ai" -ScriptName "start_ai_worker.ps1" }
-                    "queue" { Invoke-LocalScript -Component "queue" -ScriptName "start_queue_worker.ps1" }
+                    "queue" {
+                        Invoke-LocalScript -Component "queue" -ScriptName "start_queue_worker.ps1"
+                        Invoke-LocalScript -Component "queue-beat" -ScriptName "start_queue_beat.ps1"
+                    }
                     "notification" { Invoke-LocalScript -Component "notification" -ScriptName "start_notification.ps1" }
                 }
             }

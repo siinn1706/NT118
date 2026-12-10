@@ -118,7 +118,7 @@
       timeout: 5s
       retries: 10
 
-  queue-worker:
+  queue-worker: &queue-worker
     build:
       context: ../../backend
       dockerfile: Dockerfile
@@ -147,6 +147,15 @@
       ai-worker:
         condition: service_healthy
     command: celery -A app.tasks:celery_app worker --loglevel=info
+
+  # Celery beat: enqueues the periodic jobs in app/tasks/__init__.py (reminders, medication pauses, account
+  # purge, blob cleanup). Exactly one instance may run, or every job is enqueued twice; never scale it.
+  queue-beat:
+    <<: *queue-worker
+    depends_on:
+      redis:
+        condition: service_healthy
+    command: celery -A app.tasks:celery_app beat --loglevel=info --schedule /tmp/celerybeat-schedule
 
   ai-worker:
     build:
