@@ -9,8 +9,6 @@ import android.content.Intent
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -61,16 +59,7 @@ class CoachNotifier @Inject constructor(
                 nextDoseAtMs = nextDoseAtMs(nowMs),
                 log = NotificationLog(),
             )
-            var decision = NudgeDecision.SIGNED_OUT
-            store.dataStore.edit { stored ->
-                val log = stored[LOG_KEY]?.let(::decodeLog) ?: NotificationLog()
-                decision = NudgePolicy.decide(base.copy(log = log))
-                if (decision == NudgeDecision.SEND) {
-                    val updated = NudgePolicy.record(log, NudgePolicy.dayKey(base), nudge.moment, nowMs)
-                    stored[LOG_KEY] = json.encodeToString(NotificationLog.serializer(), updated)
-                }
-            }
-            if (decision == NudgeDecision.SEND) post(nudge, spec)
+            if (NotificationLogStore.claim(store.dataStore, json, base) == NudgeDecision.SEND) post(nudge, spec)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -176,15 +165,11 @@ class CoachNotifier @Inject constructor(
         }
     }
 
-    private fun decodeLog(raw: String): NotificationLog? =
-        runCatching { json.decodeFromString(NotificationLog.serializer(), raw) }.getOrNull()
-
     companion object {
         private const val TAG = "CoachNotifier"
         private const val ID_BASE = 7400
         private const val MEAL_REQUEST_OFFSET = 100
         private const val ACTION_REQUEST_FACTOR = 1000
-        private val LOG_KEY = stringPreferencesKey("notification_log")
 
         fun notificationId(moment: CoachMoment): Int = ID_BASE + moment.ordinal
     }
