@@ -15,7 +15,6 @@ import javax.inject.Singleton
 
 data class CachedDashboard(
     val summary: DashboardSummaryDto?,
-    val aiAdvice: DashboardAiAdviceDto?,
     val exercises: List<ExerciseSuggestionDto>,
     val vitals: List<ExtendedVitalPointDto>,
     val updatedAtMs: Long,
@@ -32,9 +31,6 @@ class HomeRepository @Inject constructor(
             CachedDashboard(
                 summary = it.summaryJson?.let { raw ->
                     runCatching { json.decodeFromString(DashboardSummaryDto.serializer(), raw) }.getOrNull()
-                },
-                aiAdvice = it.aiAdviceJson?.let { raw ->
-                    runCatching { json.decodeFromString(DashboardAiAdviceDto.serializer(), raw) }.getOrNull()
                 },
                 exercises = it.exercisesJson?.let { raw ->
                     runCatching {
@@ -53,18 +49,15 @@ class HomeRepository @Inject constructor(
 
     suspend fun refresh(): ApiResult<Unit> = coroutineScope {
         val summaryDef = async { apiCall(json) { api.getSummary().data } }
-        val adviceDef = async { apiCall(json) { api.getAiAdvice().data } }
         val exercisesDef = async { apiCall(json) { api.getExerciseSuggestions().data } }
         val vitalsDef = async { apiCall(json) { api.getVitalsExtended(days = 7).data } }
 
         val summaryRes = summaryDef.await()
-        val adviceRes = adviceDef.await()
         val exercisesRes = exercisesDef.await()
         val vitalsRes = vitalsDef.await()
 
         val existing = cacheDao.get()
         val anySuccess = summaryRes is ApiResult.Success ||
-            adviceRes is ApiResult.Success ||
             exercisesRes is ApiResult.Success ||
             vitalsRes is ApiResult.Success
 
@@ -74,9 +67,8 @@ class HomeRepository @Inject constructor(
                     summaryJson = (summaryRes as? ApiResult.Success)?.data
                         ?.let { json.encodeToString(DashboardSummaryDto.serializer(), it) }
                         ?: existing?.summaryJson,
-                    aiAdviceJson = (adviceRes as? ApiResult.Success)?.data
-                        ?.let { json.encodeToString(DashboardAiAdviceDto.serializer(), it) }
-                        ?: existing?.aiAdviceJson,
+                    // The coach replaced the dashboard advice on mobile; the column stays only for the stored schema.
+                    aiAdviceJson = null,
                     exercisesJson = (exercisesRes as? ApiResult.Success)?.data
                         ?.let { json.encodeToString(ListSerializer(ExerciseSuggestionDto.serializer()), it) }
                         ?: existing?.exercisesJson,
@@ -89,7 +81,6 @@ class HomeRepository @Inject constructor(
             ApiResult.Success(Unit)
         } else {
             val failure = (summaryRes as? ApiResult.Failure)
-                ?: (adviceRes as? ApiResult.Failure)
                 ?: (exercisesRes as? ApiResult.Failure)
                 ?: (vitalsRes as ApiResult.Failure)
             failure

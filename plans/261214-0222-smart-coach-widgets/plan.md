@@ -40,7 +40,7 @@ câu gợi ý từ chuỗi soạn sẵn, nên widget không bao giờ trống.
 | 3 | [Repository gợi ý & cache](./phase-03-nudge-repository-and-cache.md) | Completed |
 | 4 | [Widget Smart Coach](./phase-04-smart-coach-widget.md) | Completed |
 | 5 | [Gợi ý trong widget cũ](./phase-05-existing-widget-hints.md) | Completed |
-| 6 | [Thẻ Coach trên Home & Settings](./phase-06-home-card-and-settings.md) | Pending |
+| 6 | [Thẻ Coach trên Home & Settings](./phase-06-home-card-and-settings.md) | Completed |
 | 7 | [Thông báo nhắc nhở](./phase-07-push-nudges.md) | Pending |
 | 8 | [Kiểm thử & tài liệu](./phase-08-verification-and-docs.md) | Pending |
 

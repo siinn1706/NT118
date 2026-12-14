@@ -35,7 +35,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CloudOff
@@ -111,6 +110,7 @@ import vn.uit.healthos.core.designsystem.theme.tabular
 import vn.uit.healthos.core.ui.BackgroundRefreshBar
 import vn.uit.healthos.core.ui.asString
 import vn.uit.healthos.feature.climate.ClimateCard
+import vn.uit.healthos.feature.coach.CoachCard
 import vn.uit.healthos.feature.home.charts.WeeklyTrendChart
 import vn.uit.healthos.feature.hydration.HydrationCard
 import vn.uit.healthos.feature.meds.DoseCacheEntity
@@ -524,7 +524,7 @@ private fun BentoGrid(state: HomeUiState, actions: HomeActions, navigation: Home
 
 /** Tiles without data to show are left out of the grid rather than drawn empty. */
 private fun HomeTile.hasContent(state: HomeUiState): Boolean = when (this) {
-    HomeTile.AI_TIP -> state.aiAdvice?.body?.isNotBlank() == true || state.aiInsightFallback != null
+    HomeTile.AI_TIP -> state.coachNudge != null
     HomeTile.CLIMATE -> state.climateConditions != null
     HomeTile.EXERCISES -> state.exercises.isNotEmpty()
     else -> true
@@ -588,7 +588,14 @@ private fun HomeTileContent(tile: HomeTile, state: HomeUiState, actions: HomeAct
             onTaken = actions.onMarkDoseTaken,
             onOpenMeds = navigation.onOpenMeds,
         )
-        HomeTile.AI_TIP -> AiTipTile(state = state, onAsk = navigation.onOpenChat)
+        HomeTile.AI_TIP -> state.coachNudge?.let {
+            CoachCard(
+                nudge = it,
+                onAddWater = actions.onAddHydrationCup,
+                onOpenSnap = navigation.onOpenSnap,
+                onOpenChat = navigation.onOpenChat,
+            )
+        }
         HomeTile.CLIMATE -> state.climateConditions?.let { ClimateCard(conditions = it, advice = state.climateAdvice) }
         HomeTile.EXERCISES -> ExercisesTile(exercises = state.exercises, onAsk = navigation.onOpenChat)
         HomeTile.WEEKLY_CHART -> WeeklyTrendChart(
@@ -708,34 +715,6 @@ private fun NextDoseTile(
                 leadingIcon = Icons.Rounded.Check,
             )
         }
-    }
-}
-
-@Composable
-private fun AiTipTile(state: HomeUiState, onAsk: (String?) -> Unit) {
-    val title = state.aiAdvice?.title?.takeIf { it.isNotBlank() } ?: stringResource(R.string.home_ai_advice_default_title)
-    val body = state.aiAdvice?.body?.takeIf { it.isNotBlank() } ?: state.aiInsightFallback?.asString() ?: return
-    val prompt = stringResource(R.string.home_ai_tip_prompt, body).take(MAX_PROMPT_CHARS)
-    BentoCard(
-        onClick = { onAsk(prompt) },
-        containerColor = MaterialTheme.colorScheme.primaryContainer,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(20.dp))
-            Text(title, style = MaterialTheme.typography.titleSmall)
-        }
-        Spacer(Modifier.height(6.dp))
-        Text(body, style = MaterialTheme.typography.bodyMedium)
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = stringResource(R.string.home_ai_tip_ask),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary,
-        )
     }
 }
 

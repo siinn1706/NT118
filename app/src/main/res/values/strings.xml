@@ -201,8 +201,6 @@
     <string name="home_hydration_heat_bonus">Đã cộng +%1$d\u00A0ml do trời nóng</string>
     <string name="home_hydration_add_250">+250 ml</string>
     <string name="home_hydration_value">%1$d / %2$d\u00A0ml</string>
-    <string name="home_ai_advice_section">Lời khuyên AI</string>
-    <string name="home_ai_advice_default_title">Gợi ý sức khỏe hôm nay</string>
     <string name="home_exercises_section">Gợi ý vận động</string>
     <string name="home_trend_title">Xu hướng 7 ngày</string>
     <string name="home_trend_empty">Cần ít nhất 2 ngày dữ liệu để vẽ biểu đồ xu hướng.</string>
