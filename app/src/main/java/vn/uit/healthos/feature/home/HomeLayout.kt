@@ -22,7 +22,7 @@ enum class HomeTile(val id: String, val span: Int, @param:StringRes val label: I
     HEART_RATE("heart_rate", 1, R.string.home_metric_hr),
     WATER("water", 2, R.string.home_hydration_title),
     NEXT_DOSE("next_dose", 2, R.string.home_next_dose_title),
-    AI_TIP("ai_tip", 2, R.string.home_ai_advice_section),
+    AI_TIP("ai_tip", 2, R.string.coach_card_title),
     CLIMATE("climate", 2, R.string.climate_title),
     EXERCISES("exercises", 2, R.string.home_exercises_section),
     WEEKLY_CHART("weekly_chart", 2, R.string.home_trend_title),
