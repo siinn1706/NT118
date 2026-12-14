@@ -1,7 +1,7 @@
 ---
 title: "Smart Coach: widget + gợi ý AI theo ngữ cảnh"
 description: "Widget Smart Coach, thẻ Coach trên Home và thông báo nhắc nhở, với lời gợi ý AI thay đổi theo khung giờ, nước uống, thời tiết và lịch"
-status: pending
+status: in-progress
 priority: P1
 effort: "~5-7d (1 người, có AI hỗ trợ)"
 tags: [widget, glance, ai, calendar, notifications]
@@ -42,7 +42,7 @@ câu gợi ý từ chuỗi soạn sẵn, nên widget không bao giờ trống.
 | 5 | [Gợi ý trong widget cũ](./phase-05-existing-widget-hints.md) | Completed |
 | 6 | [Thẻ Coach trên Home & Settings](./phase-06-home-card-and-settings.md) | Completed |
 | 7 | [Thông báo nhắc nhở](./phase-07-push-nudges.md) | Completed |
-| 8 | [Kiểm thử & tài liệu](./phase-08-verification-and-docs.md) | Pending |
+| 8 | [Kiểm thử & tài liệu](./phase-08-verification-and-docs.md) | Automated gates and docs done; manual device scenarios pending |
 
 ## Dependencies
 
@@ -60,12 +60,12 @@ Một người làm, thứ tự: **2 → 1 → 3 → 4 → 5 → 6 → 7 → 8**
 - [ ] 30–90 phút trước sự kiện lịch loại "học/thi" mà chưa ăn, có gợi ý ăn nhẹ trước khi đi; tiêu đề sự kiện không có
       trong request nào (kiểm bằng test).
 - [ ] Tắt mạng / backend chết: mọi bề mặt vẫn hiện gợi ý từ chuỗi soạn sẵn, không lỗi.
-- [ ] Thông báo: tối đa 4/coach day, cách nhau ≥ 90 phút, không gửi trong giờ ngủ, mỗi khoảnh khắc tối đa 1 lần/coach
+- [x] (đã kiểm bằng test `NudgePolicyTest`; chưa chạy tay) Thông báo: tối đa 4/coach day, cách nhau ≥ 90 phút, không gửi trong giờ ngủ, mỗi khoảnh khắc tối đa 1 lần/coach
       day; không trùng lặp khi nhiều trigger chạy cùng lúc.
 - [ ] Widget tôn trọng `WidgetPrivacy`; thông báo dùng bản công khai chung chung khi bật app lock và không gửi khi
       chưa đăng nhập; đăng xuất huỷ mọi việc nền, alarm và thông báo của coach.
 - [ ] Đổi giờ máy làm gợi ý đổi ngay; nhắc trước sự kiện và giờ ngủ đến đúng giờ cả khi máy ở Doze.
-- [ ] `.\gradlew assembleDebug testDebugUnitTest lintDebug` và `pytest` backend đều xanh.
+- [x] `.\gradlew assembleDebug testDebugUnitTest lintDebug` xanh; `pytest` ai-worker xanh (94), test backend của coach/preferences/contract xanh (43); phần còn lại của bộ backend cần DB thật nên chưa chạy.
 
 ## Non-goals
 

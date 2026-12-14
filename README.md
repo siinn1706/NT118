@@ -51,6 +51,15 @@ A release build fails unless `HEALTHOS_BASE_URL` is a valid `https://` URL (`ver
 
 Plans and phase files live in [plans/](plans/).
 
+## Smart Coach
+
+One short sentence, chosen on the phone from today's data and the clock (meal times, a water gap, heat, an upcoming class or exam, bedtime), shown in four places: the **Smart Coach** home-screen widget (2x2, 4x2, 4x3), a one-line hint in the Steps, Hydration and Vital Score widgets when they are tall, the **Smart Coach** card on Home (the old AI-tip tile), and push reminders. The phone picks the moment and writes a Vietnamese sentence at once, offline; the backend (`POST /v1/coach/nudge`) later replaces the wording with a model-written one.
+
+- **Privacy.** Calendar event titles never leave the phone; only the event type (class, exam, workout, meeting) and its start time are read. Widgets and notifications follow the app-lock rules: with the app lock on they show nothing private, and a signed-out account gets nothing.
+- **Calendar.** Optional. Settings → Smart Coach → *Dùng lịch để gợi ý* asks for the calendar permission when you turn it on; the Home card also offers it once.
+- **Sleep schedule.** Bedtime and wake time come from the phone first (Health Connect sleep sessions of the last 14 days plus the next alarm clock), then the account (`sleep_schedule` in `/v1/preferences/me`), then 23:00 and 06:30. Settings shows which one is in use and lets you set the account times.
+- **Reminders.** One master switch in Settings → Smart Coach. Four Android channels (water, meals, bedtime, before an event) can be switched off individually from *Tuỳ chỉnh từng loại*, which opens the system notification settings. At most 4 a day, 90 minutes apart, none while you sleep, none during the app, and each moment once per day.
+
 ## Adding an offline write
 
 1. Implement `OutboxHandler` for a new type string, e.g. `meal.create`.
