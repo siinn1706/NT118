@@ -1,7 +1,7 @@
 ---
 phase: 7
 title: "Thông báo nhắc nhở"
-status: pending
+status: completed
 priority: P2
 effort: "1.5d"
 dependencies: [3, 6]

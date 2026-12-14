@@ -62,4 +62,15 @@
     <string name="coach_calendar_rationale_continue">Tiếp tục</string>
     <string name="coach_picker_confirm">Lưu</string>
     <string name="coach_picker_cancel">Huỷ</string>
+    <string name="coach_notification_generic_title">HealthOS có gợi ý mới cho bạn</string>
+    <string name="coach_notification_generic_body">Mở khoá để xem chi tiết.</string>
+    <string name="coach_notification_later">Để sau</string>
+    <string name="coach_channel_water_name">Nhắc uống nước</string>
+    <string name="coach_channel_water_desc">Nhắc khi bạn lâu chưa uống nước hoặc trời nóng</string>
+    <string name="coach_channel_meal_name">Nhắc bữa ăn</string>
+    <string name="coach_channel_meal_desc">Nhắc ghi bữa sáng, trưa và tối</string>
+    <string name="coach_channel_bedtime_name">Nhắc giờ đi ngủ</string>
+    <string name="coach_channel_bedtime_desc">Nhắc thư giãn trước giờ đi ngủ của bạn</string>
+    <string name="coach_channel_pre_event_name">Nhắc trước sự kiện</string>
+    <string name="coach_channel_pre_event_desc">Nhắc ăn nhẹ trước giờ học, thi hoặc tập</string>
 </resources>

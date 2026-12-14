@@ -47,6 +47,7 @@ class CoachRepository @Inject constructor(
     private val localCopy: LocalNudgeCopy,
     private val tickScheduler: CoachTickScheduler,
     private val trigger: CoachTrigger,
+    private val notifier: CoachNotifier,
     private val api: CoachApi,
     private val mealsRepository: MealsRepository,
     private val tokenStore: TokenStore,
@@ -103,6 +104,7 @@ class CoachRepository @Inject constructor(
             if (tokenStore.current()?.userId != userId) return
             writeNudge(reduction.nudge)
             tickScheduler.schedule(nextTick(ctx, pick, nowMs))
+            notifier.maybeNotify(reduction.nudge, ctx.sleepWindow, now)
             if (reduction.momentChanged && CoachNudgeReducer.wantsAi(pick.moment)) {
                 CoachAiWorker.enqueue(WorkManager.getInstance(context))
             }
@@ -153,6 +155,7 @@ class CoachRepository @Inject constructor(
         mutex.withLock {
             CoachAiWorker.cancel(WorkManager.getInstance(context))
             tickScheduler.cancel()
+            notifier.cancelAll()
             store.dataStore.edit { it.clear() }
         }
     }
