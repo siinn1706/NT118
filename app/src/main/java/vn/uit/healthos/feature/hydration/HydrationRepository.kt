@@ -36,6 +36,10 @@ interface HydrationDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(entry: HydrationLogEntity)
+
+    /** Time of the latest log of any day, so a waking day that crosses midnight still measures the gap right. */
+    @Query("SELECT MAX(loggedAtMs) FROM hydration_logs")
+    suspend fun lastLoggedAt(): Long?
 }
 
 @Singleton
@@ -48,6 +52,8 @@ class HydrationRepository @Inject constructor(
     @OptIn(ExperimentalCoroutinesApi::class)
     fun observeTodayMl(): Flow<Int> =
         localDayTicker().flatMapLatest { day -> dao.observeTotalForDate(day.toString()) }
+
+    suspend fun lastLoggedAtMs(): Long? = dao.lastLoggedAt()
 
     suspend fun addWater(amountMl: Int = 250) {
         val now = System.currentTimeMillis()

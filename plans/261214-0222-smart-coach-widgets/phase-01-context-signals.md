@@ -1,7 +1,7 @@
 ---
 phase: 1
 title: "Tín hiệu ngữ cảnh & bộ chọn khoảnh khắc"
-status: pending
+status: completed
 priority: P1
 effort: "3d"
 dependencies: [2]
