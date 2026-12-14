@@ -113,3 +113,50 @@ def test_health_advice_endpoint_maps_parse_errors(monkeypatch):
 
     assert response.status_code == 502
     assert response.json()["detail"]["code"] == "AI_PARSE_ERROR"
+
+
+@pytest.mark.asyncio
+async def test_coach_surface_uses_short_prompt_deadline_and_no_retry(monkeypatch):
+    captured: dict[str, Any] = {}
+
+    async def fake_complete_json(**kwargs: Any) -> dict[str, Any]:
+        captured.update(kwargs)
+        return {"title": "Uống nước nhé", "body": "Vài cốc nước sẽ giúp bạn tỉnh táo hơn."}
+
+    monkeypatch.setattr(llm_proxy_service, "complete_json", fake_complete_json)
+
+    result = await llm_proxy_service.generate_health_advice(
+        user_context={"water_ml": 300},
+        dominant_signal="HYDRATION_GAP",
+        locale="vi",
+        surface="coach",
+    )
+
+    assert result["title"] == "Uống nước nhé"
+    assert "Smart Coach" in captured["system_prompt"]
+    assert captured["deadline_seconds"] == 2.5
+    assert captured["retry_without_response_format"] is False
+
+
+@pytest.mark.asyncio
+async def test_complete_json_does_not_retry_when_disabled(monkeypatch):
+    calls: list[dict[str, Any]] = []
+
+    async def fake_complete_text(**kwargs: Any) -> str:
+        calls.append(kwargs)
+        raise llm_proxy_service.LlmProxyUnsupportedResponseFormatError("response_format unsupported")
+
+    monkeypatch.setattr(llm_proxy_service, "_complete_text", fake_complete_text)
+
+    with pytest.raises(RuntimeError):
+        await llm_proxy_service.complete_json(
+            system_prompt="s",
+            user_message="u",
+            temperature=0.1,
+            max_tokens=10,
+            deadline_seconds=2.5,
+            retry_without_response_format=False,
+        )
+
+    assert len(calls) == 1
+    assert calls[0]["deadline_seconds"] == 2.5

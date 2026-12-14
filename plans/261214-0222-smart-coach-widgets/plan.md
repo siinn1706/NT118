@@ -36,7 +36,7 @@ câu gợi ý từ chuỗi soạn sẵn, nên widget không bao giờ trống.
 | # | Phase | Status |
 |---|-------|--------|
 | 1 | [Tín hiệu ngữ cảnh & bộ chọn khoảnh khắc](./phase-01-context-signals.md) | Pending |
-| 2 | [Backend: endpoint coach nudge](./phase-02-coach-nudge-backend.md) | Pending |
+| 2 | [Backend: endpoint coach nudge](./phase-02-coach-nudge-backend.md) | Completed |
 | 3 | [Repository gợi ý & cache](./phase-03-nudge-repository-and-cache.md) | Pending |
 | 4 | [Widget Smart Coach](./phase-04-smart-coach-widget.md) | Pending |
 | 5 | [Gợi ý trong widget cũ](./phase-05-existing-widget-hints.md) | Pending |

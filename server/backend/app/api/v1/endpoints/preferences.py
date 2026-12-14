@@ -1,5 +1,5 @@
 """User preferences endpoints — GET/PATCH /preferences/me."""
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -8,6 +8,7 @@ from app.core.security import get_current_user
 from app.models.core import User, UserPreference
 from app.schemas.preferences import (
     AppearanceData,
+    SleepSchedule,
     UserPreferenceData,
     UserPreferenceResponse,
     UserPreferenceUpdate,
@@ -35,6 +36,16 @@ def _appearance_to_data(raw: object) -> AppearanceData:
     return AppearanceData(background=background)
 
 
+def _sleep_schedule_to_data(raw: object) -> SleepSchedule | None:
+    # Stored JSONB is only trusted when both times still validate.
+    if not isinstance(raw, dict):
+        return None
+    try:
+        return SleepSchedule(bedtime=raw.get("bedtime"), wake_time=raw.get("wake_time"))
+    except ValueError:
+        return None
+
+
 def _pref_to_data(pref: UserPreference) -> UserPreferenceData:
     # ORM defaults (e.g. theme_mode, locale) may be unset on a row that was
     # constructed in-memory before refresh/commit.
@@ -49,6 +60,7 @@ def _pref_to_data(pref: UserPreference) -> UserPreferenceData:
         locale=loc,
         appearance=_appearance_to_data(getattr(pref, "appearance", None)),
         leaderboard_visibility=visibility,
+        sleep_schedule=_sleep_schedule_to_data(getattr(pref, "sleep_schedule", None)),
     )
 
 
@@ -84,6 +96,7 @@ async def update_preferences(
 
     update_data = body.model_dump(exclude_unset=True)
     appearance_update = update_data.pop("appearance", None) or {}
+    sleep_update = update_data.pop("sleep_schedule", None) or {}
     for field, value in update_data.items():
         if value is None and field in _NON_NULLABLE_FIELDS:
             continue
@@ -95,6 +108,20 @@ async def update_preferences(
         # Assign a new dict so SQLAlchemy detects the change.
         current = pref.appearance if isinstance(pref.appearance, dict) else {}
         pref.appearance = {**current, **appearance_changes}
+
+    sleep_changes = {k: v for k, v in sleep_update.items() if v is not None}
+    if sleep_changes:
+        current_sleep = pref.sleep_schedule if isinstance(pref.sleep_schedule, dict) else {}
+        merged = {**current_sleep, **sleep_changes}
+        if not (merged.get("bedtime") and merged.get("wake_time")):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail={
+                    "code": "INVALID_SLEEP_SCHEDULE",
+                    "message": "bedtime and wake_time are both required the first time.",
+                },
+            )
+        pref.sleep_schedule = merged
 
     await db.commit()
     await db.refresh(pref)
