@@ -53,8 +53,8 @@ enum class WidgetKind {
         /** Widgets that read the cached dashboard or the user's goals. */
         val DASHBOARD_DEPENDENT: Set<WidgetKind> = setOf(VITAL_SCORE, STEPS, HYDRATION, CALORIES, SMART_COACH)
 
-        /** Widgets that show the coach's sentence. */
-        val COACH_DEPENDENT: Set<WidgetKind> = setOf(SMART_COACH)
+        /** Widgets that show the coach's sentence or a hint taken from it. */
+        val COACH_DEPENDENT: Set<WidgetKind> = setOf(SMART_COACH, HYDRATION, STEPS, VITAL_SCORE)
     }
 }
 
