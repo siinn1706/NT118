@@ -2,4 +2,26 @@
 <resources>
     <string name="coach_sleep_rationale_title">Vì sao HealthOS đọc giấc ngủ</string>
     <string name="coach_sleep_rationale_body">HealthOS chỉ đọc giờ bắt đầu và kết thúc các phiên ngủ gần đây trong Health Connect để đoán giờ đi ngủ và giờ thức của bạn. Dữ liệu này ở lại trên điện thoại và chỉ dùng để Smart Coach nhắc đúng lúc.</string>
+    <string name="coach_bedtime_winddown_title">Sắp đến giờ ngủ</string>
+    <string name="coach_bedtime_winddown_body">Tắt màn hình sớm và thư giãn một chút để ngủ ngon hơn.</string>
+    <string name="coach_pre_event_fuel_title">Sắp có lịch, ăn nhẹ nhé</string>
+    <string name="coach_pre_event_fuel_body">Một bữa nhẹ trước giờ bắt đầu giúp bạn tỉnh táo và đủ sức.</string>
+    <string name="coach_heat_hydration_title">Trời nóng, uống thêm nước</string>
+    <string name="coach_heat_hydration_body">Nhiệt độ cảm nhận khoảng %1$d°C. Uống một cốc nước ngay nhé.</string>
+    <string name="coach_hydration_gap_title">Đến lúc uống nước</string>
+    <string name="coach_hydration_gap_body">Đã hơn %1$d giờ bạn chưa ghi nước uống. Một cốc nhỏ là đủ.</string>
+    <string name="coach_meal_breakfast_title">Bữa sáng chưa được ghi</string>
+    <string name="coach_meal_breakfast_body">Ăn sáng rồi ghi lại để theo dõi calo cả ngày dễ hơn.</string>
+    <string name="coach_meal_lunch_title">Đến giờ ăn trưa</string>
+    <string name="coach_meal_lunch_body">Bạn chưa ghi bữa trưa. Chụp ảnh món ăn để ghi nhanh.</string>
+    <string name="coach_meal_dinner_title">Bữa tối vừa đủ</string>
+    <string name="coach_meal_dinner_body">Một bữa tối vừa phải giúp bạn ngủ ngon. Nhớ ghi lại nhé.</string>
+    <string name="coach_move_nudge_title">Đi bộ một chút nhé</string>
+    <string name="coach_move_nudge_body">Bước chân hôm nay chưa tới nửa mục tiêu. Đi bộ 10 phút để bắt kịp.</string>
+    <string name="coach_morning_brief_title">Chào buổi sáng</string>
+    <string name="coach_morning_brief_body">Bắt đầu ngày mới bằng một cốc nước và xem kế hoạch hôm nay.</string>
+    <string name="coach_day_recap_title">Tổng kết hôm nay</string>
+    <string name="coach_day_recap_body">Xem lại nước uống, bữa ăn và bước chân của bạn trước khi nghỉ ngơi.</string>
+    <string name="coach_steady_title">Mọi thứ đang ổn</string>
+    <string name="coach_steady_body">Bạn đang đi đúng nhịp. Cứ giữ thói quen này nhé.</string>
 </resources>
