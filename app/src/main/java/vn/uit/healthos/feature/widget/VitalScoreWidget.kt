@@ -33,16 +33,28 @@ import kotlin.math.roundToInt
 /** Vital Score ring (2x2); widened to 3x2 it adds step, water and calorie bars. */
 class VitalScoreWidget : GlanceAppWidget() {
 
-    override val sizeMode: SizeMode = SizeMode.Responsive(setOf(SQUARE, WIDE))
+    override val sizeMode: SizeMode = SizeMode.Responsive(setOf(SQUARE, WIDE, SQUARE_HINT, WIDE_HINT))
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val repository = widgetEntryPoint(context).todaySnapshotRepository()
+        val entryPoint = widgetEntryPoint(context)
+        val repository = entryPoint.todaySnapshotRepository()
+        val coach = entryPoint.coachRepository()
         val initial = repository.today()
+        val initialNudge = coach.currentNudge()
         provideContent {
             val flow = remember { repository.observeToday() }
             val content by flow.collectAsState(initial)
+            val nudge by remember { coach.observeNudge() }.collectAsState(initialNudge)
+            val size = LocalSize.current
             when (val current = content) {
-                is WidgetContent.Visible -> VitalScoreContent(current.value, wide = LocalSize.current.width >= WIDE.width)
+                is WidgetContent.Visible -> {
+                    val hint = if (size.height >= SQUARE_HINT.height) {
+                        WidgetHint.forKind(WidgetKind.VITAL_SCORE, nudge, current.value, System.currentTimeMillis())
+                    } else {
+                        null
+                    }
+                    VitalScoreContent(current.value, wide = size.width >= WIDE.width, hint = hint)
+                }
                 else -> PrivacyNotice(current, compact = false)
             }
         }
@@ -51,6 +63,8 @@ class VitalScoreWidget : GlanceAppWidget() {
     companion object {
         val SQUARE = DpSize(110.dp, 110.dp)
         val WIDE = DpSize(180.dp, 110.dp)
+        val SQUARE_HINT = DpSize(110.dp, 150.dp)
+        val WIDE_HINT = DpSize(180.dp, 150.dp)
     }
 }
 
@@ -59,16 +73,22 @@ class VitalScoreWidgetReceiver : GlanceAppWidgetReceiver() {
 }
 
 @Composable
-private fun VitalScoreContent(metrics: TodayMetrics, wide: Boolean) {
+private fun VitalScoreContent(metrics: TodayMetrics, wide: Boolean, hint: WidgetHint.Hint?) {
     GlassPanel(onClick = openAppAction(WidgetIntents.Destination.HOME)) {
-        if (wide) {
-            Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(modifier = GlanceModifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (wide) {
+                Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    ScoreColumn(metrics)
+                    Spacer(GlanceModifier.width(14.dp))
+                    Column(modifier = GlanceModifier.defaultWeight()) { MetricBars(metrics) }
+                }
+            } else {
                 ScoreColumn(metrics)
-                Spacer(GlanceModifier.width(14.dp))
-                Column(modifier = GlanceModifier.defaultWeight()) { MetricBars(metrics) }
             }
-        } else {
-            ScoreColumn(metrics)
+            if (hint != null) {
+                Spacer(GlanceModifier.height(6.dp))
+                HintLine(hint)
+            }
         }
     }
 }

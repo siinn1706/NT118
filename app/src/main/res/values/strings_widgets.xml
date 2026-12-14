@@ -106,4 +106,6 @@
     <string name="widget_coach_chat_prompt">Hãy giải thích gợi ý này: %1$s</string>
     <string name="widget_preview_coach_title">Đến lúc uống nước</string>
     <string name="widget_preview_coach_body">Đã hơn 2 giờ bạn chưa ghi nước uống.</string>
+    <string name="widget_hint_water_left">Còn %1$s ml, khoảng %2$d cốc nữa</string>
+    <string name="widget_hint_steps_left">Còn %1$s bước, khoảng %2$d phút đi bộ</string>
 </resources>
