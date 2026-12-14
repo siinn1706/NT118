@@ -12,5 +12,11 @@ import vn.uit.healthos.core.data.session.UserDataCleanup
 object CoachCleanupModule {
     @Provides
     @IntoSet
-    fun provideCoachCleanup(repository: CoachRepository): UserDataCleanup = UserDataCleanup { repository.clearUserData() }
+    fun provideCoachCleanup(repository: CoachRepository, notifier: CoachNotifier): UserDataCleanup =
+        object : UserDataCleanup {
+            override suspend fun clear() = repository.clearUserData()
+
+            // An expired session keeps the coach's data, but its notifications must not stay on the lock screen.
+            override suspend fun onSessionEnded() = notifier.cancelAll()
+        }
 }

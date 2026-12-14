@@ -85,7 +85,13 @@ class CoachRepository @Inject constructor(
         tokenStore.tokens.map { it?.userId }.distinctUntilChanged(),
     ) { _, _, _ -> }
 
-    suspend fun recomputeLocal(now: ZonedDateTime = ZonedDateTime.now()) {
+    suspend fun recomputeLocal(now: ZonedDateTime = ZonedDateTime.now()) = recompute(now, askAi = true)
+
+    /**
+     * [askAi] is false only when the AI worker itself recomputes: enqueueing it again would make REPLACE cancel the
+     * running worker, which goes on to upgrade the new moment anyway.
+     */
+    private suspend fun recompute(now: ZonedDateTime, askAi: Boolean) {
         state.forSignedInUser {
             val ctx = contextRepository.current(now)
             val pick = CoachMomentSelector.select(ctx)
@@ -95,7 +101,7 @@ class CoachRepository @Inject constructor(
             if (!write(reduction.nudge)) return@forSignedInUser
             tickScheduler.schedule(nextTick(ctx, pick, nowMs))
             notifier.maybeNotify(reduction.nudge, ctx.sleepWindow, now)
-            if (reduction.momentChanged && CoachNudgeReducer.wantsAi(pick.moment)) {
+            if (askAi && reduction.momentChanged && CoachNudgeReducer.wantsAi(pick.moment)) {
                 CoachAiWorker.enqueue(WorkManager.getInstance(context))
             }
         }
@@ -141,7 +147,7 @@ class CoachRepository @Inject constructor(
     /** Fetches the week of meals when the cache is empty or from before today, then recomputes with the real data. */
     private suspend fun refreshMealsIfStale() {
         if (contextRepository.current().mealsKnown) return
-        if (mealsRepository.refreshWeek() is ApiResult.Success) recomputeLocal()
+        if (mealsRepository.refreshWeek() is ApiResult.Success) recompute(ZonedDateTime.now(), askAi = false)
     }
 
     /** Wipes everything the coach keeps for the signed-in account and stops its background work. */

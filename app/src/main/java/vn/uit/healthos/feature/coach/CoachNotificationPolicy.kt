@@ -13,6 +13,11 @@ data class CoachNotificationSpec(
     val revealDetails: Boolean,
     /** Buttons need the device to be unlocked first. */
     val requireActionAuth: Boolean,
+    /**
+     * Buttons that write data without opening the app ("+250 ml") are offered. Not with the app lock on: the receiver
+     * refuses such writes then, so the button could only close the notification.
+     */
+    val inlineWrites: Boolean,
 )
 
 /**
@@ -28,6 +33,7 @@ object CoachNotificationPolicy {
             visibility = NotificationCompat.VISIBILITY_PRIVATE,
             revealDetails = access == WidgetAccess.VISIBLE,
             requireActionAuth = access != WidgetAccess.VISIBLE,
+            inlineWrites = access == WidgetAccess.VISIBLE,
         )
     }
 

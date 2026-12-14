@@ -12,8 +12,9 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /**
- * Re-runs the coach when its alarm fires, when the clock or time zone changes, at midnight and after a reboot (which
- * drops the alarm). Not exported: only the system and this app's own alarm can reach it.
+ * Re-runs the coach when its alarm fires, when the clock or time zone changes, and after a reboot or an app update
+ * (both drop the alarm). Day boundaries need no broadcast: the alarm is already set for the next one. Not exported:
+ * only the system and this app's own alarm can reach it.
  */
 @AndroidEntryPoint
 class CoachTickReceiver : BroadcastReceiver() {
@@ -43,7 +44,6 @@ class CoachTickReceiver : BroadcastReceiver() {
             CoachTickScheduler.ACTION_TICK,
             Intent.ACTION_TIME_CHANGED,
             Intent.ACTION_TIMEZONE_CHANGED,
-            Intent.ACTION_DATE_CHANGED,
             Intent.ACTION_BOOT_COMPLETED,
             Intent.ACTION_MY_PACKAGE_REPLACED,
         )

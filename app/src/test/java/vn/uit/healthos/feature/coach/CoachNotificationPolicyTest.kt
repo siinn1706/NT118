@@ -14,6 +14,7 @@ class CoachNotificationPolicyTest {
         assertTrue(spec.send)
         assertTrue(spec.revealDetails)
         assertFalse(spec.requireActionAuth)
+        assertTrue(spec.inlineWrites)
         assertEquals(NotificationCompat.VISIBILITY_PRIVATE, spec.visibility)
     }
 
@@ -22,6 +23,7 @@ class CoachNotificationPolicyTest {
         assertTrue(spec.send)
         assertFalse(spec.revealDetails)
         assertTrue(spec.requireActionAuth)
+        assertFalse("the receiver refuses inline writes under the app lock", spec.inlineWrites)
         assertEquals("generic", CoachNotificationPolicy.text(spec, "generic") { "secret" })
     }
 
