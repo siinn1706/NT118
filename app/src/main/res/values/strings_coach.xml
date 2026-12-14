@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="coach_sleep_rationale_title">Vì sao HealthOS đọc giấc ngủ</string>
+    <string name="coach_sleep_rationale_body">HealthOS chỉ đọc giờ bắt đầu và kết thúc các phiên ngủ gần đây trong Health Connect để đoán giờ đi ngủ và giờ thức của bạn. Dữ liệu này ở lại trên điện thoại và chỉ dùng để Smart Coach nhắc đúng lúc.</string>
+</resources>

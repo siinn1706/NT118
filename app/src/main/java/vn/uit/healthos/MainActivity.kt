@@ -67,6 +67,7 @@ import vn.uit.healthos.core.designsystem.theme.BackgroundStyle
 import vn.uit.healthos.core.designsystem.theme.HealthOsTheme
 import vn.uit.healthos.core.designsystem.theme.ThemeMode
 import vn.uit.healthos.feature.auth.AuthRepository
+import vn.uit.healthos.feature.coach.SleepScheduleResolver
 import vn.uit.healthos.feature.profile.NutritionTargetRestorer
 import vn.uit.healthos.navigation.AppNavHost
 import javax.inject.Inject
@@ -92,12 +93,21 @@ class MainActivity : FragmentActivity() {
     @Inject
     lateinit var nutritionTargetRestorer: NutritionTargetRestorer
 
+    @Inject
+    lateinit var sleepScheduleResolver: SleepScheduleResolver
+
     /** The splash screen stays up until the preferences and the lock state are known. */
     @Volatile
     private var contentReady = false
 
     /** Screen a home-screen widget asked to open; handed to [AppNavHost], which navigates once the app is ready. */
     private val pendingWidgetRoute = MutableStateFlow<Any?>(null)
+
+    override fun onStart() {
+        super.onStart()
+        // Health Connect can only be read in the foreground; the resolver keeps this to once a day.
+        lifecycleScope.launch { runCatching { sleepScheduleResolver.refreshPhoneEstimate() } }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val splash = installSplashScreen()
