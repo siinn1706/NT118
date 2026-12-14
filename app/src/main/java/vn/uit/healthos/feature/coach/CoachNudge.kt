@@ -43,6 +43,8 @@ data class CoachNudge(
     val selectedAtMs: Long,
     val ownerUserId: String,
     val disclaimer: String = "",
+    /** When [facts] were last read; relative figures such as the minutes until an event count from here. */
+    val computedAtMs: Long = selectedAtMs,
 ) {
     val fingerprint: String get() = "${moment.name}@$selectedAtMs"
 }

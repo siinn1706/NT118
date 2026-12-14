@@ -33,7 +33,10 @@ internal object CoachNudgeReducer {
             } else {
                 existing
             }
-            return Reduction(updated.copy(facts = pick.facts, validUntilMs = pick.validUntilMs), momentChanged = false)
+            return Reduction(
+                updated.copy(facts = pick.facts, validUntilMs = pick.validUntilMs, computedAtMs = nowMs),
+                momentChanged = false,
+            )
         }
         val text = localText(pick.moment, pick.facts)
         return Reduction(

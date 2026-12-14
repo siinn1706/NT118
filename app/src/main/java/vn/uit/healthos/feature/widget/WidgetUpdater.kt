@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import vn.uit.healthos.core.data.session.AppPreferencesRepository
 import vn.uit.healthos.core.data.session.TokenStore
+import vn.uit.healthos.feature.coach.CoachRepository
 import vn.uit.healthos.feature.home.HomeRepository
 import vn.uit.healthos.feature.safety.SafetyPreferences
 import java.util.concurrent.TimeUnit
@@ -39,17 +40,21 @@ enum class WidgetKind {
     SOS,
     ASK_AI,
     CALORIES,
+    SMART_COACH,
     ;
 
     companion object {
         /** Widgets that show a number derived from the step count. */
-        val STEP_DEPENDENT: Set<WidgetKind> = setOf(STEPS, VITAL_SCORE)
+        val STEP_DEPENDENT: Set<WidgetKind> = setOf(STEPS, VITAL_SCORE, SMART_COACH)
 
         /** Widgets that show a number derived from today's water intake. */
-        val HYDRATION_DEPENDENT: Set<WidgetKind> = setOf(HYDRATION, VITAL_SCORE)
+        val HYDRATION_DEPENDENT: Set<WidgetKind> = setOf(HYDRATION, VITAL_SCORE, SMART_COACH)
 
         /** Widgets that read the cached dashboard or the user's goals. */
-        val DASHBOARD_DEPENDENT: Set<WidgetKind> = setOf(VITAL_SCORE, STEPS, HYDRATION, CALORIES)
+        val DASHBOARD_DEPENDENT: Set<WidgetKind> = setOf(VITAL_SCORE, STEPS, HYDRATION, CALORIES, SMART_COACH)
+
+        /** Widgets that show the coach's sentence. */
+        val COACH_DEPENDENT: Set<WidgetKind> = setOf(SMART_COACH)
     }
 }
 
@@ -105,6 +110,7 @@ class WidgetUpdater @Inject constructor(
         WidgetKind.SOS -> SosWidget()
         WidgetKind.ASK_AI -> AskAiWidget()
         WidgetKind.CALORIES -> CaloriesWidget()
+        WidgetKind.SMART_COACH -> SmartCoachWidget()
     }
 
     private companion object {
@@ -143,6 +149,7 @@ class WidgetAppStateWatcher @Inject constructor(
     private val preferencesRepository: AppPreferencesRepository,
     private val homeRepository: HomeRepository,
     private val safetyPreferences: SafetyPreferences,
+    private val coachRepository: CoachRepository,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var started = false
@@ -168,7 +175,13 @@ class WidgetAppStateWatcher @Inject constructor(
                 .distinctUntilChanged()
                 .drop(1)
                 .map { setOf(WidgetKind.SOS) }
-            merge(session, privacy, goals, dashboard, contacts).collect { kinds -> widgetUpdater.update(kinds) }
+            // Any visible change of the coach's sentence (a new moment, or its wording upgraded) redraws the widget.
+            val coach = coachRepository.observeNudge()
+                .map { n -> n?.let { "${it.fingerprint}|${it.source}|${it.title}|${it.body}" } }
+                .distinctUntilChanged()
+                .drop(1)
+                .map { WidgetKind.COACH_DEPENDENT }
+            merge(session, privacy, goals, dashboard, contacts, coach).collect { kinds -> widgetUpdater.update(kinds) }
         }
     }
 }
