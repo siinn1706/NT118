@@ -16,6 +16,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import vn.uit.healthos.core.data.db.Snapshot
 import vn.uit.healthos.core.data.db.SnapshotCacheDao
 import vn.uit.healthos.core.data.db.SnapshotStore
+import vn.uit.healthos.feature.coach.CoachTrigger
 import vn.uit.healthos.core.data.outbox.OutboxRepository
 import vn.uit.healthos.core.data.session.UserDataCleanup
 import vn.uit.healthos.core.network.ApiError
@@ -35,6 +36,7 @@ class MealsRepository @Inject constructor(
     private val outboxRepository: OutboxRepository,
     snapshotCacheDao: SnapshotCacheDao,
     private val json: Json,
+    private val coachTrigger: CoachTrigger,
 ) {
     private val poller = MealPhotoPoller()
 
@@ -75,6 +77,7 @@ class MealsRepository @Inject constructor(
         return when (val res = listMealsForLocalDays(today.minusDays(MealLocalDays.WEEK_DAYS - 1L), today)) {
             is ApiResult.Success -> {
                 weekStore.put(res.data)
+                coachTrigger.poke()
                 ApiResult.Success(Unit)
             }
             is ApiResult.Failure -> res
@@ -115,7 +118,10 @@ class MealsRepository @Inject constructor(
         val namePart = hintName?.takeIf { it.isNotBlank() }?.toRequestBody("text/plain".toMediaType())
         val res = apiCall(json) { api.analyzePhoto(image = part, name = namePart) }
         // The upload created a server meal the cache does not hold yet.
-        if (res is ApiResult.Success) weekStore.invalidate()
+        if (res is ApiResult.Success) {
+            weekStore.invalidate()
+            coachTrigger.poke()
+        }
         return res
     }
 
@@ -125,13 +131,19 @@ class MealsRepository @Inject constructor(
 
     suspend fun updateAnalyzedMeal(mealId: String, body: MealUpdateBody): ApiResult<MealResponseDto> {
         val res = apiCall(json) { api.updateMeal(mealId, body).data }
-        if (res is ApiResult.Success) weekStore.edit { meals -> meals.withMeal(res.data) }
+        if (res is ApiResult.Success) {
+            weekStore.edit { meals -> meals.withMeal(res.data) }
+            coachTrigger.poke()
+        }
         return res
     }
 
     suspend fun deleteMeal(mealId: String): ApiResult<Unit> {
         val res = apiCall(json) { api.deleteMeal(mealId) }
-        if (res is ApiResult.Success) weekStore.edit { meals -> meals.filterNot { it.id == mealId } }
+        if (res is ApiResult.Success) {
+            weekStore.edit { meals -> meals.filterNot { it.id == mealId } }
+            coachTrigger.poke()
+        }
         return res
     }
 
@@ -167,6 +179,7 @@ class MealsRepository @Inject constructor(
         return when (val res = apiCall(json) { api.createMeal(idempotencyKey = idempotencyKey, body = bodyWithTime).data }) {
             is ApiResult.Success -> {
                 weekStore.edit { meals -> meals.withMeal(res.data) }
+                coachTrigger.poke()
                 ManualMealSaveResult.Synced(res.data)
             }
             is ApiResult.Failure -> {
@@ -192,6 +205,7 @@ class MealsRepository @Inject constructor(
                             loggedAtIso = loggedAtIso,
                         ),
                     )
+                    coachTrigger.poke()
                     ManualMealSaveResult.QueuedOffline
                 } else {
                     ManualMealSaveResult.Failed(res.error)
