@@ -1,7 +1,7 @@
 ---
 phase: 8
 title: "Kiểm thử & tài liệu"
-status: pending
+status: in-progress
 priority: P1
 effort: "0.5d"
 dependencies: [4, 5, 6, 7]
