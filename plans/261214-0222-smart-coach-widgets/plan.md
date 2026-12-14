@@ -38,7 +38,7 @@ câu gợi ý từ chuỗi soạn sẵn, nên widget không bao giờ trống.
 | 1 | [Tín hiệu ngữ cảnh & bộ chọn khoảnh khắc](./phase-01-context-signals.md) | Completed |
 | 2 | [Backend: endpoint coach nudge](./phase-02-coach-nudge-backend.md) | Completed |
 | 3 | [Repository gợi ý & cache](./phase-03-nudge-repository-and-cache.md) | Completed |
-| 4 | [Widget Smart Coach](./phase-04-smart-coach-widget.md) | Pending |
+| 4 | [Widget Smart Coach](./phase-04-smart-coach-widget.md) | Completed |
 | 5 | [Gợi ý trong widget cũ](./phase-05-existing-widget-hints.md) | Pending |
 | 6 | [Thẻ Coach trên Home & Settings](./phase-06-home-card-and-settings.md) | Pending |
 | 7 | [Thông báo nhắc nhở](./phase-07-push-nudges.md) | Pending |

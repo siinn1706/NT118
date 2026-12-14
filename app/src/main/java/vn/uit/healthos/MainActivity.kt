@@ -216,7 +216,7 @@ class MainActivity : FragmentActivity() {
         val route: Any = when (WidgetIntents.destinationFrom(intent) ?: return) {
             WidgetIntents.Destination.CHAT -> WidgetIntents.chatRouteFrom(intent) ?: ChatRoute()
             WidgetIntents.Destination.MEDS -> MedsRoute
-            WidgetIntents.Destination.HOME -> HomeRoute
+            WidgetIntents.Destination.HOME, WidgetIntents.Destination.COACH -> HomeRoute
             WidgetIntents.Destination.MEAL_SNAP -> SnapDestination
         }
         WidgetIntents.consume(intent)

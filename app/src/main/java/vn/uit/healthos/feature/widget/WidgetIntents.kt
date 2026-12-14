@@ -21,6 +21,7 @@ object WidgetIntents {
         MEDS("meds"),
         MEAL_SNAP("meal_snap"),
         CHAT("chat"),
+        COACH("coach"),
         ;
 
         companion object {

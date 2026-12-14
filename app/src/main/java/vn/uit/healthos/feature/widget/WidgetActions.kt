@@ -21,6 +21,15 @@ class AddWaterAction : ActionCallback {
     }
 }
 
+/** Re-runs the coach now; a stale widget can ask for a fresh sentence without opening the app. */
+class RefreshCoachAction : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        val entryPoint = widgetEntryPoint(context)
+        if (entryPoint.todaySnapshotRepository().access() != WidgetAccess.VISIBLE) return
+        entryPoint.coachTrigger().poke()
+    }
+}
+
 /** Queues today's step total for upload. */
 class SyncStepsAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {

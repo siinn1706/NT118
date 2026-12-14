@@ -5,6 +5,8 @@ import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
+import vn.uit.healthos.feature.coach.CoachRepository
+import vn.uit.healthos.feature.coach.CoachTrigger
 import vn.uit.healthos.feature.hydration.HydrationRepository
 import vn.uit.healthos.feature.meds.DoseCacheDao
 import vn.uit.healthos.feature.meds.MedsRepository
@@ -22,6 +24,8 @@ interface WidgetEntryPoint {
     fun doseCacheDao(): DoseCacheDao
     fun safetyPreferences(): SafetyPreferences
     fun widgetUpdater(): WidgetUpdater
+    fun coachRepository(): CoachRepository
+    fun coachTrigger(): CoachTrigger
 }
 
 fun widgetEntryPoint(context: Context): WidgetEntryPoint =
