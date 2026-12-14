@@ -113,7 +113,7 @@ class CoachNotifier @Inject constructor(
             .setContentIntent(activityIntent(id, WidgetIntents.Destination.COACH))
 
         when (nudge.action) {
-            CoachAction.LOG_WATER -> builder.addAction(
+            CoachAction.LOG_WATER -> if (spec.inlineWrites) builder.addAction(
                 action(context.getString(R.string.coach_action_water), receiverIntent(CoachNotificationReceiver.ACTION_ADD_WATER, id), spec),
             )
             CoachAction.LOG_MEAL -> builder.addAction(
