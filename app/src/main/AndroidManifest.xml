@@ -119,6 +119,9 @@
             android:theme="@style/Theme.HealthOS" />
 
         <receiver
+            android:name=".feature.coach.CoachNotificationReceiver"
+            android:exported="false" />
+        <receiver
             android:name=".feature.coach.CoachTickReceiver"
             android:exported="false">
             <intent-filter>
