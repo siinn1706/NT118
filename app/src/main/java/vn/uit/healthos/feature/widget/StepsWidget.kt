@@ -30,17 +30,29 @@ import vn.uit.healthos.feature.home.TodayMetrics
 /** Today's steps (2x1 bar, 2x2 ring) with a small action that queues the day's total for sync. */
 class StepsWidget : GlanceAppWidget() {
 
-    override val sizeMode: SizeMode = SizeMode.Responsive(setOf(BAR, SQUARE))
+    override val sizeMode: SizeMode = SizeMode.Responsive(setOf(BAR, SQUARE, SQUARE_HINT))
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val repository = widgetEntryPoint(context).todaySnapshotRepository()
+        val entryPoint = widgetEntryPoint(context)
+        val repository = entryPoint.todaySnapshotRepository()
+        val coach = entryPoint.coachRepository()
         val initial = repository.today()
+        val initialNudge = coach.currentNudge()
         provideContent {
             val flow = remember { repository.observeToday() }
             val content by flow.collectAsState(initial)
+            val nudge by remember { coach.observeNudge() }.collectAsState(initialNudge)
             val tall = LocalSize.current.height >= SQUARE.height
+            val withHint = LocalSize.current.height >= SQUARE_HINT.height
             when (val current = content) {
-                is WidgetContent.Visible -> StepsContent(current.value, tall)
+                is WidgetContent.Visible -> {
+                    val hint = if (withHint) {
+                        WidgetHint.forKind(WidgetKind.STEPS, nudge, current.value, System.currentTimeMillis())
+                    } else {
+                        null
+                    }
+                    StepsContent(current.value, tall, hint)
+                }
                 else -> PrivacyNotice(current, compact = !tall)
             }
         }
@@ -49,6 +61,7 @@ class StepsWidget : GlanceAppWidget() {
     companion object {
         val BAR = DpSize(110.dp, 40.dp)
         val SQUARE = DpSize(110.dp, 110.dp)
+        val SQUARE_HINT = DpSize(110.dp, 150.dp)
     }
 }
 
@@ -57,7 +70,7 @@ class StepsWidgetReceiver : GlanceAppWidgetReceiver() {
 }
 
 @Composable
-private fun StepsContent(metrics: TodayMetrics, tall: Boolean) {
+private fun StepsContent(metrics: TodayMetrics, tall: Boolean, hint: WidgetHint.Hint?) {
     val context = LocalContext.current
     val progress = progressOf(metrics.stepsToday.toDouble(), metrics.stepGoal.toDouble())
     val goal = context.getString(R.string.widget_steps_goal, formatCount(metrics.stepGoal))
@@ -81,6 +94,10 @@ private fun StepsContent(metrics: TodayMetrics, tall: Boolean) {
                 }
                 Spacer(GlanceModifier.height(4.dp))
                 CaptionText(goal)
+                if (hint != null) {
+                    Spacer(GlanceModifier.height(4.dp))
+                    HintLine(hint)
+                }
                 Spacer(GlanceModifier.height(6.dp))
                 PillButton(
                     text = syncLabel,

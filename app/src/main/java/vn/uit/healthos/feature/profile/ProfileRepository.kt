@@ -125,6 +125,7 @@ class ProfileRepository @Inject constructor(
             val local = preferencesRepository.current()
             adopted.themeMode?.let { preferencesRepository.setThemeMode(it) }
             adopted.leaderboardVisibility?.let { syncStore.setLeaderboardVisibility(it) }
+            adopted.sleepSchedule?.let { syncStore.setAccountSleepSchedule(it) }
             var widgetsChanged = false
             adopted.accentPreset?.takeIf { it != local.accentPreset }?.let {
                 preferencesRepository.setAccentPreset(it)
@@ -163,6 +164,12 @@ class ProfileRepository @Inject constructor(
     suspend fun setLeaderboardVisibility(visibility: LeaderboardVisibility) {
         syncStore.setLeaderboardVisibility(visibility)
         markAndQueue(PendingPreferences(leaderboardVisibility = visibility.apiValue))
+    }
+
+    /** Saves the account's bedtime and wake time at once and syncs them as `sleep_schedule`. */
+    suspend fun setSleepSchedule(value: SleepScheduleValue) {
+        syncStore.setAccountSleepSchedule(value)
+        markAndQueue(PendingPreferences(sleepSchedule = value))
     }
 
     private suspend fun markAndQueue(change: PendingPreferences) {

@@ -22,6 +22,24 @@ enum class LeaderboardVisibility(val apiValue: String, @param:StringRes val labe
     }
 }
 
+/** Bedtime and wake time as the account stores them: 24-hour "HH:MM" strings. */
+data class SleepScheduleValue(val bedtime: String, val wakeTime: String) {
+    companion object {
+        private val HHMM = Regex("^([01]\\d|2[0-3]):[0-5]\\d$")
+
+        fun isValidTime(value: String?): Boolean = value != null && HHMM.matches(value)
+
+        /** The server's value when both times are present and well formed, otherwise null. */
+        fun fromDto(dto: SleepScheduleDto?): SleepScheduleValue? {
+            val bedtime = dto?.bedtime
+            val wake = dto?.wakeTime
+            return if (isValidTime(bedtime) && isValidTime(wake)) SleepScheduleValue(bedtime!!, wake!!) else null
+        }
+    }
+
+    fun toDto() = SleepScheduleDto(bedtime = bedtime, wakeTime = wakeTime)
+}
+
 /**
  * Preference values changed on this device that the server has not confirmed yet, in their API encoding. A
  * non-null field is "dirty": the server value for it must not overwrite the local one until a PATCH succeeded.
@@ -31,9 +49,11 @@ data class PendingPreferences(
     val accentColor: String? = null,
     val background: String? = null,
     val leaderboardVisibility: String? = null,
+    val sleepSchedule: SleepScheduleValue? = null,
 ) {
     val isEmpty: Boolean
-        get() = themeMode == null && accentColor == null && background == null && leaderboardVisibility == null
+        get() = themeMode == null && accentColor == null && background == null && leaderboardVisibility == null &&
+            sleepSchedule == null
 
     /** Fields of [other] win where they are set. */
     fun plus(other: PendingPreferences) = PendingPreferences(
@@ -41,6 +61,7 @@ data class PendingPreferences(
         accentColor = other.accentColor ?: accentColor,
         background = other.background ?: background,
         leaderboardVisibility = other.leaderboardVisibility ?: leaderboardVisibility,
+        sleepSchedule = other.sleepSchedule ?: sleepSchedule,
     )
 }
 
@@ -50,6 +71,7 @@ data class AdoptedPreferences(
     val accentPreset: AccentPreset? = null,
     val backgroundStyle: BackgroundStyle? = null,
     val leaderboardVisibility: LeaderboardVisibility? = null,
+    val sleepSchedule: SleepScheduleValue? = null,
 )
 
 /** Pure rules for keeping local appearance and privacy choices in step with `/v1/preferences/me`. */
@@ -68,6 +90,7 @@ object PreferenceSyncPolicy {
         } else {
             null
         },
+        sleepSchedule = if (pending.sleepSchedule == null) SleepScheduleValue.fromDto(server.sleepSchedule) else null,
     )
 
     /** The PATCH body that sends every pending field, or null when nothing is pending. */
@@ -78,6 +101,7 @@ object PreferenceSyncPolicy {
             accentColor = pending.accentColor,
             appearance = pending.background?.let { AppearanceDto(background = it) },
             leaderboardVisibility = pending.leaderboardVisibility,
+            sleepSchedule = pending.sleepSchedule?.toDto(),
         )
     }
 
@@ -90,6 +114,7 @@ object PreferenceSyncPolicy {
         accentColor = current.accentColor.takeUnless { it == sent.accentColor },
         background = current.background.takeUnless { it == sent.background },
         leaderboardVisibility = current.leaderboardVisibility.takeUnless { it == sent.leaderboardVisibility },
+        sleepSchedule = current.sleepSchedule.takeUnless { it == sent.sleepSchedule },
     )
 
     fun themeToApi(mode: ThemeMode): String = when (mode) {

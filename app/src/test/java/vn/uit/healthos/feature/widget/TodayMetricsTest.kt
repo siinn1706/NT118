@@ -38,7 +38,6 @@ class TodayMetricsTest {
                 DashboardGoalDto(id = "w", key = "water", current = water, target = 2000.0),
             ),
         ),
-        aiAdvice = null,
         exercises = emptyList(),
         vitals = vitals,
         updatedAtMs = updatedAtMs,

@@ -100,4 +100,27 @@ class PreferenceSyncPolicyTest {
             assertEquals(visibility, LeaderboardVisibility.fromApi(visibility.apiValue))
         }
     }
+
+    @Test
+    fun `adopts a well formed server sleep schedule and ignores a malformed one`() {
+        val good = server.copy(sleepSchedule = SleepScheduleDto(bedtime = "23:30", wakeTime = "06:45"))
+        assertEquals(SleepScheduleValue("23:30", "06:45"), PreferenceSyncPolicy.adopt(good, PendingPreferences()).sleepSchedule)
+
+        val bad = server.copy(sleepSchedule = SleepScheduleDto(bedtime = "25:00", wakeTime = "06:45"))
+        assertNull(PreferenceSyncPolicy.adopt(bad, PendingPreferences()).sleepSchedule)
+        assertNull(PreferenceSyncPolicy.adopt(server, PendingPreferences()).sleepSchedule)
+    }
+
+    @Test
+    fun `a pending sleep schedule is kept and sent as one body`() {
+        val pending = PendingPreferences(sleepSchedule = SleepScheduleValue("23:00", "06:30"))
+        val good = server.copy(sleepSchedule = SleepScheduleDto("22:00", "05:00"))
+
+        assertNull(PreferenceSyncPolicy.adopt(good, pending).sleepSchedule)
+        assertEquals(
+            SleepScheduleDto("23:00", "06:30"),
+            PreferenceSyncPolicy.patchBody(pending)?.sleepSchedule,
+        )
+        assertTrue(PreferenceSyncPolicy.remainingAfterSent(pending, pending).isEmpty)
+    }
 }

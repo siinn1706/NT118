@@ -1688,6 +1688,9 @@ class UserPreference(Base):
     leaderboard_visibility: Mapped[str] = mapped_column(
         String(10), default="off", server_default=text("'off'"), nullable=False,
     )
+    # {"bedtime": "HH:MM", "wake_time": "HH:MM"}; second source for the Smart Coach
+    # sleep window, used when the phone has no sleep data.
+    sleep_schedule: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     created_at: Mapped[datetime.datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False,
     )

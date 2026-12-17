@@ -37,6 +37,7 @@ from app.api.v1.endpoints import (
     vitals,
     wearables,
     chat,
+    coach,
     ws_smoke_ticket,
 )
 
@@ -64,6 +65,7 @@ router.include_router(reports.router)
 router.include_router(mfa.router)
 router.include_router(security_logs.router)
 router.include_router(preferences.router)
+router.include_router(coach.router)
 router.include_router(friends.router)
 router.include_router(leaderboard.router)
 router.include_router(notifications.router)

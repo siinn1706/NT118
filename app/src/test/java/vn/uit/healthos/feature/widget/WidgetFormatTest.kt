@@ -21,7 +21,11 @@ class WidgetFormatTest {
 
     @Test
     fun dependentWidgetSetsCoverTheWidgetsShowingThatNumber() {
-        assertEquals(setOf(WidgetKind.STEPS, WidgetKind.VITAL_SCORE), WidgetKind.STEP_DEPENDENT)
-        assertEquals(setOf(WidgetKind.HYDRATION, WidgetKind.VITAL_SCORE), WidgetKind.HYDRATION_DEPENDENT)
+        assertEquals(setOf(WidgetKind.STEPS, WidgetKind.VITAL_SCORE, WidgetKind.SMART_COACH), WidgetKind.STEP_DEPENDENT)
+        assertEquals(setOf(WidgetKind.HYDRATION, WidgetKind.VITAL_SCORE, WidgetKind.SMART_COACH), WidgetKind.HYDRATION_DEPENDENT)
+        assertEquals(
+            setOf(WidgetKind.SMART_COACH, WidgetKind.HYDRATION, WidgetKind.STEPS, WidgetKind.VITAL_SCORE),
+            WidgetKind.COACH_DEPENDENT,
+        )
     }
 }

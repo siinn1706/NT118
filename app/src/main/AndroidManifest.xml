@@ -24,9 +24,16 @@
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.HIGH_SAMPLING_RATE_SENSORS" />
+    <!-- Smart Coach: the next class, exam, workout or meeting (only its category leaves the app) and sleep sessions. -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.health.READ_SLEEP" />
 
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
+
+    <queries>
+        <package android:name="com.google.android.apps.healthdata" />
+    </queries>
 
     <application
         android:name=".HealthOsApp"
@@ -51,6 +58,26 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Health Connect asks the app to explain why it reads sleep sessions. -->
+        <activity
+            android:name=".feature.coach.SleepPermissionRationaleActivity"
+            android:exported="true"
+            android:theme="@style/Theme.HealthOS">
+            <intent-filter>
+                <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />
+            </intent-filter>
+        </activity>
+        <activity-alias
+            android:name=".feature.coach.ViewPermissionUsageActivity"
+            android:exported="true"
+            android:permission="android.permission.START_VIEW_PERMISSION_USAGE"
+            android:targetActivity=".feature.coach.SleepPermissionRationaleActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW_PERMISSION_USAGE" />
+                <category android:name="android.intent.category.HEALTH_PERMISSIONS" />
+            </intent-filter>
+        </activity-alias>
 
         <service
             android:name=".feature.steps.StepSensorService"
@@ -91,6 +118,20 @@
             android:exported="false"
             android:theme="@style/Theme.HealthOS" />
 
+        <receiver
+            android:name=".feature.coach.CoachNotificationReceiver"
+            android:exported="false" />
+        <receiver
+            android:name=".feature.coach.CoachTickReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="vn.uit.healthos.coach.TICK" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
         <receiver
             android:name=".feature.safety.SosEventReceiver"
             android:exported="false" />
@@ -145,6 +186,17 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/hydration_widget_info" />
+        </receiver>
+        <receiver
+            android:name=".feature.widget.SmartCoachWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_coach_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/smart_coach_widget_info" />
         </receiver>
         <receiver
             android:name=".feature.widget.NextDoseWidgetReceiver"

@@ -10,6 +10,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flatMapLatest
 import vn.uit.healthos.core.data.outbox.OutboxRepository
+import vn.uit.healthos.feature.coach.CoachTrigger
 import vn.uit.healthos.feature.steps.MetricIngestPayload
 import vn.uit.healthos.feature.steps.OUTBOX_TYPE_METRIC_INGEST
 import vn.uit.healthos.feature.widget.WidgetKind
@@ -36,6 +37,10 @@ interface HydrationDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(entry: HydrationLogEntity)
+
+    /** Time of the latest log of any day, so a waking day that crosses midnight still measures the gap right. */
+    @Query("SELECT MAX(loggedAtMs) FROM hydration_logs")
+    suspend fun lastLoggedAt(): Long?
 }
 
 @Singleton
@@ -43,11 +48,14 @@ class HydrationRepository @Inject constructor(
     private val dao: HydrationDao,
     private val outboxRepository: OutboxRepository,
     private val widgetUpdater: WidgetUpdater,
+    private val coachTrigger: CoachTrigger,
 ) {
     /** Today's total; switches to the new day's total at local midnight. */
     @OptIn(ExperimentalCoroutinesApi::class)
     fun observeTodayMl(): Flow<Int> =
         localDayTicker().flatMapLatest { day -> dao.observeTotalForDate(day.toString()) }
+
+    suspend fun lastLoggedAtMs(): Long? = dao.lastLoggedAt()
 
     suspend fun addWater(amountMl: Int = 250) {
         val now = System.currentTimeMillis()
@@ -66,5 +74,6 @@ class HydrationRepository @Inject constructor(
             serializer = MetricIngestPayload.serializer(),
         )
         widgetUpdater.update(WidgetKind.HYDRATION_DEPENDENT)
+        coachTrigger.poke()
     }
 }

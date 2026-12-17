@@ -23,12 +23,42 @@ class AppearanceUpdate(BaseModel):
     background: Optional[BackgroundStyle] = None
 
 
+_HHMM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+
+
+def _validate_hhmm(value: str) -> str:
+    if not isinstance(value, str) or not _HHMM.match(value):
+        raise ValueError("time must be HH:MM (24-hour)")
+    return value
+
+
+class SleepSchedule(BaseModel):
+    bedtime: str
+    wake_time: str
+
+    _check_bedtime = field_validator("bedtime")(_validate_hhmm)
+    _check_wake_time = field_validator("wake_time")(_validate_hhmm)
+
+
+class SleepScheduleUpdate(BaseModel):
+    """Partial update; omitted keys keep their stored value."""
+
+    bedtime: Optional[str] = None
+    wake_time: Optional[str] = None
+
+    @field_validator("bedtime", "wake_time")
+    @classmethod
+    def _check_time(cls, v: Optional[str]) -> Optional[str]:
+        return v if v is None else _validate_hhmm(v)
+
+
 class UserPreferenceData(BaseModel):
     theme_mode: str = "system"
     accent_color: Optional[str] = None
     locale: str = "en"
     appearance: AppearanceData = Field(default_factory=AppearanceData)
     leaderboard_visibility: LeaderboardVisibility = "off"
+    sleep_schedule: Optional[SleepSchedule] = None
 
 
 class UserPreferenceResponse(DataResponse[UserPreferenceData]):
@@ -41,6 +71,7 @@ class UserPreferenceUpdate(BaseModel):
     locale: Optional[Literal["en", "vi"]] = None
     appearance: Optional[AppearanceUpdate] = None
     leaderboard_visibility: Optional[LeaderboardVisibility] = None
+    sleep_schedule: Optional[SleepScheduleUpdate] = None
 
     @field_validator("accent_color", mode="before")
     @classmethod
