@@ -25,6 +25,12 @@ fun interface UserDataCleanup {
 
     /** Called instead of [clear] when a different account signs in. */
     suspend fun clearForAccountSwitch() = clear()
+
+    /**
+     * Called when the session ends, by sign-out or expiry. The data stays for the user's return, but anything still
+     * on screen outside the app (a posted notification) must not outlive the session.
+     */
+    suspend fun onSessionEnded() = Unit
 }
 
 /**
@@ -74,15 +80,21 @@ class SessionCleaner @Inject constructor(
     suspend fun onSessionExpired() {
         preferences.clearSessionScoped()
         appLockManager.clearOnSignOut()
+        runEach { it.onSessionEnded() }
         widgetUpdater.update(WidgetKind.entries)
     }
 
     private suspend fun clearUserData(accountSwitch: Boolean = false) {
         outboxRepository.cancelSync()
         userDataDao.clearAll()
+        runEach { if (accountSwitch) it.clearForAccountSwitch() else it.clear() }
+    }
+
+    /** Runs [action] on every cleanup; one that fails is logged and does not stop the others. */
+    private suspend fun runEach(action: suspend (UserDataCleanup) -> Unit) {
         cleanups.forEach { cleanup ->
             try {
-                if (accountSwitch) cleanup.clearForAccountSwitch() else cleanup.clear()
+                action(cleanup)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

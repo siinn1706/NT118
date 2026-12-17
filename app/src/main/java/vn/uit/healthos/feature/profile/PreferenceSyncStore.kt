@@ -53,6 +53,24 @@ class PreferenceSyncStore @Inject constructor(
         LeaderboardVisibility.fromApi(prefs[KEY_LEADERBOARD]) ?: LeaderboardVisibility.Default
     }
 
+    /** The sleep schedule the account holds, as last adopted from the server or saved on this device. */
+    val accountSleepSchedule: Flow<SleepScheduleValue?> = dataStore.data.map { prefs ->
+        val bedtime = prefs[KEY_SLEEP_BEDTIME]
+        val wake = prefs[KEY_SLEEP_WAKE]
+        if (SleepScheduleValue.isValidTime(bedtime) && SleepScheduleValue.isValidTime(wake)) {
+            SleepScheduleValue(bedtime!!, wake!!)
+        } else {
+            null
+        }
+    }
+
+    suspend fun setAccountSleepSchedule(value: SleepScheduleValue) {
+        dataStore.edit {
+            it[KEY_SLEEP_BEDTIME] = value.bedtime
+            it[KEY_SLEEP_WAKE] = value.wakeTime
+        }
+    }
+
     suspend fun pending(): PendingPreferences = dataStore.data.first().toPending()
 
     /** Marks the set fields of [change] as dirty with their new values. */
@@ -83,6 +101,9 @@ class PreferenceSyncStore @Inject constructor(
         accentColor = this[KEY_PENDING_ACCENT],
         background = this[KEY_PENDING_BACKGROUND],
         leaderboardVisibility = this[KEY_PENDING_LEADERBOARD],
+        sleepSchedule = this[KEY_PENDING_SLEEP_BEDTIME]?.let { bedtime ->
+            this[KEY_PENDING_SLEEP_WAKE]?.let { wake -> SleepScheduleValue(bedtime, wake) }
+        },
     )
 
     private fun MutablePreferences.writePending(pending: PendingPreferences) {
@@ -90,6 +111,8 @@ class PreferenceSyncStore @Inject constructor(
         putOrRemove(KEY_PENDING_ACCENT, pending.accentColor)
         putOrRemove(KEY_PENDING_BACKGROUND, pending.background)
         putOrRemove(KEY_PENDING_LEADERBOARD, pending.leaderboardVisibility)
+        putOrRemove(KEY_PENDING_SLEEP_BEDTIME, pending.sleepSchedule?.bedtime)
+        putOrRemove(KEY_PENDING_SLEEP_WAKE, pending.sleepSchedule?.wakeTime)
     }
 
     private fun MutablePreferences.putOrRemove(key: Preferences.Key<String>, value: String?) {
@@ -101,6 +124,10 @@ class PreferenceSyncStore @Inject constructor(
         val KEY_PENDING_ACCENT = stringPreferencesKey("pending_accent_color")
         val KEY_PENDING_BACKGROUND = stringPreferencesKey("pending_background")
         val KEY_PENDING_LEADERBOARD = stringPreferencesKey("pending_leaderboard_visibility")
+        val KEY_PENDING_SLEEP_BEDTIME = stringPreferencesKey("pending_sleep_bedtime")
+        val KEY_PENDING_SLEEP_WAKE = stringPreferencesKey("pending_sleep_wake_time")
+        val KEY_SLEEP_BEDTIME = stringPreferencesKey("sleep_bedtime")
+        val KEY_SLEEP_WAKE = stringPreferencesKey("sleep_wake_time")
         val KEY_LEADERBOARD = stringPreferencesKey("leaderboard_visibility")
     }
 }

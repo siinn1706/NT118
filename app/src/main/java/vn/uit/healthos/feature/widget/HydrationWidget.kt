@@ -31,18 +31,32 @@ import vn.uit.healthos.feature.home.TodayMetrics
 /** Water intake against the day's goal with a one-tap "+1 cup" (250 ml); at 1x1 only the button remains. */
 class HydrationWidget : GlanceAppWidget() {
 
-    override val sizeMode: SizeMode = SizeMode.Responsive(setOf(BUTTON, BAR))
+    override val sizeMode: SizeMode = SizeMode.Responsive(setOf(BUTTON, BAR, HINT))
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val repository = widgetEntryPoint(context).todaySnapshotRepository()
+        val entryPoint = widgetEntryPoint(context)
+        val repository = entryPoint.todaySnapshotRepository()
+        val coach = entryPoint.coachRepository()
         val initial = repository.today()
+        val initialNudge = coach.currentNudge()
         provideContent {
             val flow = remember { repository.observeToday() }
             val content by flow.collectAsState(initial)
+            val nudge by remember { coach.observeNudge() }.collectAsState(initialNudge)
             val buttonOnly = LocalSize.current.width < BAR.width
+            val withHint = LocalSize.current.height >= HINT.height
             when (val current = content) {
                 is WidgetContent.Visible ->
-                    if (buttonOnly) AddCupOnly() else HydrationContent(current.value)
+                    if (buttonOnly) {
+                        AddCupOnly()
+                    } else {
+                        val hint = if (withHint) {
+                            WidgetHint.forKind(WidgetKind.HYDRATION, nudge, current.value, System.currentTimeMillis())
+                        } else {
+                            null
+                        }
+                        HydrationContent(current.value, hint)
+                    }
                 else -> PrivacyNotice(current, compact = true)
             }
         }
@@ -52,6 +66,7 @@ class HydrationWidget : GlanceAppWidget() {
         const val CUP_ML = 250
         val BUTTON = DpSize(40.dp, 40.dp)
         val BAR = DpSize(110.dp, 40.dp)
+        val HINT = DpSize(110.dp, 80.dp)
     }
 }
 
@@ -75,33 +90,44 @@ private fun AddCupOnly() {
 }
 
 @Composable
-private fun HydrationContent(metrics: TodayMetrics) {
-    val context = LocalContext.current
+private fun HydrationContent(metrics: TodayMetrics, hint: WidgetHint.Hint?) {
     GlassPanel(onClick = openAppAction(WidgetIntents.Destination.HOME), padding = 10.dp) {
-        Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = GlanceModifier.defaultWeight()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    WidgetIcon(R.drawable.widget_ic_water, WidgetColors.accent, size = 16.dp)
-                    Spacer(GlanceModifier.width(4.dp))
-                    ValueText(
-                        context.getString(
-                            R.string.widget_hydration_value,
-                            formatCount(metrics.hydrationMl),
-                            formatCount(metrics.hydrationTargetMl),
-                        ),
-                        fontSize = 14.sp,
-                    )
-                }
-                Spacer(GlanceModifier.height(5.dp))
-                ProgressBar(progressOf(metrics.hydrationMl.toDouble(), metrics.hydrationTargetMl.toDouble()))
+        Column(modifier = GlanceModifier.fillMaxWidth()) {
+            HydrationRow(metrics)
+            if (hint != null) {
+                Spacer(GlanceModifier.height(6.dp))
+                HintLine(hint)
             }
-            Spacer(GlanceModifier.width(8.dp))
-            PillButton(
-                text = context.getString(R.string.widget_hydration_add),
-                onClick = actionRunCallback<AddWaterAction>(),
-                style = PillStyle.ACCENT,
-                contentDescription = context.getString(R.string.widget_hydration_add_cd),
-            )
         }
+    }
+}
+
+@Composable
+private fun HydrationRow(metrics: TodayMetrics) {
+    val context = LocalContext.current
+    Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(modifier = GlanceModifier.defaultWeight()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                WidgetIcon(R.drawable.widget_ic_water, WidgetColors.accent, size = 16.dp)
+                Spacer(GlanceModifier.width(4.dp))
+                ValueText(
+                    context.getString(
+                        R.string.widget_hydration_value,
+                        formatCount(metrics.hydrationMl),
+                        formatCount(metrics.hydrationTargetMl),
+                    ),
+                    fontSize = 14.sp,
+                )
+            }
+            Spacer(GlanceModifier.height(5.dp))
+            ProgressBar(progressOf(metrics.hydrationMl.toDouble(), metrics.hydrationTargetMl.toDouble()))
+        }
+        Spacer(GlanceModifier.width(8.dp))
+        PillButton(
+            text = context.getString(R.string.widget_hydration_add),
+            onClick = actionRunCallback<AddWaterAction>(),
+            style = PillStyle.ACCENT,
+            contentDescription = context.getString(R.string.widget_hydration_add_cd),
+        )
     }
 }

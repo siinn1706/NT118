@@ -7,7 +7,7 @@ Before rehearsal, note what is not ready yet: the named tunnel is not set up (se
 ## 1. Vital Orb Home, Live Steps & Climate Coach (~1.5 min)
 
 1. Unlock app (show **Biometric App Lock** prompt when returning from background).
-2. Point out the **Vital Orb** hero score and breathing animation, steps counter, calorie target (computed via Mifflin–St Jeor TDEE during onboarding), hydration quick-add (`+250 ml`), AI advice, top 3 exercise suggestions, and 7-day trend chart.
+2. Point out the **Vital Orb** hero score and breathing animation, steps counter, calorie target (computed via Mifflin–St Jeor TDEE during onboarding), hydration quick-add (`+250 ml`), the **Smart Coach** card, top 3 exercise suggestions, and 7-day trend chart.
 3. Show the **Climate Coach** card (Open-Meteo live temp/UV/US AQI) adjusting the hydration target when apparent temperature ≥ 32 °C or showing outdoor exercise warnings.
 
 ## 2. Meals Snap — Vietnamese Dish Recognition (~1.5 min)
@@ -47,6 +47,16 @@ Before rehearsal, note what is not ready yet: the named tunnel is not set up (se
 2. Show **Tổng quan** still rendering from Room cache with the offline timestamp banner.
 3. Log a manual meal (**Bữa ăn → Nhập thủ công**) → appears immediately under *Đang chờ đồng bộ*. Mark a medication dose **Đã uống** → updates immediately.
 4. Disable Airplane Mode → `OutboxWorker` drains automatically and the backend records appear on refresh.
+
+## 8. Smart Coach (~1.5 min)
+
+Add the **Smart Coach** widget (4x2) to the home screen first. Allow calendar access in **Tôi → Cài đặt → Smart Coach**, and put a "Học Mạng máy tính" event at 07:30 in the calendar. Change the phone clock between steps; the widget and the Home card change moment within a second.
+
+1. 06:45, no breakfast logged → *PRE_EVENT_FUEL* ("ăn nhẹ trước giờ học"). The backend log has the moment and numbers only, never the event title.
+2. 14:00, last drink at 11:30 → *HYDRATION_GAP* with a **+250 ml** button and one notification. Tap the button on the widget: the water ring grows and the sentence changes within 2 seconds.
+3. Airplane Mode on, tap **+250 ml** again → the sentence still changes (phone-written text); network back on → it upgrades to the model-written one within a minute.
+4. 18:10 with no dinner logged → *MEAL_DINNER*; 22:20 (bedtime 23:00) → *BEDTIME_WINDDOWN*.
+5. Turn on the app lock → the widget hides the numbers and the lock-screen notification is generic; unlock the app and the card shows everything.
 
 ---
 

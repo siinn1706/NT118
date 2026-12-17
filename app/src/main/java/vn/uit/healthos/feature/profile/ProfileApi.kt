@@ -106,6 +106,13 @@ data class AppearanceDto(
     val background: String? = null,
 )
 
+/** `sleep_schedule` of the preferences API: both times as 24-hour "HH:MM". */
+@Serializable
+data class SleepScheduleDto(
+    val bedtime: String? = null,
+    @SerialName("wake_time") val wakeTime: String? = null,
+)
+
 @Serializable
 data class UserPreferenceDto(
     @SerialName("theme_mode") val themeMode: String = "system",
@@ -113,6 +120,7 @@ data class UserPreferenceDto(
     val locale: String? = null,
     val appearance: AppearanceDto? = null,
     @SerialName("leaderboard_visibility") val leaderboardVisibility: String? = null,
+    @SerialName("sleep_schedule") val sleepSchedule: SleepScheduleDto? = null,
 )
 
 /** Null fields are left out of the request (explicitNulls = false), so the server keeps their stored values. */
@@ -123,6 +131,7 @@ data class UserPreferenceUpdateBody(
     val locale: String? = null,
     val appearance: AppearanceDto? = null,
     @SerialName("leaderboard_visibility") val leaderboardVisibility: String? = null,
+    @SerialName("sleep_schedule") val sleepSchedule: SleepScheduleDto? = null,
 )
 
 interface ProfileApi {

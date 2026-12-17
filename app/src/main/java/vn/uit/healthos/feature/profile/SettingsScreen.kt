@@ -66,6 +66,7 @@ import vn.uit.healthos.core.designsystem.glass.LocalInsideGlass
 import vn.uit.healthos.core.designsystem.theme.AccentPreset
 import vn.uit.healthos.core.designsystem.theme.BackgroundStyle
 import vn.uit.healthos.core.designsystem.theme.ThemeMode
+import vn.uit.healthos.feature.coach.CoachSettingsSection
 import vn.uit.healthos.feature.safety.card.EmergencyCardWidgetReceiver
 import vn.uit.healthos.feature.widget.AskAiWidgetReceiver
 import vn.uit.healthos.feature.widget.CaloriesWidgetReceiver
@@ -186,6 +187,8 @@ fun SettingsScreen(
                     )
                 }
             }
+
+            CoachSettingsSection()
 
             SectionHeader(title = stringResource(R.string.settings_security_section))
             BentoCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = 4.dp)) {

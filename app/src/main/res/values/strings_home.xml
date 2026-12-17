@@ -77,8 +77,6 @@
     <string name="home_next_dose_title">Liều tiếp theo</string>
     <string name="home_next_dose_none">Không còn liều thuốc nào hôm nay</string>
     <string name="home_next_dose_overdue">Quá giờ %1$s</string>
-    <string name="home_ai_tip_ask">Hỏi thêm Bác sĩ AI</string>
-    <string name="home_ai_tip_prompt">Giải thích thêm giúp tôi lời khuyên sau và gợi ý cách áp dụng cụ thể: %1$s</string>
     <string name="home_exercise_prompt">Hướng dẫn tôi tập bài này an toàn: %1$s. %2$s</string>
     <string name="home_edit_layout">Sửa bố cục</string>
     <string name="home_edit_layout_hint">Chạm một ô để ẩn hoặc hiện, dùng mũi tên để đổi thứ tự. Thay đổi được lưu ngay.</string>

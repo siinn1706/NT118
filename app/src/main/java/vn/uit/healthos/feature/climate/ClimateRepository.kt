@@ -12,6 +12,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.math.BigDecimal
 import java.math.RoundingMode
+import vn.uit.healthos.feature.widget.TodaySnapshotRepository
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.resume
@@ -36,6 +37,7 @@ class ClimateRepository @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val forecastApi: OpenMeteoForecastApi,
     private val airQualityApi: OpenMeteoAirQualityApi,
+    private val todaySnapshotRepository: TodaySnapshotRepository,
 ) {
     @Volatile
     private var cached: ClimateConditions? = null
@@ -78,7 +80,11 @@ class ClimateRepository @Inject constructor(
                     fetchedAtMs = now,
                 )
             }
-        }.getOrNull()?.also { cached = it } ?: existing
+        }.getOrNull()?.also {
+            cached = it
+            // Background work runs in a fresh process with no in-memory cache, so keep the reading on disk too.
+            runCatching { todaySnapshotRepository.rememberClimate(it) }
+        } ?: existing
     }
 
     @SuppressLint("MissingPermission")

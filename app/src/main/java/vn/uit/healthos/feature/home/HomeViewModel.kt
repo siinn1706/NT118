@@ -26,6 +26,8 @@ import vn.uit.healthos.core.network.toUiText
 import vn.uit.healthos.core.ui.CacheFirstLoader
 import vn.uit.healthos.core.ui.UiText
 import vn.uit.healthos.feature.climate.ClimateAdvice
+import vn.uit.healthos.feature.coach.CoachNudge
+import vn.uit.healthos.feature.coach.CoachRepository
 import vn.uit.healthos.feature.climate.ClimateCoach
 import vn.uit.healthos.feature.climate.ClimateConditions
 import vn.uit.healthos.feature.climate.ClimateRepository
@@ -67,8 +69,8 @@ data class HomeUiState(
     val hydrationMl: Int = 0,
     val climateConditions: ClimateConditions? = null,
     val climateAdvice: ClimateAdvice = ClimateCoach.evaluate(null, null),
-    val aiAdvice: DashboardAiAdviceDto? = null,
-    val aiInsightFallback: UiText? = null,
+    /** The coach's current sentence; the Coach tile is left out of the grid while there is none. */
+    val coachNudge: CoachNudge? = null,
     val exercises: List<ExerciseSuggestionUi> = emptyList(),
     val selectedTrend: TrendMetric = TrendMetric.STEPS,
     val stepTrend: List<TrendDayPoint> = emptyList(),
@@ -106,6 +108,7 @@ class HomeViewModel @Inject constructor(
     private val widgetUpdater: WidgetUpdater,
     private val medsRepository: MedsRepository,
     private val layoutStore: HomeLayoutStore,
+    private val coachRepository: CoachRepository,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(HomeUiState())
@@ -126,6 +129,7 @@ class HomeViewModel @Inject constructor(
         observeProfile()
         observeNextDose()
         observeLayout()
+        observeCoach()
         // The climate repository keeps conditions for an hour, so this is usually served from memory.
         viewModelScope.launch { climateFlow.value = climateRepository.getConditions(forceRefresh = false) }
     }
@@ -187,6 +191,12 @@ class HomeViewModel @Inject constructor(
 
     private data class NextDoseUi(val dose: DoseCacheEntity?, val time: String?, val overdue: Boolean)
 
+    private fun observeCoach() {
+        viewModelScope.launch {
+            coachRepository.observeNudge().collect { nudge -> _state.update { it.copy(coachNudge = nudge) } }
+        }
+    }
+
     private fun observeLayout() {
         viewModelScope.launch {
             layoutStore.layout.collect { layout ->
@@ -234,6 +244,7 @@ class HomeViewModel @Inject constructor(
                         nextDoseTime = current.nextDoseTime,
                         nextDoseOverdue = current.nextDoseOverdue,
                         layout = current.layout,
+                        coachNudge = current.coachNudge,
                         editingLayout = current.editingLayout,
                         selectedTrend = current.selectedTrend,
                         isRefreshing = current.isRefreshing,
@@ -354,8 +365,6 @@ class HomeViewModel @Inject constructor(
             hydrationMl = metrics.hydrationMl,
             climateConditions = climate,
             climateAdvice = climateAdvice,
-            aiAdvice = base.cached?.aiAdvice,
-            aiInsightFallback = summary?.aiInsight?.let(DashboardCopy::insightText),
             exercises = base.cached?.exercises.orEmpty().toExerciseUi(),
             stepTrend = stepTrend,
             heartRateTrend = hrTrend,

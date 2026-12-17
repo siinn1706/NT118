@@ -37,6 +37,12 @@ data class AppPreferences(
     val backgroundStyle: BackgroundStyle = BackgroundStyle.Default,
     /** Opaque surfaces instead of see-through glass (in-app counterpart of iOS Reduce Transparency). */
     val reducedTransparency: Boolean = false,
+    /** Smart Coach may take bedtime and wake time from this phone's sleep data before falling back to the account. */
+    val usePhoneSleepSchedule: Boolean = true,
+    /** The in-app master switch for Smart Coach notifications; the per-kind switches are Android channels. */
+    val coachNotificationsEnabled: Boolean = true,
+    /** Smart Coach may read the next calendar event's category (the title never leaves the phone). */
+    val calendarSignalsEnabled: Boolean = true,
 )
 
 @Singleton
@@ -61,6 +67,9 @@ class AppPreferencesRepository @Inject constructor(
             accentPreset = AccentPreset.fromName(prefs[KEY_ACCENT_PRESET]),
             backgroundStyle = BackgroundStyle.fromName(prefs[KEY_BACKGROUND_STYLE]),
             reducedTransparency = prefs[KEY_REDUCED_TRANSPARENCY] ?: false,
+            usePhoneSleepSchedule = prefs[KEY_USE_PHONE_SLEEP] ?: true,
+            coachNotificationsEnabled = prefs[KEY_COACH_NOTIFICATIONS] ?: true,
+            calendarSignalsEnabled = prefs[KEY_CALENDAR_SIGNALS] ?: true,
         )
     }
 
@@ -93,6 +102,18 @@ class AppPreferencesRepository @Inject constructor(
 
     suspend fun setReducedTransparency(enabled: Boolean) {
         dataStore.edit { it[KEY_REDUCED_TRANSPARENCY] = enabled }
+    }
+
+    suspend fun setUsePhoneSleepSchedule(enabled: Boolean) {
+        dataStore.edit { it[KEY_USE_PHONE_SLEEP] = enabled }
+    }
+
+    suspend fun setCoachNotificationsEnabled(enabled: Boolean) {
+        dataStore.edit { it[KEY_COACH_NOTIFICATIONS] = enabled }
+    }
+
+    suspend fun setCalendarSignalsEnabled(enabled: Boolean) {
+        dataStore.edit { it[KEY_CALENDAR_SIGNALS] = enabled }
     }
 
     suspend fun setAppLockEnabled(enabled: Boolean) {
@@ -163,5 +184,8 @@ class AppPreferencesRepository @Inject constructor(
         val KEY_ACCENT_PRESET = stringPreferencesKey("accent_preset")
         val KEY_BACKGROUND_STYLE = stringPreferencesKey("background_style")
         val KEY_REDUCED_TRANSPARENCY = booleanPreferencesKey("reduced_transparency")
+        val KEY_USE_PHONE_SLEEP = booleanPreferencesKey("use_phone_sleep_schedule")
+        val KEY_COACH_NOTIFICATIONS = booleanPreferencesKey("coach_notifications_enabled")
+        val KEY_CALENDAR_SIGNALS = booleanPreferencesKey("calendar_signals_enabled")
     }
 }

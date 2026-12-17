@@ -1164,6 +1164,204 @@ components:
       - available
       title: CheckUsernameResponse
       type: object
+    CoachFacts:
+      additionalProperties: false
+      properties:
+        apparent_temp_c:
+          anyOf:
+          - maximum: 60.0
+            minimum: -30.0
+            type: number
+          - type: 'null'
+          title: Apparent Temp C
+        event_duration_min:
+          anyOf:
+          - maximum: 720.0
+            minimum: 0.0
+            type: integer
+          - type: 'null'
+          title: Event Duration Min
+        event_kind:
+          anyOf:
+          - enum:
+            - CLASS
+            - EXAM
+            - WORKOUT
+            - MEETING
+            - OTHER
+            type: string
+          - type: 'null'
+          title: Event Kind
+        event_starts_in_min:
+          anyOf:
+          - maximum: 180.0
+            minimum: 0.0
+            type: integer
+          - type: 'null'
+          title: Event Starts In Min
+        indoor_only:
+          default: false
+          title: Indoor Only
+          type: boolean
+        kcal_left:
+          anyOf:
+          - maximum: 10000.0
+            minimum: -5000.0
+            type: integer
+          - type: 'null'
+          title: Kcal Left
+        meals_logged:
+          items:
+            enum:
+            - BREAKFAST
+            - LUNCH
+            - DINNER
+            type: string
+          maxItems: 3
+          title: Meals Logged
+          type: array
+        minutes_since_water:
+          anyOf:
+          - maximum: 1440.0
+            minimum: 0.0
+            type: integer
+          - type: 'null'
+          title: Minutes Since Water
+        outdoor_warning:
+          default: NONE
+          enum:
+          - NONE
+          - HIGH_AQI
+          - HIGH_UV
+          - HIGH_AQI_AND_UV
+          title: Outdoor Warning
+          type: string
+        step_goal:
+          anyOf:
+          - maximum: 100000.0
+            minimum: 0.0
+            type: integer
+          - type: 'null'
+          title: Step Goal
+        steps:
+          anyOf:
+          - maximum: 100000.0
+            minimum: 0.0
+            type: integer
+          - type: 'null'
+          title: Steps
+        water_ml:
+          anyOf:
+          - maximum: 10000.0
+            minimum: 0.0
+            type: integer
+          - type: 'null'
+          title: Water Ml
+        water_target_ml:
+          anyOf:
+          - maximum: 10000.0
+            minimum: 0.0
+            type: integer
+          - type: 'null'
+          title: Water Target Ml
+      title: CoachFacts
+      type: object
+    CoachMoment:
+      enum:
+      - BEDTIME_WINDDOWN
+      - PRE_EVENT_FUEL
+      - HEAT_HYDRATION
+      - HYDRATION_GAP
+      - MEAL_BREAKFAST
+      - MEAL_LUNCH
+      - MEAL_DINNER
+      - MOVE_NUDGE
+      - MORNING_BRIEF
+      - DAY_RECAP
+      - STEADY
+      title: CoachMoment
+      type: string
+    CoachNudgeDTO:
+      properties:
+        action:
+          default: none
+          enum:
+          - log_water
+          - log_meal
+          - open_chat
+          - walk
+          - sleep_hygiene
+          - none
+          title: Action
+          type: string
+        body:
+          maxLength: 140
+          title: Body
+          type: string
+        disclaimer:
+          title: Disclaimer
+          type: string
+        expires_at:
+          format: date-time
+          title: Expires At
+          type: string
+        moment:
+          $ref: '#/components/schemas/CoachMoment'
+        source:
+          enum:
+          - ai
+          - rule
+          title: Source
+          type: string
+        title:
+          maxLength: 40
+          title: Title
+          type: string
+      required:
+      - moment
+      - title
+      - body
+      - source
+      - expires_at
+      - disclaimer
+      title: CoachNudgeDTO
+      type: object
+    CoachNudgeRequest:
+      additionalProperties: false
+      properties:
+        facts:
+          $ref: '#/components/schemas/CoachFacts'
+        local_datetime:
+          format: date-time
+          title: Local Datetime
+          type: string
+        locale:
+          default: vi
+          enum:
+          - vi
+          - en
+          title: Locale
+          type: string
+        moment:
+          $ref: '#/components/schemas/CoachMoment'
+        valid_until:
+          format: date-time
+          title: Valid Until
+          type: string
+      required:
+      - moment
+      - local_datetime
+      - valid_until
+      title: CoachNudgeRequest
+      type: object
+    CoachNudgeResponse:
+      properties:
+        data:
+          $ref: '#/components/schemas/CoachNudgeDTO'
+      required:
+      - data
+      title: CoachNudgeResponse
+      type: object
     ComparisonPoint:
       properties:
         date:
@@ -6859,6 +7057,34 @@ components:
       - data
       title: SignedAssetUrlResponse
       type: object
+    SleepSchedule:
+      properties:
+        bedtime:
+          title: Bedtime
+          type: string
+        wake_time:
+          title: Wake Time
+          type: string
+      required:
+      - bedtime
+      - wake_time
+      title: SleepSchedule
+      type: object
+    SleepScheduleUpdate:
+      description: Partial update; omitted keys keep their stored value.
+      properties:
+        bedtime:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Bedtime
+        wake_time:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Wake Time
+      title: SleepScheduleUpdate
+      type: object
     SosAlertRequest:
       description: 'An SOS raised on the phone (fall detected or manual button).
 
@@ -7751,6 +7977,10 @@ components:
           default: en
           title: Locale
           type: string
+        sleep_schedule:
+          anyOf:
+          - $ref: '#/components/schemas/SleepSchedule'
+          - type: 'null'
         theme_mode:
           default: system
           title: Theme Mode
@@ -7794,6 +8024,10 @@ components:
             type: string
           - type: 'null'
           title: Locale
+        sleep_schedule:
+          anyOf:
+          - $ref: '#/components/schemas/SleepScheduleUpdate'
+          - type: 'null'
         theme_mode:
           anyOf:
           - enum:
@@ -12674,6 +12908,45 @@ paths:
       summary: Search users by display name or exact email
       tags:
       - Chat REST
+  /v1/coach/nudge:
+    post:
+      operationId: create_coach_nudge_v1_coach_nudge_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CoachNudgeRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoachNudgeResponse'
+          description: Successful Response
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Too Many Requests
+      security:
+      - HTTPBearer: []
+      summary: Write one short Smart Coach nudge for a moment the client already chose
+      tags:
+      - Coach
   /v1/conversations:
     get:
       operationId: list_conversations_v1_conversations_get

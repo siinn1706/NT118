@@ -4,8 +4,12 @@ import android.app.Application
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import dagger.hilt.android.HiltAndroidApp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import vn.uit.healthos.core.data.outbox.OutboxRepository
 import vn.uit.healthos.core.data.session.AppLockManager
+import vn.uit.healthos.feature.coach.CoachRepository
 import vn.uit.healthos.feature.widget.WidgetAppStateWatcher
 import vn.uit.healthos.feature.widget.WidgetUpdater
 import javax.inject.Inject
@@ -29,6 +33,9 @@ class HealthOsApp : Application(), Configuration.Provider {
     @Inject
     lateinit var widgetAppStateWatcher: WidgetAppStateWatcher
 
+    @Inject
+    lateinit var coachRepository: CoachRepository
+
     /** Friend requests and direct messages arrive in real time anywhere in the app, not only on the friends screens. */
     @Inject
     lateinit var realtimeSocket: RealtimeSocket
@@ -45,5 +52,6 @@ class HealthOsApp : Application(), Configuration.Provider {
         // Widgets use updatePeriodMillis=0; this keeps them current across midnight and server refreshes.
         widgetUpdater.schedulePeriodicRefresh()
         widgetAppStateWatcher.start()
+        coachRepository.start(CoroutineScope(SupervisorJob() + Dispatchers.Default))
     }
 }
