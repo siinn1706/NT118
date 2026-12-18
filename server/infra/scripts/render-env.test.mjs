@@ -353,13 +353,17 @@ test("compose dev does not inherit local AI worker URL from bat env", () => {
 test("mobile local render blanks old emulator defaults for emulator workflows", () => {
   const root = makeTempRoot();
   const env = loadExampleEnv({
+    EXPO_PUBLIC_API_URL: "http://10.0.2.2:3000/",
     EXPO_PUBLIC_CORE_API_URL: "http://10.0.2.2:8000/",
+    EXPO_PUBLIC_WS_URL: "ws://10.0.2.2:8000/",
     EXPO_PUBLIC_CORE_WS_URL: "ws://10.0.2.2:8000/",
     EXPO_PUBLIC_WEB_APP_URL: "http://10.0.2.2:3000/",
   });
   const [mobile] = renderTargets(env, ["mobile"], root);
 
+  assert.match(mobile.content, /^EXPO_PUBLIC_API_URL=$/m);
   assert.match(mobile.content, /^EXPO_PUBLIC_CORE_API_URL=$/m);
+  assert.match(mobile.content, /^EXPO_PUBLIC_WS_URL=$/m);
   assert.match(mobile.content, /^EXPO_PUBLIC_CORE_WS_URL=$/m);
   assert.match(mobile.content, /^EXPO_PUBLIC_WEB_APP_URL=$/m);
   assert.match(mobile.content, /^EXPO_PUBLIC_MOBILE_OAUTH_REDIRECT_URI=$/m);
@@ -368,13 +372,17 @@ test("mobile local render blanks old emulator defaults for emulator workflows", 
 test("mobile local render preserves explicit LAN overrides", () => {
   const root = makeTempRoot();
   const env = loadExampleEnv({
+    EXPO_PUBLIC_API_URL: "http://192.168.1.10:3000",
     EXPO_PUBLIC_CORE_API_URL: "http://192.168.1.10:8000",
+    EXPO_PUBLIC_WS_URL: "ws://192.168.1.10:8000",
     EXPO_PUBLIC_CORE_WS_URL: "ws://192.168.1.10:8000",
     EXPO_PUBLIC_WEB_APP_URL: "http://192.168.1.10:3000",
   });
   const [mobile] = renderTargets(env, ["mobile"], root);
 
+  assert.match(mobile.content, /^EXPO_PUBLIC_API_URL=http:\/\/192\.168\.1\.10:3000$/m);
   assert.match(mobile.content, /^EXPO_PUBLIC_CORE_API_URL=http:\/\/192\.168\.1\.10:8000$/m);
+  assert.match(mobile.content, /^EXPO_PUBLIC_WS_URL=ws:\/\/192\.168\.1\.10:8000$/m);
   assert.match(mobile.content, /^EXPO_PUBLIC_CORE_WS_URL=ws:\/\/192\.168\.1\.10:8000$/m);
   assert.match(mobile.content, /^EXPO_PUBLIC_WEB_APP_URL=http:\/\/192\.168\.1\.10:3000$/m);
   assert.match(mobile.content, /^EXPO_PUBLIC_MOBILE_OAUTH_REDIRECT_URI=$/m);

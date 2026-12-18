@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 import datetime
+import threading
 import uuid
 from contextlib import contextmanager
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
+from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi import HTTPException
@@ -39,7 +41,8 @@ from app.schemas.auth import (
 )
 from app.schemas.chat import MarkReadBody, MessageDTO, SendMessageBody
 from app.schemas.preferences import SleepScheduleUpdate, UserPreferenceUpdate
-from app.services import coach_nudge, dashboard as dashboard_svc, dashboard_ai_advice
+from app.services import coach_nudge, dashboard as dashboard_svc, dashboard_ai_advice, otp as otp_svc
+from app.services.idempotency import IdempotencyOutcome, IdempotencyResult
 from app.tasks import meal_analysis
 
 
@@ -944,5 +947,391 @@ def test_settings_accepts_rendered_notification_internal_token_from_env_file(tmp
     loaded = Settings(_env_file=str(env_file))
     assert loaded.notification_internal_token == "test-notif-token-0123456789abcdef"
     assert loaded.metrics_token == "test-metrics-token-0123456789"
+
+
+# ── 9. Non-blocking storage proxy reads, meal idempotency, TZ, compare, OTP ──
+
+
+@pytest.mark.asyncio
+async def test_storage_proxy_endpoints_offload_reads_to_worker_thread(monkeypatch):
+    monkeypatch.setattr(storage.settings, "storage_endpoint", "http://minio:9000")
+    monkeypatch.setattr(storage.settings, "storage_bucket_meals", "meals")
+    uid = uuid.uuid4()
+    meal_id = uuid.uuid4()
+    req_id = uuid.uuid4()
+    file_id = uuid.uuid4()
+    loop_thread_id = threading.get_ident()
+    observed_threads: list[int] = []
+
+    def recording_reader(data: bytes, content_type: str):
+        def _read(_bucket: str, _key: str) -> tuple[bytes, str]:
+            observed_threads.append(threading.get_ident())
+            return data, content_type
+
+        return _read
+
+    meal = SimpleNamespace(
+        id=meal_id,
+        user_id=uid,
+        image_url=f"http://minio:9000/meals/{uid}/{file_id}.jpg",
+    )
+    monkeypatch.setattr(meals_ep.meal_svc, "get_meal_by_id", AsyncMock(return_value=meal))
+    monkeypatch.setattr(meals_ep, "read_object_with_meta", recording_reader(b"JPG", "image/jpeg"))
+    meal_resp = await meals_ep.get_meal_image(
+        meal_id=meal_id,
+        current_user=SimpleNamespace(id=uid),
+        db=SimpleNamespace(),
+    )
+    assert meal_resp.status_code == 200
+    assert meal_resp.body == b"JPG"
+
+    avatar_target = SimpleNamespace(
+        id=uid,
+        profile=SimpleNamespace(avatar_url=f"http://minio:9000/meals/profile-avatars/{uid}/{file_id}.png"),
+    )
+
+    class _AvatarDb:
+        async def execute(self, _stmt):
+            return SimpleNamespace(scalar_one_or_none=lambda: avatar_target)
+
+    monkeypatch.setattr(users_ep, "read_object_with_meta", recording_reader(b"PNG", "image/png"))
+    avatar_resp = await users_ep.get_user_avatar(
+        user_id=uid,
+        current_user=SimpleNamespace(id=uid),
+        db=_AvatarDb(),
+    )
+    assert avatar_resp.status_code == 200
+    assert avatar_resp.body == b"PNG"
+
+    now = datetime.datetime.now(datetime.timezone.utc)
+    fake_report = SimpleNamespace(
+        id=req_id,
+        user_id=uid,
+        status="completed",
+        period="7d",
+        completed_at=now,
+        expires_at=now + datetime.timedelta(hours=1),
+        bucket="medical-docs",
+        key=f"reports/{uid}/{req_id}.pdf",
+    )
+    monkeypatch.setattr(reports_ep.report_export_svc, "get_report_request", AsyncMock(return_value=fake_report))
+    monkeypatch.setattr(reports_ep, "read_object_with_meta", recording_reader(b"%PDF", "application/pdf"))
+    monkeypatch.setattr(reports_ep, "audit", AsyncMock())
+    report_resp = await reports_ep.get_report_pdf_file(
+        request_id=req_id,
+        request=SimpleNamespace(client=SimpleNamespace(host="127.0.0.1"), headers={}),
+        current_user=SimpleNamespace(id=uid),
+        db=SimpleNamespace(commit=AsyncMock()),
+    )
+    assert report_resp.status_code == 200
+    assert report_resp.body == b"%PDF"
+
+    assert len(observed_threads) == 3
+    assert all(tid != loop_thread_id for tid in observed_threads)
+
+
+@pytest.mark.asyncio
+async def test_create_meal_preserves_idempotency_slot_when_status_bump_fails_after_enqueue(monkeypatch):
+    uid = uuid.uuid4()
+    meal_id = uuid.uuid4()
+    now = datetime.datetime.now(datetime.timezone.utc)
+    image_url = f"http://minio:9000/meals/{uid}/{uuid.uuid4()}.jpg"
+
+    class _ExpiringMeal:
+        def __init__(self):
+            self.id = meal_id
+            self.user_id = uid
+            self.name = "Pho Bo"
+            self.image_url = image_url
+            self.job_id = None
+            self.status = MealStatusEnum.PENDING
+            self.nutrition_result = None
+            self.logged_at = now
+            self.created_at = now
+            self._expired = False
+
+        def expire(self):
+            self._expired = True
+
+        def __getattribute__(self, name: str):
+            if name != "_expired" and name != "expire" and object.__getattribute__(self, "_expired"):
+                raise RuntimeError(f"Unexpected post-rollback attribute read on expired meal: {name}")
+            return object.__getattribute__(self, name)
+
+    meal_obj = _ExpiringMeal()
+
+    class _FlakyStatusBumpDb:
+        def __init__(self):
+            self.commit_calls = 0
+            self.rollback_calls = 0
+
+        async def commit(self):
+            self.commit_calls += 1
+            if self.commit_calls > 1:
+                raise RuntimeError("transient db error during secondary status commit")
+
+        async def execute(self, _stmt):
+            raise RuntimeError("transient db error during PENDING->PROCESSING update")
+
+        async def rollback(self):
+            self.rollback_calls += 1
+            meal_obj.expire()
+
+    db = _FlakyStatusBumpDb()
+    release_mock = AsyncMock()
+    store_mock = AsyncMock()
+
+    monkeypatch.setattr(
+        meals_ep.idem_svc,
+        "acquire_or_wait",
+        AsyncMock(return_value=IdempotencyResult(outcome=IdempotencyOutcome.OWN, payload=None)),
+    )
+    monkeypatch.setattr(meals_ep.idem_svc, "release", release_mock)
+    monkeypatch.setattr(meals_ep.idem_svc, "store", store_mock)
+    monkeypatch.setattr(
+        meals_ep,
+        "_read_validated_meal_image",
+        AsyncMock(return_value=(b"\xff\xd8\xff", "image/jpeg", "jpg")),
+    )
+    monkeypatch.setattr(meals_ep, "assert_ai_worker_ready_for_meal_analysis", AsyncMock())
+    monkeypatch.setattr(meals_ep, "upload_file", lambda **_kwargs: image_url)
+    monkeypatch.setattr(meals_ep.meal_svc, "create_meal", AsyncMock(return_value=meal_obj))
+    monkeypatch.setattr(
+        meals_ep.analyze_meal_image,
+        "apply_async",
+        MagicMock(side_effect=lambda args, task_id: SimpleNamespace(id=task_id)),
+    )
+
+    fake_request = SimpleNamespace(headers={"Idempotency-Key": "meal-idem-1", "content-type": "multipart/form-data"})
+    fake_upload = SimpleNamespace(filename="pho.jpg")
+
+    resp = await meals_ep.create_meal(
+        request=fake_request,
+        current_user=SimpleNamespace(id=uid),
+        db=db,
+        redis=SimpleNamespace(),
+        name_form="Pho Bo",
+        notes_form=None,
+        logged_at_form=now,
+        image=fake_upload,
+    )
+
+    assert resp.data.id == meal_id
+    assert resp.data.status == MealStatusEnum.PENDING.value
+    assert resp.data.job_id is not None
+    assert db.commit_calls == 1
+    assert db.rollback_calls == 1
+    assert store_mock.await_count == 1
+    assert release_mock.await_count == 0
+
+
+@pytest.mark.asyncio
+async def test_create_meal_does_not_release_idempotency_slot_if_cache_store_fails_after_enqueue(monkeypatch):
+    uid = uuid.uuid4()
+    meal_id = uuid.uuid4()
+    now = datetime.datetime.now(datetime.timezone.utc)
+    image_url = f"http://minio:9000/meals/{uid}/{uuid.uuid4()}.jpg"
+    meal_obj = SimpleNamespace(
+        id=meal_id,
+        user_id=uid,
+        name="Bun Cha",
+        image_url=image_url,
+        job_id=None,
+        status=MealStatusEnum.PENDING,
+        nutrition_result=None,
+        logged_at=now,
+        created_at=now,
+    )
+
+    class _OkDb:
+        async def commit(self):
+            return None
+
+        async def execute(self, _stmt):
+            return SimpleNamespace(rowcount=1)
+
+    release_mock = AsyncMock()
+    monkeypatch.setattr(
+        meals_ep.idem_svc,
+        "acquire_or_wait",
+        AsyncMock(return_value=IdempotencyResult(outcome=IdempotencyOutcome.OWN, payload=None)),
+    )
+    monkeypatch.setattr(meals_ep.idem_svc, "release", release_mock)
+    monkeypatch.setattr(meals_ep.idem_svc, "store", AsyncMock(side_effect=RuntimeError("redis write timeout")))
+    monkeypatch.setattr(
+        meals_ep,
+        "_read_validated_meal_image",
+        AsyncMock(return_value=(b"\xff\xd8\xff", "image/jpeg", "jpg")),
+    )
+    monkeypatch.setattr(meals_ep, "assert_ai_worker_ready_for_meal_analysis", AsyncMock())
+    monkeypatch.setattr(meals_ep, "upload_file", lambda **_kwargs: image_url)
+    monkeypatch.setattr(meals_ep.meal_svc, "create_meal", AsyncMock(return_value=meal_obj))
+    monkeypatch.setattr(
+        meals_ep.analyze_meal_image,
+        "apply_async",
+        MagicMock(side_effect=lambda args, task_id: SimpleNamespace(id=task_id)),
+    )
+
+    fake_request = SimpleNamespace(headers={"Idempotency-Key": "meal-idem-2", "content-type": "multipart/form-data"})
+    with pytest.raises(RuntimeError, match="redis write timeout"):
+        await meals_ep.create_meal(
+            request=fake_request,
+            current_user=SimpleNamespace(id=uid),
+            db=_OkDb(),
+            redis=SimpleNamespace(),
+            name_form="Bun Cha",
+            notes_form=None,
+            logged_at_form=now,
+            image=SimpleNamespace(filename="buncha.jpg"),
+        )
+    assert release_mock.await_count == 0
+
+
+@pytest.mark.parametrize(
+    "raw_tz",
+    ["/etc/passwd", "../UTC", "Asia/Tokyo\x00", "Invalid/Zone", "", "   "],
+)
+def test_dashboard_resolve_tz_falls_back_to_utc_on_malformed_values(raw_tz: str):
+    assert dashboard_svc._resolve_tz(raw_tz) is datetime.timezone.utc
+
+
+def test_dashboard_resolve_tz_accepts_valid_iana_zone():
+    assert dashboard_svc._resolve_tz("Asia/Ho_Chi_Minh") == ZoneInfo("Asia/Ho_Chi_Minh")
+
+
+@pytest.mark.asyncio
+async def test_dashboard_summary_endpoint_handles_malformed_timezone_without_500(monkeypatch):
+    uid = uuid.uuid4()
+    user = SimpleNamespace(id=uid, email="u@test.com", display_name="User", profile=None)
+    monkeypatch.setattr(dashboard_svc, "_latest_metrics", AsyncMock(return_value=[]))
+    monkeypatch.setattr(dashboard_svc, "_today_meals", AsyncMock(return_value=[]))
+
+    class _FakeDb:
+        async def execute(self, _stmt):
+            return SimpleNamespace(scalar_one=lambda: 0.0)
+
+    app.dependency_overrides[get_current_user] = lambda: user
+    app.dependency_overrides[get_db] = lambda: _FakeDb()
+    try:
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            r_query = await client.get("/v1/dashboard/summary", params={"tzid": "/etc/passwd"})
+            assert r_query.status_code == 200
+
+            r_header = await client.get("/v1/dashboard/summary", headers={"X-Timezone": "../UTC"})
+            assert r_header.status_code == 200
+    finally:
+        app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+async def test_health_metrics_compare_validates_metric_count_bounds(monkeypatch):
+    uid = uuid.uuid4()
+    monkeypatch.setattr(health_metrics_ep.health_metric_svc, "compare_metrics", AsyncMock(return_value=[]))
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(
+        id=uid, email="u@test.com", display_name="User", profile=None
+    )
+    app.dependency_overrides[get_db] = lambda: SimpleNamespace()
+    try:
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            for bad_metrics in (
+                "",
+                "heart_rate",
+                "heart_rate,steps,sleep_minutes,weight_kg,spo2",
+            ):
+                resp = await client.get("/v1/health-metrics/compare", params={"metrics": bad_metrics})
+                assert resp.status_code == 422, f"Expected 422 for metrics={bad_metrics!r}"
+                assert resp.json()["error"]["code"] == "VALIDATION_ERROR"
+
+            ok_resp = await client.get("/v1/health-metrics/compare", params={"metrics": "heart_rate,steps"})
+            assert ok_resp.status_code == 200
+    finally:
+        app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+async def test_otp_service_normalizes_mixed_case_emails():
+    captured_stmts: list = []
+    added_records: list = []
+
+    class _FakeDb:
+        async def execute(self, stmt):
+            captured_stmts.append(stmt)
+            return SimpleNamespace(scalars=lambda: SimpleNamespace(first=lambda: None))
+
+        def add(self, obj):
+            added_records.append(obj)
+
+        async def flush(self):
+            return None
+
+    db = _FakeDb()
+    mixed_email = "  Alice.OAuth@Example.COM  "
+    expires_at = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(minutes=5)
+
+    await otp_svc.cleanup_expired_otps(db, mixed_email, "delete_account")
+    await otp_svc.get_latest_active_otp(db, mixed_email, "delete_account")
+    created = await otp_svc.create_otp_audit_record(db, mixed_email, "delete_account", "654321", expires_at)
+
+    assert len(captured_stmts) == 2
+    for stmt in captured_stmts:
+        params = stmt.compile().params
+        assert "alice.oauth@example.com" in params.values()
+        assert mixed_email not in params.values()
+
+    assert created.email == "alice.oauth@example.com"
+    assert added_records == [created]
+
+
+@pytest.mark.asyncio
+async def test_soft_delete_account_normalizes_mixed_case_oauth_email_for_otp_lookup(monkeypatch):
+    uid = uuid.uuid4()
+    purge_at = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=30)
+    oauth_user = SimpleNamespace(
+        id=uid,
+        email="Alice.OAuth@Example.COM",
+        has_password=False,
+        purge_at=purge_at,
+    )
+    otp_record = SimpleNamespace(
+        id=uuid.uuid4(),
+        email="alice.oauth@example.com",
+        code_hash=otp_svc.hash_otp_code("123456"),
+        attempts_left=5,
+        consumed_at=None,
+    )
+    lookup_emails: list[str] = []
+
+    async def fake_get_latest_active_otp(*, db, email: str, purpose: str):
+        lookup_emails.append(email)
+        return otp_record
+
+    from app.services import notifications as notif_svc
+
+    monkeypatch.setattr(users_ep, "get_latest_active_otp", fake_get_latest_active_otp)
+    monkeypatch.setattr(users_ep, "mark_otp_consumed", AsyncMock())
+    monkeypatch.setattr(users_ep.deletion_svc, "request_deletion", AsyncMock(return_value=oauth_user))
+    monkeypatch.setattr(users_ep.deletion_svc, "revoke_all_sessions", AsyncMock())
+    monkeypatch.setattr(users_ep, "audit", AsyncMock())
+    monkeypatch.setattr(notif_svc, "enqueue", AsyncMock(return_value=SimpleNamespace(id=uuid.uuid4())))
+    monkeypatch.setattr(notif_svc, "emit_notification_created", AsyncMock())
+
+    body = users_ep.DeleteAccountBody(
+        confirmation_email="Alice.OAuth@Example.COM",
+        otp_code="123456",
+    )
+    resp = await users_ep.soft_delete_account(
+        body=body,
+        request=SimpleNamespace(client=SimpleNamespace(host="127.0.0.1"), headers={}),
+        credentials=None,
+        current_user=oauth_user,
+        db=SimpleNamespace(commit=AsyncMock()),
+        redis=SimpleNamespace(),
+    )
+
+    assert lookup_emails == ["alice.oauth@example.com"]
+    assert resp["data"]["status"] == "pending_deletion"
+
 
 

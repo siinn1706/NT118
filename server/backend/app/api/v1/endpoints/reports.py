@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import datetime
 import logging
 import time
@@ -432,7 +433,7 @@ async def get_report_pdf_file(
         )
 
     try:
-        pdf_bytes, _ = read_object_with_meta(req.bucket, req.key)
+        pdf_bytes, _ = await asyncio.to_thread(read_object_with_meta, req.bucket, req.key)
     except FileNotFoundError as exc:
         raise ApiException(
             status_code=status.HTTP_404_NOT_FOUND,
