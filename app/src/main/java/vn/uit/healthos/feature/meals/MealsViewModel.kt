@@ -35,9 +35,12 @@ import vn.uit.healthos.core.network.ApiResult
 import vn.uit.healthos.core.network.toUiText
 import vn.uit.healthos.core.time.localDayTicker
 import vn.uit.healthos.core.ui.CacheFirstLoader
+import vn.uit.healthos.core.ui.IncomingSharedImage
 import vn.uit.healthos.core.ui.UiText
+import java.io.File
 import java.time.ZoneId
 import javax.inject.Inject
+import kotlin.math.roundToInt
 
 data class PortionOptionUi(
     val label: String,
@@ -70,7 +73,129 @@ data class AnalysisDraftUi(
     val items: List<EditableMealItem> = emptyList(),
     val warnings: List<String> = emptyList(),
     val rawNutrition: NutritionResultDto? = null,
+    // 1.0x base snapshot for drift-free portion scaling.
+    val baseCalories: Double = caloriesText.toDoubleOrNull() ?: 0.0,
+    val baseProteinG: Double = proteinG,
+    val baseCarbsG: Double = carbsG,
+    val baseFatG: Double = fatG,
+    val baseItems: List<EditableMealItem> = items,
 )
+
+/** Pure draft/manual meal scaling helpers so unit tests can verify portion and macro math directly. */
+internal object MealDraftMath {
+
+    fun selectPortion(draft: AnalysisDraftUi, index: Int): AnalysisDraftUi {
+        val opt = draft.portionOptions.getOrNull(index) ?: return draft
+        val mult = opt.multiplier.coerceAtLeast(0.0)
+        val scaledItems = draft.baseItems.map { it.scaledBy(mult) }
+        return draft.copy(
+            selectedPortionIndex = index,
+            caloriesText = opt.calories.roundToInt().toString(),
+            proteinG = draft.baseProteinG * mult,
+            carbsG = draft.baseCarbsG * mult,
+            fatG = draft.baseFatG * mult,
+            items = scaledItems,
+        )
+    }
+
+    fun removeDraftItem(draft: AnalysisDraftUi, id: String): AnalysisDraftUi {
+        val removed = draft.items.firstOrNull { it.id == id } ?: return draft
+        val nextItems = draft.items.filterNot { it.id == id }
+        val currentKcal = draft.caloriesText.toDoubleOrNull() ?: draft.items.sumOf { it.calories }
+        val nextKcal = if (nextItems.isNotEmpty()) {
+            nextItems.sumOf { it.calories }.coerceAtLeast(0.0)
+        } else {
+            (currentKcal - removed.calories).coerceAtLeast(0.0)
+        }
+        val nextProtein = (draft.proteinG - removed.proteinG).coerceAtLeast(0.0)
+        val nextCarbs = (draft.carbsG - removed.carbsG).coerceAtLeast(0.0)
+        val nextFat = (draft.fatG - removed.fatG).coerceAtLeast(0.0)
+        val nextPortions = draft.portionOptions.map { it.copy(calories = nextKcal * it.multiplier) }
+        return draft.copy(
+            items = nextItems,
+            selectedPortionIndex = -1,
+            caloriesText = nextKcal.roundToInt().toString(),
+            proteinG = nextProtein,
+            carbsG = nextCarbs,
+            fatG = nextFat,
+            portionOptions = nextPortions,
+            baseCalories = nextKcal,
+            baseProteinG = nextProtein,
+            baseCarbsG = nextCarbs,
+            baseFatG = nextFat,
+            baseItems = nextItems,
+        )
+    }
+
+    fun addDraftItem(draft: AnalysisDraftUi, item: EditableMealItem): AnalysisDraftUi {
+        val nextItems = draft.items + item
+        val currentKcal = draft.caloriesText.toDoubleOrNull() ?: 0.0
+        val nextKcal = (currentKcal + item.calories).coerceAtLeast(0.0)
+        val nextProtein = draft.proteinG + item.proteinG
+        val nextCarbs = draft.carbsG + item.carbsG
+        val nextFat = draft.fatG + item.fatG
+        val nextPortions = draft.portionOptions.map { it.copy(calories = nextKcal * it.multiplier) }
+        return draft.copy(
+            items = nextItems,
+            selectedPortionIndex = -1,
+            caloriesText = nextKcal.roundToInt().toString(),
+            proteinG = nextProtein,
+            carbsG = nextCarbs,
+            fatG = nextFat,
+            portionOptions = nextPortions,
+            baseCalories = nextKcal,
+            baseProteinG = nextProtein,
+            baseCarbsG = nextCarbs,
+            baseFatG = nextFat,
+            baseItems = nextItems,
+        )
+    }
+
+    fun scaleItemsToCalories(baseItems: List<EditableMealItem>, targetCalories: Double): List<EditableMealItem> {
+        if (baseItems.isEmpty() || targetCalories <= 0.0) return baseItems
+        val baseTotal = baseItems.sumOf { it.calories }
+        if (baseTotal <= 0.0) return baseItems
+        val ratio = targetCalories / baseTotal
+        return baseItems.map { it.scaledBy(ratio) }
+    }
+
+    fun scaleItemToGrams(item: EditableMealItem, targetGrams: Double): EditableMealItem {
+        if (targetGrams <= 0.0 || item.grams <= 0.0) return item
+        return item.scaledBy(targetGrams / item.grams).copy(grams = targetGrams)
+    }
+
+    /**
+     * Applies a user gram edit to [items], scaling from the non-zero [baseItems] snapshot and ignoring
+     * empty or `<= 0` intermediate inputs (e.g. typing `"0"` or `"0."` on the way to `"0.5"`).
+     * Returns `null` when the input should not mutate item state yet.
+     */
+    fun updateManualItemGrams(
+        items: List<EditableMealItem>,
+        baseItems: List<EditableMealItem>,
+        id: String,
+        gramsText: String,
+    ): List<EditableMealItem>? {
+        val grams = gramsText.filter { it.isDigit() || it == '.' }.toDoubleOrNull() ?: return null
+        if (grams <= 0.0) return null
+        val baseById = baseItems.associateBy { it.id }
+        return items.map { item ->
+            if (item.id == id) {
+                val source = baseById[id]?.takeIf { it.grams > 0.0 } ?: item
+                scaleItemToGrams(source, grams)
+            } else {
+                item
+            }
+        }
+    }
+
+    private fun EditableMealItem.scaledBy(factor: Double): EditableMealItem = copy(
+        grams = grams * factor,
+        calories = calories * factor,
+        proteinG = proteinG * factor,
+        carbsG = carbsG * factor,
+        fatG = fatG * factor,
+    )
+}
 
 data class MealsUiState(
     val todayMeals: List<MealResponseDto> = emptyList(),
@@ -101,6 +226,7 @@ data class MealsUiState(
     val manualCaloriesText: String = "",
     val manualNotes: String = "",
     val manualItems: List<EditableMealItem> = emptyList(),
+    val manualBaseItems: List<EditableMealItem> = emptyList(),
     val ingredientQuery: String = "",
     val ingredientResults: List<IngredientDto> = emptyList(),
     val saving: Boolean = false,
@@ -174,10 +300,38 @@ class MealsViewModel @Inject constructor(
 
     /** Deleted meals leave the cached day through the repository, so the list updates without a refetch. */
     fun deleteMeal(mealId: String) {
-        viewModelScope.launch { repository.deleteMeal(mealId) }
+        viewModelScope.launch {
+            val res = repository.deleteMeal(mealId)
+            if (res is ApiResult.Failure) {
+                _state.update { it.copy(errorMessage = res.error.toUiText()) }
+            }
+        }
     }
 
     fun analyzePhoto(context: Context, uri: Uri) {
+        analyzePhotoInternal(context = context, uri = uri, managedShareFile = null)
+    }
+
+    /**
+     * Analyzes a validated image copied into `cacheDir/shared/shared_<uuid>.img` from Android Share Target,
+     * deleting the isolated temp file in `finally` as soon as downscaling finishes.
+     */
+    fun analyzeSharedImage(context: Context, imagePath: String) {
+        val file = IncomingSharedImage.resolveExistingManagedShareFile(context.cacheDir, imagePath)
+        if (file == null) {
+            _state.update {
+                it.copy(
+                    capturedPhotoPreview = null,
+                    analyzing = false,
+                    analysisError = UiText.Res(R.string.meals_error_photo_unreadable),
+                )
+            }
+            return
+        }
+        analyzePhotoInternal(context = context, uri = Uri.fromFile(file), managedShareFile = file)
+    }
+
+    private fun analyzePhotoInternal(context: Context, uri: Uri, managedShareFile: File?) {
         analysisJob?.cancel()
         val cacheDir = context.cacheDir
         analysisJob = viewModelScope.launch {
@@ -194,6 +348,9 @@ class MealsViewModel @Inject constructor(
             } finally {
                 withContext(NonCancellable + Dispatchers.IO) {
                     MealPhotoCache.deleteTempUri(cacheDir, uri)
+                    if (managedShareFile != null) {
+                        IncomingSharedImage.deleteTempFile(cacheDir, managedShareFile)
+                    }
                 }
             }
             if (bytes == null) {
@@ -282,22 +439,14 @@ class MealsViewModel @Inject constructor(
     fun selectPortionOption(index: Int) {
         _state.update { s ->
             val draft = s.analysisDraft ?: return@update s
-            val opt = draft.portionOptions.getOrNull(index) ?: return@update s
-            s.copy(
-                analysisDraft = draft.copy(
-                    selectedPortionIndex = index,
-                    caloriesText = opt.calories.toInt().toString(),
-                ),
-            )
+            s.copy(analysisDraft = MealDraftMath.selectPortion(draft, index))
         }
     }
 
     fun removeDraftItem(id: String) {
         _state.update { s ->
             val draft = s.analysisDraft ?: return@update s
-            val next = draft.items.filterNot { it.id == id }
-            val nextKcal = if (next.isNotEmpty()) next.sumOf { it.calories }.toInt().toString() else draft.caloriesText
-            s.copy(analysisDraft = draft.copy(items = next, caloriesText = nextKcal))
+            s.copy(analysisDraft = MealDraftMath.removeDraftItem(draft, id))
         }
     }
 
@@ -314,16 +463,8 @@ class MealsViewModel @Inject constructor(
                 fatG = ing.fatPer100g,
                 ingredientId = ing.id,
             )
-            val next = draft.items + item
-            val currentKcal = draft.caloriesText.toDoubleOrNull() ?: 0.0
             s.copy(
-                analysisDraft = draft.copy(
-                    items = next,
-                    caloriesText = (currentKcal + ing.caloriesPer100g).toInt().toString(),
-                    proteinG = draft.proteinG + ing.proteinPer100g,
-                    carbsG = draft.carbsG + ing.carbsPer100g,
-                    fatG = draft.fatG + ing.fatPer100g,
-                ),
+                analysisDraft = MealDraftMath.addDraftItem(draft, item),
                 ingredientQuery = "",
                 ingredientResults = emptyList(),
             )
@@ -352,7 +493,8 @@ class MealsViewModel @Inject constructor(
             proteinG = draft.proteinG,
             carbsG = draft.carbsG,
             fatG = draft.fatG,
-            ingredients = updatedIngredients.takeIf { it.isNotEmpty() } ?: draft.rawNutrition?.ingredients,
+            // Never resurrect rawNutrition.ingredients when the user deleted all items.
+            ingredients = updatedIngredients,
         )
 
         viewModelScope.launch {
@@ -416,8 +558,31 @@ class MealsViewModel @Inject constructor(
     // Manual entry actions
     fun onManualNameChange(v: String) = _state.update { it.copy(manualName = v, errorMessage = null) }
     fun onManualMealTypeChange(v: String) = _state.update { it.copy(manualMealType = v) }
-    fun onManualCaloriesChange(v: String) = _state.update { it.copy(manualCaloriesText = v.filter { c -> c.isDigit() || c == '.' }) }
+    fun onManualCaloriesChange(v: String) {
+        val cleaned = v.filter { c -> c.isDigit() || c == '.' }
+        _state.update { s ->
+            val targetKcal = cleaned.toDoubleOrNull()
+            val scaledItems = if (s.manualBaseItems.isNotEmpty() && targetKcal != null && targetKcal > 0.0) {
+                MealDraftMath.scaleItemsToCalories(s.manualBaseItems, targetKcal)
+            } else {
+                s.manualItems
+            }
+            s.copy(manualCaloriesText = cleaned, manualItems = scaledItems)
+        }
+    }
     fun onManualNotesChange(v: String) = _state.update { it.copy(manualNotes = v) }
+
+    fun onManualItemGramsChange(id: String, gramsText: String) {
+        _state.update { s ->
+            val next = MealDraftMath.updateManualItemGrams(s.manualItems, s.manualBaseItems, id, gramsText)
+                ?: return@update s
+            s.copy(
+                manualItems = next,
+                manualBaseItems = next,
+                manualCaloriesText = next.sumOf { it.calories }.roundToInt().toString(),
+            )
+        }
+    }
 
     fun onIngredientQueryChange(q: String) {
         _state.update { it.copy(ingredientQuery = q) }
@@ -450,8 +615,9 @@ class MealsViewModel @Inject constructor(
             val next = s.manualItems + item
             s.copy(
                 manualItems = next,
+                manualBaseItems = next,
                 manualName = s.manualName.ifBlank { ing.nameVi },
-                manualCaloriesText = next.sumOf { it.calories }.toInt().toString(),
+                manualCaloriesText = next.sumOf { it.calories }.roundToInt().toString(),
                 ingredientQuery = "",
                 ingredientResults = emptyList(),
             )
@@ -463,7 +629,8 @@ class MealsViewModel @Inject constructor(
             val next = s.manualItems.filterNot { it.id == id }
             s.copy(
                 manualItems = next,
-                manualCaloriesText = if (next.isNotEmpty()) next.sumOf { it.calories }.toInt().toString() else s.manualCaloriesText,
+                manualBaseItems = next,
+                manualCaloriesText = if (next.isNotEmpty()) next.sumOf { it.calories }.roundToInt().toString() else s.manualCaloriesText,
             )
         }
     }
@@ -520,6 +687,7 @@ class MealsViewModel @Inject constructor(
                             manualCaloriesText = "",
                             manualNotes = "",
                             manualItems = emptyList(),
+                            manualBaseItems = emptyList(),
                         )
                     }
                     loader.refresh(userRequested = false)
@@ -533,6 +701,7 @@ class MealsViewModel @Inject constructor(
                             manualCaloriesText = "",
                             manualNotes = "",
                             manualItems = emptyList(),
+                            manualBaseItems = emptyList(),
                             infoMessage = UiText.Res(R.string.meals_info_saved_offline),
                         )
                     }
@@ -582,19 +751,27 @@ class MealsViewModel @Inject constructor(
                 fatG = obj["fat_g"]?.jsonPrimitive?.doubleOrNull ?: 0.0,
             )
         }
+        val baseProtein = nr?.proteinG ?: 0.0
+        val baseCarbs = nr?.carbsG ?: 0.0
+        val baseFat = nr?.fatG ?: 0.0
         return AnalysisDraftUi(
             mealId = mealId,
             photoPreview = photoPreview,
             dishName = nr?.dishName.orEmpty().ifBlank { "Món ăn nhận diện" },
             mealType = nr?.mealType ?: "lunch",
-            caloriesText = baseCalories.toInt().toString(),
-            proteinG = nr?.proteinG ?: 0.0,
-            carbsG = nr?.carbsG ?: 0.0,
-            fatG = nr?.fatG ?: 0.0,
+            caloriesText = baseCalories.roundToInt().toString(),
+            proteinG = baseProtein,
+            carbsG = baseCarbs,
+            fatG = baseFat,
             portionOptions = parsedPortions,
             items = parsedItems,
             warnings = nr?.warnings.orEmpty(),
             rawNutrition = nr,
+            baseCalories = baseCalories,
+            baseProteinG = baseProtein,
+            baseCarbsG = baseCarbs,
+            baseFatG = baseFat,
+            baseItems = parsedItems,
         )
     }
 }

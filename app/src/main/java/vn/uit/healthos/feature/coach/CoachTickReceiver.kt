@@ -27,6 +27,9 @@ class CoachTickReceiver : BroadcastReceiver() {
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
+                if (intent.action == Intent.ACTION_TIME_CHANGED) {
+                    coachRepository.onClockChanged()
+                }
                 coachRepository.recomputeLocal()
             } catch (e: CancellationException) {
                 throw e

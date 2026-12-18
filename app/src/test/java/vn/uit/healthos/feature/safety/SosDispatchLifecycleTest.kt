@@ -38,12 +38,16 @@ private class InMemorySosEventStorage(initial: SosEvent? = null) : SosEventStora
 
 private class FakeSideEffects : SosController.SideEffects {
     val posted = mutableListOf<SosEvent?>()
+    val liveUpdated = mutableListOf<SosEvent>()
     var fallDetectionStopped = 0
 
     override fun startAlarm() = Unit
     override fun stopAlarm() = Unit
     override fun postNotification(event: SosEvent?) {
         posted += event
+    }
+    override fun updateNotificationIfActive(event: SosEvent) {
+        liveUpdated += event
     }
     override fun acquireWakeLock() = Unit
     override fun releaseWakeLock() = Unit
@@ -370,5 +374,112 @@ class SosDispatchLifecycleTest {
 
         assertEquals(listOf("evt-stale"), deletedEmails)
         assertEquals(1, flushed)
+    }
+
+    @Test
+    fun recordSmsPartLiveUpdatesNotificationWhenEventIsDone() = runTest {
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+        val initialDone = SosEvent(
+            id = "evt-done",
+            trigger = SosTrigger.MANUAL,
+            armedAtMs = 1_000_000L,
+            deadlineMs = 1_005_000L,
+            phase = SosPhase.DONE,
+            contacts = listOf(
+                SosContactRow(
+                    name = "Mom",
+                    phone = "0901000001",
+                    sms = SmsRecord(launch = SmsLaunch.QUEUED, partCount = 1),
+                ),
+            ),
+        )
+        val store = InMemorySosEventStorage(initialDone)
+        val sideEffects = FakeSideEffects()
+        val controller = SosController(
+            store = store,
+            dispatchEvent = {},
+            readSnapshotAndOwner = { SosDispatchSnapshot() to "user-a" },
+            clearSafetyPrefs = {},
+            deleteStaleEmail = {},
+            currentSessionUserId = { "user-a" },
+            currentDataOwner = { "user-a" },
+            sessionTokens = MutableStateFlow(SessionTokens("acc-a", "ref-a", "user-a")),
+            sideEffects = sideEffects,
+            nowMs = { 1_010_000L },
+            workerDispatcher = testDispatcher,
+        )
+
+        controller.recordSmsPart("evt-done", SosEvents.phoneKey("0901000001"), 0, SmsPartOutcome.SENT)
+
+        assertEquals(1, sideEffects.liveUpdated.size)
+        assertEquals(1, sideEffects.liveUpdated.single().smsSentCount)
+    }
+
+    @Test
+    fun sosDeliveryUnconfirmedFlagsFailedDoneWithoutSmsOrQueuedEmail() {
+        val failedDone = SosEvent(
+            id = "evt-1",
+            trigger = SosTrigger.MANUAL,
+            armedAtMs = 1_000L,
+            deadlineMs = 6_000L,
+            phase = SosPhase.DONE,
+            contacts = listOf(
+                SosContactRow("Mom", "0901000001", sms = SmsRecord(launch = SmsLaunch.NO_PERMISSION)),
+            ),
+            emailDelivery = SosEmailDelivery.UNAVAILABLE,
+        )
+        assertTrue(isSosDeliveryUnconfirmed(failedDone))
+        assertFalse(isSosDeliveryUnconfirmed(failedDone.copy(emailDelivery = SosEmailDelivery.QUEUED)))
+        assertFalse(
+            isSosDeliveryUnconfirmed(
+                failedDone.copy(
+                    contacts = listOf(
+                        SosContactRow(
+                            "Mom",
+                            "0901000001",
+                            sms = SmsRecord(launch = SmsLaunch.QUEUED, partCount = 1, sentOk = setOf(0)),
+                        ),
+                    ),
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun dualSimAskEveryTimeFallsBackToActiveSubscriptionId() {
+        val invalid = -1
+        assertEquals(
+            2,
+            SmsSender.resolveSmsSubscriptionId(
+                defaultSmsSubId = invalid,
+                defaultVoiceSubId = 2,
+                defaultDataSubId = 3,
+                defaultSubId = 4,
+                activeSubIds = listOf(5),
+                invalidSubId = invalid,
+            ),
+        )
+        assertEquals(
+            5,
+            SmsSender.resolveSmsSubscriptionId(
+                defaultSmsSubId = invalid,
+                defaultVoiceSubId = invalid,
+                defaultDataSubId = invalid,
+                defaultSubId = invalid,
+                activeSubIds = listOf(5, 6),
+                invalidSubId = invalid,
+            ),
+        )
+        assertEquals(
+            invalid,
+            SmsSender.resolveSmsSubscriptionId(
+                defaultSmsSubId = invalid,
+                defaultVoiceSubId = invalid,
+                defaultDataSubId = invalid,
+                defaultSubId = invalid,
+                activeSubIds = emptyList(),
+                invalidSubId = invalid,
+            ),
+        )
     }
 }

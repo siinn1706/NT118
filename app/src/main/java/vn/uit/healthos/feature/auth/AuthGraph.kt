@@ -40,7 +40,7 @@ fun NavGraphBuilder.authGraph(
                     navController.navigate(SignUpDestination)
                 },
                 onNavigateForgotPassword = {
-                    viewModel.clearErrors()
+                    viewModel.startForgotPassword()
                     navController.navigate(ForgotPasswordDestination)
                 },
             )
@@ -125,8 +125,8 @@ private fun AuthEventEffect(
             when (event) {
                 AuthNavEvent.ToHome -> onAuthenticatedHome()
                 AuthNavEvent.ToOnboarding -> onAuthenticatedOnboarding()
-                AuthNavEvent.ToMfa -> navController.navigate(MfaDestination)
-                AuthNavEvent.ToOtp -> navController.navigate(OtpDestination)
+                AuthNavEvent.ToMfa -> navController.navigate(MfaDestination) { launchSingleTop = true }
+                AuthNavEvent.ToOtp -> navController.navigate(OtpDestination) { launchSingleTop = true }
                 AuthNavEvent.ToResetNewPassword -> navController.popBackStack()
             }
         }

@@ -45,6 +45,10 @@ suspend fun <T> apiCall(json: Json, block: suspend () -> T): ApiResult<T> = try 
     ApiResult.Failure(ApiError(ApiError.NETWORK, e.message ?: "Network error"))
 } catch (e: SerializationException) {
     ApiResult.Failure(ApiError(ApiError.PARSE, e.message ?: "Unexpected response"))
+} catch (e: IllegalArgumentException) {
+    ApiResult.Failure(ApiError(ApiError.PARSE, e.message ?: "Unexpected response"))
+} catch (e: IllegalStateException) {
+    ApiResult.Failure(ApiError(ApiError.PARSE, e.message ?: "Unexpected response"))
 }
 
 fun HttpException.toApiError(json: Json): ApiError {

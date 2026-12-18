@@ -10,6 +10,7 @@ import vn.uit.healthos.feature.meals.MealCreateBody
 import vn.uit.healthos.feature.meals.MealCreateIngredientBody
 import vn.uit.healthos.feature.safety.EmergencyShareTokenCreateBody
 import vn.uit.healthos.feature.steps.DeviceConnectBody
+import vn.uit.healthos.feature.steps.DevicePermissionsBody
 import vn.uit.healthos.feature.steps.HealthIngestBatch
 import vn.uit.healthos.feature.steps.HealthRecordIn
 
@@ -77,5 +78,17 @@ class RequiredRequestFieldsTest {
 
         val unacked = encode(EmergencyShareTokenCreateBody(label = "app", acknowledgeLowCompleteness = false))
         assertEquals("false", unacked.getValue("acknowledge_low_completeness").jsonPrimitive.content)
+    }
+
+    @Test
+    fun `device permissions patch always sends scopes even when empty`() {
+        val empty = encode(DevicePermissionsBody(scopes = emptyList()))
+        assertEquals(emptyList<String>(), empty.getValue("scopes").jsonArray.map { it.jsonPrimitive.content })
+
+        val granted = encode(DevicePermissionsBody(scopes = listOf("Steps", "HeartRate", "SleepSession")))
+        assertEquals(
+            listOf("Steps", "HeartRate", "SleepSession"),
+            granted.getValue("scopes").jsonArray.map { it.jsonPrimitive.content },
+        )
     }
 }

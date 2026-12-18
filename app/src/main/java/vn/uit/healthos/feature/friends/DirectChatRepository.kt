@@ -5,8 +5,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -22,6 +24,21 @@ import java.time.Instant
 import java.time.OffsetDateTime
 import javax.inject.Inject
 import javax.inject.Singleton
+
+/** Tracks which direct conversation is currently visible so unread badges do not increment for it. */
+@Singleton
+class ActiveDirectChatTracker @Inject constructor() {
+    private val _activeConversationId = MutableStateFlow<String?>(null)
+    val activeConversationId: StateFlow<String?> = _activeConversationId.asStateFlow()
+
+    fun enter(conversationId: String) {
+        _activeConversationId.value = conversationId
+    }
+
+    fun leave(conversationId: String) {
+        _activeConversationId.compareAndSet(conversationId, null)
+    }
+}
 
 /** One page of history: [nextCursor] is the `before` value for the next older page. */
 data class DmPage(val hasMore: Boolean, val nextCursor: String?)
@@ -62,6 +79,8 @@ interface DirectChatRepository {
     suspend fun markRead(conversationId: String, lastMessageId: String): ApiResult<Unit>
     fun sendTyping(conversationId: String, isTyping: Boolean)
     fun joinRoom(conversationId: String)
+    fun enterActiveConversation(conversationId: String) = Unit
+    fun leaveActiveConversation(conversationId: String) = Unit
 }
 
 /** Maps a server message into the cache. */
@@ -89,12 +108,22 @@ class RoomDirectChatRepository @Inject constructor(
     private val realtime: RealtimeSocket,
     private val outboxRepository: OutboxRepository,
     private val tokenStore: TokenStore,
+    private val activeChatTracker: ActiveDirectChatTracker,
     private val json: Json,
 ) : DirectChatRepository {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     init {
         realtime.start()
+        // Handle MessageAck at singleton scope so leaving the chat screen right after sending does not lose the ack.
+        scope.launch {
+            realtime.events.collect { event ->
+                if (event is RealtimeEvent.MessageAck) {
+                    val clientMessageId = event.clientMessageId ?: return@collect
+                    runCatching { applyAck(clientMessageId, event.serverMessageId, event.createdAt) }
+                }
+            }
+        }
         // One instance per process, so no ack wait from queueIfUnacknowledged is running yet: a pending send without
         // an outbox item was stranded when an earlier process died.
         scope.launch {
@@ -113,10 +142,19 @@ class RoomDirectChatRepository @Inject constructor(
 
     override fun observeMessages(conversationId: String) = dao.observeConversation(conversationId)
 
-    override suspend fun loadLatest(conversationId: String, trimCache: Boolean): ApiResult<DmPage> {
-        if (trimCache) dao.trim(conversationId, CACHE_KEEP)
-        return page(conversationId, before = null)
-    }
+    override suspend fun loadLatest(conversationId: String, trimCache: Boolean): ApiResult<DmPage> =
+        when (val result = apiCall(json) { api.messages(conversationId, before = null, limit = PAGE_SIZE) }) {
+            is ApiResult.Success -> {
+                dao.putLatestPage(
+                    conversationId = conversationId,
+                    rows = result.data.data.map { it.toEntity() },
+                    trimCache = trimCache,
+                    keep = CACHE_KEEP,
+                )
+                ApiResult.Success(DmPage(result.data.hasMore, result.data.nextCursor))
+            }
+            is ApiResult.Failure -> result
+        }
 
     override suspend fun loadOlder(conversationId: String, before: String) = page(conversationId, before)
 
@@ -176,6 +214,7 @@ class RoomDirectChatRepository @Inject constructor(
 
     override suspend fun applyAck(clientMessageId: String, serverMessageId: String, createdAt: String?) {
         val local = dao.byClientId(clientMessageId) ?: return
+        if (local.id == serverMessageId && local.status == DmStatus.SENT) return
         dao.putServerMessages(
             listOf(
                 local.copy(
@@ -204,6 +243,10 @@ class RoomDirectChatRepository @Inject constructor(
     override fun joinRoom(conversationId: String) {
         realtime.send("conv:join", JsonObject(mapOf("conversation_id" to JsonPrimitive(conversationId))))
     }
+
+    override fun enterActiveConversation(conversationId: String) = activeChatTracker.enter(conversationId)
+
+    override fun leaveActiveConversation(conversationId: String) = activeChatTracker.leave(conversationId)
 
     private companion object {
         const val PAGE_SIZE = 30

@@ -134,7 +134,7 @@ class SmartCoachWidget : GlanceAppWidget() {
                 WidgetContent.Locked -> WidgetContent.Locked
                 is WidgetContent.Visible -> {
                     val now = System.currentTimeMillis()
-                    val dose = NextDoseSelector.select(cached, now, NextDoseWidget.MED_ZONE).next
+                    val dose = NextDoseSelector.select(cached, now, ZoneId.systemDefault()).next
                     WidgetContent.Visible(CoachWidgetState(nudge, today.value, dose, now))
                 }
             }
@@ -177,7 +177,11 @@ private fun SmartCoachContent(state: CoachWidgetState, wide: Boolean, tall: Bool
         formatCount(state.metrics.stepsToday),
         formatCount(state.metrics.hydrationMl),
     )
-    val open = openAppAction(WidgetIntents.Destination.COACH)
+    val open = if (nudge?.action == CoachAction.SLEEP_HYGIENE || nudge?.moment == CoachMoment.BEDTIME_WINDDOWN) {
+        openAppAction(WidgetIntents.Destination.BREATHING)
+    } else {
+        openAppAction(WidgetIntents.Destination.COACH)
+    }
 
     GlassPanel(onClick = open, padding = 10.dp) {
         Column(modifier = GlanceModifier.fillMaxWidth()) {
@@ -251,12 +255,14 @@ private fun ActionRow(nudge: CoachNudge?, showRefresh: Boolean) {
 @Composable
 private fun actionFor(nudge: CoachNudge?): Pair<String, Action> {
     val context = LocalContext.current
-    return when (nudge?.action) {
-        CoachAction.LOG_WATER ->
+    return when {
+        nudge?.action == CoachAction.LOG_WATER ->
             context.getString(R.string.widget_coach_action_water) to actionRunCallback<AddWaterAction>()
-        CoachAction.LOG_MEAL ->
+        nudge?.action == CoachAction.LOG_MEAL ->
             context.getString(R.string.widget_coach_action_meal) to openAppAction(WidgetIntents.Destination.MEAL_SNAP)
-        CoachAction.OPEN_CHAT ->
+        nudge?.action == CoachAction.SLEEP_HYGIENE || nudge?.moment == CoachMoment.BEDTIME_WINDDOWN ->
+            context.getString(R.string.widget_coach_action_breathing) to openAppAction(WidgetIntents.Destination.BREATHING)
+        nudge?.action == CoachAction.OPEN_CHAT ->
             context.getString(R.string.widget_coach_action_chat) to openAppAction(
                 WidgetIntents.Destination.CHAT,
                 prompt = context.getString(R.string.widget_coach_chat_prompt, nudge.title),
@@ -322,7 +328,7 @@ private fun DetailRow(nudge: CoachNudge?, state: CoachWidgetState) {
                 PillButton(
                     text = context.getString(
                         R.string.widget_coach_dose_chip,
-                        formatClock(NextDoseSelector.dueAtMs(dose), NextDoseWidget.MED_ZONE),
+                        formatClock(NextDoseSelector.dueAtMs(dose), ZoneId.systemDefault()),
                     ),
                     onClick = openAppAction(WidgetIntents.Destination.MEDS),
                     style = PillStyle.CHIP,

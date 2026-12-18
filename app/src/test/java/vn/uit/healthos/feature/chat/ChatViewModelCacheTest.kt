@@ -16,15 +16,25 @@ import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import vn.uit.healthos.core.data.db.FRESHNESS_WINDOW_MS
 import vn.uit.healthos.core.network.DataEnvelope
 import vn.uit.healthos.core.network.SseClient
+import java.io.File
+import java.util.Locale
+import java.util.UUID
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ChatViewModelCacheTest {
+
+    @get:Rule
+    val tempFolder = TemporaryFolder()
 
     private val dispatcher = StandardTestDispatcher()
 
@@ -39,6 +49,9 @@ class ChatViewModelCacheTest {
         var pages = 0
         var latest: List<ChatMessageDto> = emptyList()
         var gate = CompletableDeferred<Unit>().apply { complete(Unit) }
+        var uploadGate = CompletableDeferred<Unit>().apply { complete(Unit) }
+        val uploadedConversationIds = mutableListOf<String?>()
+        val createdReminders = mutableListOf<QuickReminderCreateBody>()
 
         override suspend fun getOrCreateAiConversation() = DataEnvelope(ConversationDto(id = "conv"))
 
@@ -49,11 +62,24 @@ class ChatViewModelCacheTest {
             return MessageListResponseDto(data = latest.reversed(), hasMore = true, nextCursor = "newest-cursor")
         }
 
-        override suspend fun uploadImage(image: MultipartBody.Part, conversationId: String?): DataEnvelope<ChatAttachmentDto> =
-            error("unused")
+        override suspend fun uploadImage(image: MultipartBody.Part, conversationId: String?): DataEnvelope<ChatAttachmentDto> {
+            uploadedConversationIds += conversationId
+            uploadGate.await()
+            return DataEnvelope(
+                ChatAttachmentDto(
+                    id = "att-${uploadedConversationIds.size}",
+                    url = "/v1/chat/attachments/att-${uploadedConversationIds.size}",
+                    name = "shared.jpg",
+                    size = 4L,
+                    mimeType = "image/jpeg",
+                ),
+            )
+        }
 
-        override suspend fun createReminder(body: QuickReminderCreateBody): DataEnvelope<QuickReminderDto> =
-            error("unused")
+        override suspend fun createReminder(body: QuickReminderCreateBody): DataEnvelope<QuickReminderDto> {
+            createdReminders += body
+            return DataEnvelope(QuickReminderDto(id = "rem-1", title = body.title, time = body.time))
+        }
     }
 
     private val api = FakeChatApi()
@@ -139,5 +165,91 @@ class ChatViewModelCacheTest {
 
         assertEquals(listOf(ui("x"), ui("y")), mergeLatestPage(shown, listOf(ui("x"), ui("y"))))
         assertEquals(listOf(ui("a"), ui("b"), ui("c")), mergeLatestPage(shown, listOf(ui("b"), ui("c"))))
+    }
+
+    @Test
+    fun `quick reminder validates HHmm inline and refreshes meds only for medicine reminders`() = runTest {
+        repository.rememberSession(
+            ChatSession("conv", emptyList(), hasMoreHistory = false, nextCursor = null, syncedAtMs = System.currentTimeMillis()),
+        )
+        var medsRefreshes = 0
+        val vm = ChatViewModel(repository, json, ContextWrapper(null)) { medsRefreshes++ }
+
+        assertTrue(isValidReminderTime("08:30"))
+        assertTrue(isValidReminderTime("00:00"))
+        assertTrue(isValidReminderTime("23:59"))
+        assertFalse(isValidReminderTime("24:00"))
+        assertFalse(isValidReminderTime("8:30"))
+        assertFalse(isValidReminderTime("invalid"))
+
+        vm.updateReminderDraft(ReminderDraftUi(title = "Uống thuốc", time = "25:99", type = "medicine"))
+        vm.saveQuickReminder()
+        advanceUntilIdle()
+        assertNotNull(vm.state.value.reminderDraft?.errorMessage)
+        assertEquals(0, api.createdReminders.size)
+        assertEquals(0, medsRefreshes)
+
+        vm.updateReminderDraft(ReminderDraftUi(title = "Đi bộ", time = "18:00", type = "exercise"))
+        vm.saveQuickReminder()
+        advanceUntilIdle()
+        assertNull(vm.state.value.reminderDraft)
+        assertEquals(1, api.createdReminders.size)
+        assertEquals(0, medsRefreshes)
+
+        vm.updateReminderDraft(ReminderDraftUi(title = "Metformin", time = "08:00", type = "medicine"))
+        vm.saveQuickReminder()
+        advanceUntilIdle()
+        assertNull(vm.state.value.reminderDraft)
+        assertEquals(2, api.createdReminders.size)
+        assertEquals(1, medsRefreshes)
+    }
+
+    @Test
+    fun `voice output locale matches ChatLocale`() {
+        assertEquals(Locale.forLanguageTag("vi-VN"), VoiceOutput.ttsLocaleFor(Locale.forLanguageTag("vi-VN")))
+        assertEquals(Locale.US, VoiceOutput.ttsLocaleFor(Locale.UK))
+        assertEquals(Locale.US, VoiceOutput.ttsLocaleFor(Locale.JAPAN))
+    }
+
+    @Test
+    fun `shared image queues until conversationId resolves and deletes temp file only after upload completes`() = runTest {
+        api.gate = CompletableDeferred()
+        api.uploadGate = CompletableDeferred()
+        val sharedFile = File(tempFolder.root, "shared_${UUID.randomUUID()}.img").apply {
+            writeBytes(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xD9.toByte()))
+        }
+        val vm = ChatViewModel(
+            repository = repository,
+            json = json,
+            appContext = ContextWrapper(null),
+            downscaleManagedShareFile = { _, file -> file.readBytes() },
+            resolveManagedShareFile = { _, path -> File(path).takeIf(File::exists) },
+            deleteManagedShareFile = { _, file -> file.delete() },
+            ioDispatcher = dispatcher,
+        )
+
+        // Cold start: conversationId is still null while loadConversation() awaits api.gate.
+        runCurrent()
+        assertNull(vm.state.value.conversationId)
+
+        vm.enqueueSharedImage(sharedFile.absolutePath)
+        runCurrent()
+        assertEquals("upload must wait for conversationId", 0, api.uploadedConversationIds.size)
+        assertTrue("temp file must remain on disk while queued", sharedFile.exists())
+
+        // Conversation finishes loading -> queued shared image starts uploading, temp file still alive mid-upload.
+        api.gate.complete(Unit)
+        runCurrent()
+        assertEquals(listOf("conv"), api.uploadedConversationIds)
+        assertTrue(vm.state.value.uploadingImage)
+        assertTrue("temp file must remain until upload completes", sharedFile.exists())
+
+        // Upload finishes -> attachment appears with server-URL preview and temp file is deleted.
+        api.uploadGate.complete(Unit)
+        advanceUntilIdle()
+        assertFalse(vm.state.value.uploadingImage)
+        assertEquals(1, vm.state.value.pendingAttachments.size)
+        assertNull(vm.state.value.pendingAttachments.single().previewUri)
+        assertFalse("temp file must be deleted after upload completes", sharedFile.exists())
     }
 }

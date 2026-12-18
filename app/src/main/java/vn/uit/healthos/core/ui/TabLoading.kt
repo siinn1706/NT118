@@ -27,6 +27,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import vn.uit.healthos.R
+import vn.uit.healthos.core.designsystem.theme.LocalReducedMotion
 
 /** A thin bar shown while a tab refreshes in the background over content it already shows. */
 @Composable
@@ -50,13 +51,18 @@ fun SkeletonList(
     count: Int = 3,
     itemHeight: Dp = 72.dp,
 ) {
-    val transition = rememberInfiniteTransition(label = "skeleton")
-    val pulse = transition.animateFloat(
-        initialValue = 0.45f,
-        targetValue = 0.9f,
-        animationSpec = infiniteRepeatable(tween(durationMillis = 800), RepeatMode.Reverse),
-        label = "skeletonAlpha",
-    )
+    val reducedMotion = LocalReducedMotion.current
+    val pulse = if (reducedMotion) {
+        null
+    } else {
+        val transition = rememberInfiniteTransition(label = "skeleton")
+        transition.animateFloat(
+            initialValue = 0.45f,
+            targetValue = 0.9f,
+            animationSpec = infiniteRepeatable(tween(durationMillis = 800), RepeatMode.Reverse),
+            label = "skeletonAlpha",
+        )
+    }
     val label = stringResource(R.string.state_loading)
     Column(
         modifier = modifier
@@ -69,8 +75,8 @@ fun SkeletonList(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(itemHeight)
-                    // Read in the draw phase so the pulse never recomposes the list.
-                    .graphicsLayer { alpha = pulse.value }
+                    // Read in the draw phase so the pulse never recomposes the list; steady alpha under reduced motion.
+                    .graphicsLayer { alpha = pulse?.value ?: 0.65f }
                     .clip(RoundedCornerShape(20.dp))
                     .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
             )

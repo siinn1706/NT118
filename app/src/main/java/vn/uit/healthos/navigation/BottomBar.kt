@@ -282,8 +282,8 @@ fun BottomBar(
     val copySurface = remember(backdrop, rendering, colors, animation) {
         tabCopySurface(backdrop, rendering, colors, animation)
     }
-    val lens = remember(lensBackdrop, animation, isLtr, count, panelDrag, colors, light) {
-        selectionLens(lensBackdrop, animation, isLtr, count, panelDrag, colors, light)
+    val lens = remember(lensBackdrop, rendering, animation, isLtr, count, panelDrag, colors, light) {
+        selectionLens(lensBackdrop, rendering, animation, isLtr, count, panelDrag, colors, light)
     }
 
     // Collapse progress of the bar body and of the selected-tab drop: 0 expanded, 1 collapsed. Their different springs
@@ -396,6 +396,7 @@ fun BottomBar(
                     selectedIndex = selectedIndex,
                     accent = accent,
                     glyphColor = glyphColor,
+                    rendering = rendering,
                     chromeBackdrop = chromeBackdrop,
                     animation = animation,
                     highlight = highlight,
@@ -436,6 +437,7 @@ private fun ExpandedBarLayers(
     selectedIndex: Int,
     accent: Color,
     glyphColor: Color,
+    rendering: GlassRendering,
     chromeBackdrop: Backdrop?,
     animation: DampedDragAnimation,
     highlight: InteractiveHighlight,
@@ -525,12 +527,13 @@ private fun ExpandedBarLayers(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             destinations.forEachIndexed { index, destination ->
+                val isSelected = index == selectedIndex
                 TabItem(
                     destination = destination,
-                    selected = index == selectedIndex,
-                    color = glyphColor,
+                    selected = isSelected,
+                    color = if (rendering == GlassRendering.Solid && isSelected) accent else glyphColor,
                     onClick = { onSelect(destination) },
-                    focusRequester = if (index == selectedIndex) selectedTabFocus else null,
+                    focusRequester = if (isSelected) selectedTabFocus else null,
                 )
             }
         }
@@ -629,6 +632,7 @@ private fun tabCopySurface(
  */
 private fun selectionLens(
     backdrop: Backdrop,
+    rendering: GlassRendering,
     animation: DampedDragAnimation,
     isLtr: Boolean,
     count: Int,
@@ -637,14 +641,18 @@ private fun selectionLens(
     light: GlassLight,
 ): Modifier {
     val restFill = lensRestFill(colors)
-    return Modifier
-        .graphicsLayer {
-            // The lens box is laid out at the start edge and is exactly one tab wide.
-            val tabWidth = size.width
-            val barWidth = tabWidth * count + BarInnerPadding.toPx() * 2f
-            val travel = animation.value * tabWidth
-            translationX = (if (isLtr) travel else -travel) + panelShift(panelDrag.value, barWidth)
-        }
+    val translate = Modifier.graphicsLayer {
+        // The lens box is laid out at the start edge and is exactly one tab wide.
+        val tabWidth = size.width
+        val barWidth = tabWidth * count + BarInnerPadding.toPx() * 2f
+        val travel = animation.value * tabWidth
+        translationX = (if (isLtr) travel else -travel) + panelShift(panelDrag.value, barWidth)
+    }
+    if (rendering == GlassRendering.Solid) {
+        // Honour reduced transparency / Android 10-11: flat capsule indicator with no backdrop sampling or lens shader.
+        return translate.background(restFill, Capsule())
+    }
+    return translate
         .drawBackdrop(
             backdrop = backdrop,
             shape = { Capsule() },

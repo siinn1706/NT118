@@ -92,4 +92,21 @@ class DoseActionOutboxTest {
         assertTrue(req3Body.contains("\"until\":\"2025-12-06T05:46:40Z\""))
         org.junit.Assert.assertFalse(req3Body.contains("\"minutes\""))
     }
+
+    @Test
+    fun doseActionDedupeKeyScopesToOccurrenceId() {
+        assertEquals("dose.action:occ-123", doseActionDedupeKey("occ-123"))
+        assertEquals("dose.action:occ-456", doseActionDedupeKey("occ-456"))
+    }
+
+    @Test
+    fun medicationPlanCreateBodyAlwaysSerializesExplicitDynamicTzid() {
+        val body = MedicationPlanCreateBody(
+            name = "Vitamin D",
+            tzid = "America/New_York",
+            doseTimes = listOf("08:00"),
+        )
+        val encoded = json.encodeToString(MedicationPlanCreateBody.serializer(), body)
+        assertTrue(encoded.contains("\"tzid\":\"America/New_York\""))
+    }
 }

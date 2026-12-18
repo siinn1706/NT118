@@ -78,6 +78,7 @@ fun SnapScreen(
         )
     }
     var captureFailed by remember { mutableStateOf(false) }
+    var capturing by remember { mutableStateOf(false) }
     val imageCapture = remember {
         ImageCapture.Builder()
             .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
@@ -236,7 +237,9 @@ fun SnapScreen(
                     AdaptiveColumns(modifier = Modifier.fillMaxWidth(), maxColumns = 2, horizontalSpacing = 12.dp) {
                         SecondaryButton(
                             text = stringResource(R.string.meals_pick_gallery),
+                            enabled = !capturing,
                             onClick = {
+                                if (capturing) return@SecondaryButton
                                 galleryLauncher.launch(
                                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
                                 )
@@ -246,7 +249,11 @@ fun SnapScreen(
                         if (cameraGranted) {
                             PrimaryButton(
                                 text = stringResource(R.string.meals_capture_action),
+                                enabled = !capturing,
+                                loading = capturing,
                                 onClick = {
+                                    if (capturing) return@PrimaryButton
+                                    capturing = true
                                     captureFailed = false
                                     val file = MealPhotoCache.newTempFile(context.cacheDir)
                                     val opts = ImageCapture.OutputFileOptions.Builder(file).build()
@@ -255,12 +262,14 @@ fun SnapScreen(
                                         ContextCompat.getMainExecutor(context),
                                         object : ImageCapture.OnImageSavedCallback {
                                             override fun onImageSaved(output: ImageCapture.OutputFileResults) {
+                                                capturing = false
                                                 onPhotoReady(Uri.fromFile(file))
                                             }
 
                                             override fun onError(exc: ImageCaptureException) {
                                                 Log.w("SnapScreen", "Photo capture failed", exc)
                                                 MealPhotoCache.deleteTempFile(context.cacheDir, file)
+                                                capturing = false
                                                 captureFailed = true
                                             }
                                         },

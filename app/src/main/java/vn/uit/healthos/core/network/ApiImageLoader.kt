@@ -21,15 +21,27 @@ fun resolveApiImageUrl(url: String, baseUrl: String): String {
 }
 
 private val ATTACHMENT_PATH = Regex("^/v1/conversations/[^/]+/attachments/.+")
+private val TRUSTED_API_IMAGE_PATH = Regex("^/v1/(meals/[^/]+/image|users/[^/]+/avatar)$")
 
 /**
  * True when [url] targets the same origin as [baseUrl] and a chat attachment path. Only that path gets the
- * signed-in token: a chat partner chooses the URL, so any other API path must not be fetched as the viewer.
+ * signed-in token inside chat bubbles: a chat partner chooses the URL, so any other API path (such as
+ * `/v1/meals/{id}/image`) must never be fetched with the viewer's bearer token.
  */
-fun isApiImageUrl(url: String, baseUrl: String): Boolean {
+fun isChatAttachmentUrl(url: String, baseUrl: String): Boolean {
     val parsed = url.toHttpUrlOrNull() ?: return false
     val allowed = baseUrl.toHttpUrlOrNull() ?: return false
     return parsed.isSameOrigin(allowed) && ATTACHMENT_PATH.matches(parsed.encodedPath)
+}
+
+/**
+ * True when [url] targets the same origin as [baseUrl] and a first-party meal photo or user avatar proxy route.
+ * [HttpUrl.encodedPath] ignores cache-busting query parameters such as `?v=...`.
+ */
+fun isTrustedApiImageUrl(url: String, baseUrl: String): Boolean {
+    val parsed = url.toHttpUrlOrNull() ?: return false
+    val allowed = baseUrl.toHttpUrlOrNull() ?: return false
+    return parsed.isSameOrigin(allowed) && TRUSTED_API_IMAGE_PATH.matches(parsed.encodedPath)
 }
 
 private fun HttpUrl.isSameOrigin(other: HttpUrl): Boolean =

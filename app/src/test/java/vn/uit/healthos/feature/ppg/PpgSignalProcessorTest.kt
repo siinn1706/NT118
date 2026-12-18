@@ -138,4 +138,109 @@ class PpgSignalProcessorTest {
         assertTrue("elapsed was ${last?.elapsedSeconds}", (last?.elapsedSeconds ?: 0f) >= 24.9f)
         assertEquals(PpgQuality.GOOD, last?.quality)
     }
+
+    @Test
+    fun yuvFingerCheckRejectsWarmTabletopAndDarkLens() {
+        val processor = PpgSignalProcessor()
+        // Warm tabletop / sunlit room: Y=140, U=125 (>= 120), V=150 (< 155), low spatialStdDev.
+        val tabletop = processor.addSample(
+            PpgSample(
+                timestampMs = 1_000L,
+                value = PpgChannels.extractSignal(140.0, 125.0, 150.0),
+                spatialStdDev = 8.0,
+                meanY = 140.0,
+                meanU = 125.0,
+                meanV = 150.0,
+            ),
+        )
+        assertEquals(PpgQuality.NO_FINGER, tabletop.quality)
+
+        // Too dark (pocket / covered without torch): Y=25 (< 45).
+        val dark = processor.addSample(
+            PpgSample(
+                timestampMs = 1_033L,
+                value = PpgChannels.extractSignal(25.0, 95.0, 170.0),
+                spatialStdDev = 5.0,
+                meanY = 25.0,
+                meanU = 95.0,
+                meanV = 170.0,
+            ),
+        )
+        assertEquals(PpgQuality.NO_FINGER, dark.quality)
+
+        // Overexposed bright white light: Y=245 (> 235).
+        val overexposed = processor.addSample(
+            PpgSample(
+                timestampMs = 1_066L,
+                value = PpgChannels.extractSignal(245.0, 110.0, 160.0),
+                spatialStdDev = 5.0,
+                meanY = 245.0,
+                meanU = 110.0,
+                meanV = 160.0,
+            ),
+        )
+        assertEquals(PpgQuality.NO_FINGER, overexposed.quality)
+    }
+
+    @Test
+    fun yuvReconstructedRedChannelExtractsAccurateBpm() {
+        val processor = PpgSignalProcessor()
+        val freqHz = 1.25 // 75 BPM
+        var last: PpgAnalysisSnapshot? = null
+        // Construct realistic finger YUV where R = Y + 1.402*(V - 128) stays below 248 and carries pulse.
+        for (i in 0 until 450) {
+            val tSec = i / 30.0
+            val tsMs = (tSec * 1_000.0).toLong()
+            val pulse = 4.0 * sin(2.0 * PI * freqHz * tSec)
+            val y = 95.0 + 0.6 * pulse
+            val u = 95.0
+            val v = 200.0 + 2.5 * pulse // R ~= 95 + 1.402*72 ~= 196 (< 248)
+            last = processor.addSample(
+                PpgSample(
+                    timestampMs = tsMs,
+                    value = PpgChannels.extractSignal(y, u, v),
+                    spatialStdDev = 6.0,
+                    meanY = y,
+                    meanU = u,
+                    meanV = v,
+                ),
+            )
+        }
+        assertEquals(PpgQuality.GOOD, last?.quality)
+        val bpm = last?.bpm
+        assertNotNull(bpm)
+        assertTrue("Expected 75 ± 2 BPM from Y+U+V red channel, got $bpm", bpm!! in 73..77)
+    }
+
+    @Test
+    fun saturatedRedChannelFallsBackToGreenWithoutLosingPulse() {
+        val processor = PpgSignalProcessor()
+        val freqHz = 1.15 // 69 BPM
+        var last: PpgAnalysisSnapshot? = null
+        // Bright torch clips Red > 248, while Green (~50) still oscillates cleanly with the pulse.
+        for (i in 0 until 450) {
+            val tSec = i / 30.0
+            val tsMs = (tSec * 1_000.0).toLong()
+            val pulse = 3.0 * sin(2.0 * PI * freqHz * tSec)
+            // Keep R = Y + 1.402*(V-128) = 252 (> 248) constant (clipped), while G = Y - 0.344*(U-128) - 0.714*(V-128) pulses.
+            val y = 115.0 + pulse
+            val v = 128.0 + (252.0 - y) / 1.402
+            val u = 90.0
+            assertTrue(PpgChannels.isRedSaturated(y, v))
+            last = processor.addSample(
+                PpgSample(
+                    timestampMs = tsMs,
+                    value = PpgChannels.extractSignal(y, u, v),
+                    spatialStdDev = 6.0,
+                    meanY = y,
+                    meanU = u,
+                    meanV = v,
+                ),
+            )
+        }
+        assertEquals(PpgQuality.GOOD, last?.quality)
+        val bpm = last?.bpm
+        assertNotNull(bpm)
+        assertTrue("Expected 69 ± 2 BPM via saturated-Red fallback, got $bpm", bpm!! in 67..71)
+    }
 }

@@ -8,3 +8,20 @@
 -keepclassmembers class * implements androidx.glance.appwidget.action.ActionCallback {
     public <init>();
 }
+
+# Firebase/ML Kit ComponentDiscovery instantiates ComponentRegistrar implementations (CommonComponentRegistrar,
+# VisionCommonRegistrar, TextRegistrar) via no-arg reflection. Consumer rules keep the class name without `<init>()`,
+# so R8 full mode strips the constructor and breaks offline ML Kit Pill OCR at runtime.
+-keepclassmembers class * implements com.google.firebase.components.ComponentRegistrar {
+    public <init>();
+}
+
+# Keep Kotlinx Serialization models and their Companion.serializer(...) entry points under R8 full mode so
+# request/response DTOs (including generic DataEnvelope<T> payloads like HealthIngestResultDto) are never stripped.
+-keep,allowobfuscation @kotlinx.serialization.Serializable class vn.uit.healthos.** {
+    static ** Companion;
+}
+-if @kotlinx.serialization.Serializable class vn.uit.healthos.**
+-keepclassmembers class <1>$Companion {
+    kotlinx.serialization.KSerializer serializer(...);
+}

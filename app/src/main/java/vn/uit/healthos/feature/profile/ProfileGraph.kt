@@ -3,7 +3,9 @@ package vn.uit.healthos.feature.profile
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -71,6 +73,10 @@ fun NavGraphBuilder.profileGraph(
                 onOpenLeaderboard = onOpenLeaderboard,
                 onOpenSafety = onOpenSafety,
                 onOpenPpg = onOpenPpg,
+                onOpenReportExport = viewModel::openReportExport,
+                onSelectReportPeriod = viewModel::selectReportPeriod,
+                onExportReport = viewModel::exportHealthReport,
+                onDismissReportExport = viewModel::dismissReportExport,
                 onOpenSettings = { navController.navigate(SettingsRoute) },
                 onEditContacts = { navController.navigate(EmergencyContactsRoute) },
                 onOpenDesignGallery = onOpenDesignGallery,
@@ -83,11 +89,12 @@ fun NavGraphBuilder.profileGraph(
         val viewModel: ProfileViewModel = hiltViewModel()
         val state by viewModel.state.collectAsStateWithLifecycle()
         val context = LocalContext.current
-        LifecycleResumeEffect(viewModel) {
+        var canUseBiometrics by remember(context) { mutableStateOf(appLockManager.canAuthenticate(context)) }
+        LifecycleResumeEffect(viewModel, context) {
+            canUseBiometrics = appLockManager.canAuthenticate(context)
             viewModel.onVisible()
             onPauseOrDispose { }
         }
-        val canUseBiometrics = remember(context) { appLockManager.canAuthenticate(context) }
 
         SharedBoundsScreen(entry, SharedScreens.SETTINGS) {
             SettingsScreen(

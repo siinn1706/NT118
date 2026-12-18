@@ -29,4 +29,16 @@ internal object NotificationLogStore {
         }
         return decision
     }
+
+    /** Clears [NotificationLog.lastSentAtMs] if a clock rollback left it in the future relative to [nowMs]. */
+    suspend fun resetFutureLastSent(dataStore: DataStore<Preferences>, json: Json, nowMs: Long) {
+        dataStore.edit { stored ->
+            val raw = stored[LOG_KEY] ?: return@edit
+            val log = runCatching { json.decodeFromString(NotificationLog.serializer(), raw) }.getOrNull()
+                ?: return@edit
+            if (log.lastSentAtMs > nowMs) {
+                stored[LOG_KEY] = json.encodeToString(NotificationLog.serializer(), log.copy(lastSentAtMs = 0L))
+            }
+        }
+    }
 }

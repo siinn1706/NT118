@@ -2,6 +2,9 @@ package vn.uit.healthos.feature.meds
 
 import vn.uit.healthos.core.designsystem.motion.glassMorphAnchor
 import vn.uit.healthos.core.designsystem.motion.rememberGlassMorphAnchor
+import vn.uit.healthos.core.designsystem.component.ErrorState
+import vn.uit.healthos.core.designsystem.component.GlassBanner
+import vn.uit.healthos.core.designsystem.component.GlassBannerTone
 import vn.uit.healthos.core.designsystem.component.GlassDialog
 import vn.uit.healthos.core.designsystem.component.GlassTextField
 import androidx.compose.foundation.background
@@ -29,6 +32,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import vn.uit.healthos.R
@@ -41,10 +46,12 @@ import vn.uit.healthos.core.designsystem.component.SecondaryButton
 import vn.uit.healthos.core.designsystem.component.SectionHeader
 import vn.uit.healthos.core.designsystem.theme.LocalVitalColors
 import vn.uit.healthos.core.designsystem.theme.tabular
+import vn.uit.healthos.core.ui.asString
 
 @Composable
 fun MedDetailScreen(
     state: MedsUiState,
+    onRetry: () -> Unit,
     onTogglePause: () -> Unit,
     onRefill: (Int) -> Unit,
     onDelete: () -> Unit,
@@ -53,8 +60,26 @@ fun MedDetailScreen(
 ) {
     val plan = state.selectedPlan
     var showRefillDialog by rememberSaveable { mutableStateOf(false) }
+    var showDeleteDialog by rememberSaveable { mutableStateOf(false) }
     val refillAnchor = rememberGlassMorphAnchor()
+    val deleteAnchor = rememberGlassMorphAnchor()
     var refillUnitsText by rememberSaveable { mutableStateOf("30") }
+
+    if (showDeleteDialog && plan != null) {
+        GlassDialog(
+            onDismissRequest = { showDeleteDialog = false },
+            title = stringResource(R.string.meds_delete_confirm_title),
+            message = stringResource(R.string.meds_delete_confirm_message, plan.name),
+            confirmLabel = stringResource(R.string.action_delete),
+            onConfirm = {
+                showDeleteDialog = false
+                onDelete()
+            },
+            dismissLabel = stringResource(R.string.action_cancel),
+            destructive = true,
+            origin = deleteAnchor,
+        )
+    }
 
     if (showRefillDialog) {
         val refillQty = refillUnitsText.toIntOrNull()
@@ -88,7 +113,16 @@ fun MedDetailScreen(
         modifier = modifier,
     ) { padding ->
         if (plan == null) {
-            LoadingState(modifier = Modifier.padding(padding))
+            val err = state.detailLoadError
+            if (err != null && !state.detailLoading) {
+                ErrorState(
+                    message = err.asString(),
+                    onRetry = onRetry,
+                    modifier = Modifier.padding(padding),
+                )
+            } else {
+                LoadingState(modifier = Modifier.padding(padding))
+            }
             return@DetailScaffold
         }
 
@@ -100,6 +134,22 @@ fun MedDetailScreen(
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            state.detailLoadError?.let { err ->
+                GlassBanner(
+                    message = err.asString(),
+                    tone = GlassBannerTone.Error,
+                    actionLabel = stringResource(R.string.action_retry),
+                    onAction = onRetry,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            state.detailActionError?.let { err ->
+                GlassBanner(
+                    message = err.asString(),
+                    tone = GlassBannerTone.Error,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
             BentoCard(modifier = Modifier.fillMaxWidth()) {
                 Text(plan.name, style = MaterialTheme.typography.titleLarge)
                 plan.strength?.let {
@@ -122,7 +172,20 @@ fun MedDetailScreen(
 
             state.selectedAdherence?.let { adh ->
                 SectionHeader(title = stringResource(R.string.meds_adherence_section, adh.periodDays))
-                BentoCard(modifier = Modifier.fillMaxWidth()) {
+                val adherenceDescription = stringResource(
+                    R.string.meds_adherence_chart_cd,
+                    adh.periodDays,
+                    adh.percent,
+                    adh.taken,
+                    adh.skipped,
+                    adh.missed,
+                    adh.scheduled,
+                )
+                BentoCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics(mergeDescendants = true) { contentDescription = adherenceDescription },
+                ) {
                     Text(
                         text = "${adh.percent}%",
                         style = MaterialTheme.typography.displaySmall.tabular(),
@@ -163,9 +226,12 @@ fun MedDetailScreen(
 
             SecondaryButton(
                 text = stringResource(R.string.meds_delete_plan_action),
-                onClick = onDelete,
+                onClick = { showDeleteDialog = true },
                 destructive = true,
-                modifier = Modifier.fillMaxWidth(),
+                enabled = !state.saving,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .glassMorphAnchor(deleteAnchor),
             )
         }
     }

@@ -54,15 +54,24 @@ internal object MealLocalDays {
         from: LocalDate,
         to: LocalDate,
         zone: ZoneId,
-    ): List<CalorieSummaryPointDto> = meals
-        .mapNotNull { meal ->
+        pending: List<PendingMealEntity> = emptyList(),
+    ): List<CalorieSummaryPointDto> {
+        val synced = meals.mapNotNull { meal ->
             val date = localDateOf(meal.loggedAt, zone)?.takeIf { it.isWithin(from, to) } ?: return@mapNotNull null
             date to (meal.nutritionResult?.calories ?: 0.0)
         }
-        .groupBy(keySelector = { it.first }, valueTransform = { it.second })
-        .entries
-        .sortedBy { it.key.toEpochDay() }
-        .map { (date, calories) -> CalorieSummaryPointDto(date = date.toString(), totalCalories = calories.sum()) }
+        val offline = pending.mapNotNull { row ->
+            val date = (localDateOf(row.loggedAtIso, zone) ?: runCatching { LocalDate.parse(row.loggedDate) }.getOrNull())
+                ?.takeIf { it.isWithin(from, to) }
+                ?: return@mapNotNull null
+            date to row.calories
+        }
+        return (synced + offline)
+            .groupBy(keySelector = { it.first }, valueTransform = { it.second })
+            .entries
+            .sortedBy { it.key.toEpochDay() }
+            .map { (date, calories) -> CalorieSummaryPointDto(date = date.toString(), totalCalories = calories.sum()) }
+    }
 
     private fun LocalDate.isWithin(from: LocalDate, to: LocalDate): Boolean = !isBefore(from) && !isAfter(to)
 }
@@ -118,10 +127,11 @@ internal fun mealsDayOf(
     return MealsDay(
         todayMeals = todayMeals,
         weeklyCalories = MealLocalDays.dailyCalories(
-            week,
-            today.minusDays(MealLocalDays.WEEK_DAYS - 1L),
-            today,
-            zone,
+            meals = week,
+            from = today.minusDays(MealLocalDays.WEEK_DAYS - 1L),
+            to = today,
+            zone = zone,
+            pending = visiblePending,
         ),
         visiblePendingMeals = visiblePending,
         todayTotalCalories = todayMeals.sumOf { it.nutritionResult?.calories ?: 0.0 } +

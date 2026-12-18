@@ -342,7 +342,7 @@ private fun FriendRow(row: FriendRowUi, busy: Boolean, onOpen: () -> Unit, onUnf
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        InitialAvatar(name = name, online = row.isOnline)
+        InitialAvatar(name = name, online = row.isOnline, avatarUrl = row.friend.user.avatarUrl)
         Column(Modifier.weight(1f)) {
             Text(
                 text = name,
@@ -415,7 +415,7 @@ private fun RequestRow(request: FriendRequestDto, buttons: @Composable RowScope.
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            InitialAvatar(name = request.user.displayName, online = request.user.isOnline)
+            InitialAvatar(name = request.user.displayName, online = request.user.isOnline, avatarUrl = request.user.avatarUrl)
             Column(Modifier.weight(1f)) {
                 Text(
                     request.user.displayName,
@@ -456,7 +456,7 @@ private fun SearchResultRow(result: FriendSearchResultDto, busy: Boolean, action
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            InitialAvatar(name = result.displayName)
+            InitialAvatar(name = result.displayName, avatarUrl = result.avatarUrl)
             Column(Modifier.weight(1f)) {
                 Text(
                     result.displayName,

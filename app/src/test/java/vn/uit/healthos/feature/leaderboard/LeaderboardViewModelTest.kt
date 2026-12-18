@@ -1,5 +1,6 @@
 package vn.uit.healthos.feature.leaderboard
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -49,11 +50,13 @@ class LeaderboardViewModelTest {
         val cache = mutableMapOf<Pair<LeaderboardPeriod, LeaderboardScope>, LeaderboardSnapshot>()
         val boards = mutableMapOf<Pair<LeaderboardPeriod, LeaderboardScope>, ApiResult<LeaderboardDto>>()
         var visibility: ApiResult<String> = ApiResult.Success("friends")
+        var syncGate: CompletableDeferred<Unit>? = null
         var now = 1_000L
 
         override suspend fun cached(period: LeaderboardPeriod, scope: LeaderboardScope) = cache[period to scope]
 
         override suspend fun syncTodaySteps() {
+            syncGate?.await()
             calls += "sync"
         }
 
@@ -197,5 +200,38 @@ class LeaderboardViewModelTest {
         val at = 1_795_575_600_000L // 10:00 on 25/11 in Vietnam
         assertEquals("10:00", formatUpdatedAt(at, zone, nowMs = at + 60_000))
         assertEquals("10:00 25/11", formatUpdatedAt(at, zone, nowMs = at + 86_400_000))
+    }
+
+    @Test
+    fun `switching tabs immediately during init does not cancel step sync or visibility`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val repository = FakeRepository().apply {
+            syncGate = gate
+            visibility = ApiResult.Success("off")
+            boards[LeaderboardPeriod.WEEK to LeaderboardScope.GLOBAL] =
+                ApiResult.Success(board(LeaderboardPeriod.WEEK, LeaderboardScope.GLOBAL, listOf(entry(1, "a", 12_000))))
+        }
+        val vm = LeaderboardViewModel(repository)
+
+        // Switch both period and scope before initial syncTodaySteps() completes.
+        vm.selectPeriod(LeaderboardPeriod.WEEK)
+        vm.selectScope(LeaderboardScope.GLOBAL)
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(listOf("sync", "visibility", "fetch:week:global"), repository.calls)
+        assertEquals("off", vm.state.value.visibility)
+        assertTrue(vm.state.value.hiddenFromBoards)
+    }
+
+    @Test
+    fun `podium order balances two-person and three-person boards`() {
+        val first = entry(1, "a", 9_000)
+        val second = entry(2, "b", 7_000)
+        val third = entry(3, "c", 5_000)
+
+        assertEquals(listOf(first), podiumOrder(listOf(first)))
+        assertEquals(listOf(first, second), podiumOrder(listOf(first, second)))
+        assertEquals(listOf(second, first, third), podiumOrder(listOf(first, second, third)))
     }
 }

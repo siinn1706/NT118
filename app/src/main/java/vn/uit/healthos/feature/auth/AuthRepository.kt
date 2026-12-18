@@ -1,6 +1,7 @@
 package vn.uit.healthos.feature.auth
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -36,7 +37,6 @@ interface AuthRepository {
     suspend fun resetPassword(email: String, newPassword: String, resetToken: String): ApiResult<LoginOutcome>
     suspend fun checkEmailAvailable(email: String): ApiResult<Boolean>
     suspend fun checkUsernameAvailable(username: String): ApiResult<Boolean>
-    suspend fun refreshSessionInfo(): ApiResult<AuthMeDto>
     suspend fun logout()
 }
 
@@ -52,23 +52,13 @@ class NetworkAuthRepository @Inject constructor(
 
     override suspend fun login(identifier: String, password: String): ApiResult<LoginOutcome> {
         val result = apiCall(json) {
-            api.login(LoginBody(identifier = identifier.trim(), password = password)).data
+            val raw = api.login(LoginBody(identifier = identifier.trim(), password = password)).data
+            parseLoginOutcome(raw)
         }
-        return when (result) {
-            is ApiResult.Failure -> result
-            is ApiResult.Success -> {
-                val obj = result.data.jsonObject
-                val isMfa = obj["mfa_required"]?.jsonPrimitive?.booleanOrNull == true
-                if (isMfa) {
-                    val mfa = json.decodeFromJsonElement(MfaLoginRequiredDto.serializer(), result.data)
-                    ApiResult.Success(LoginOutcome.MfaRequired(mfa.challengeId, mfa.expiresInSeconds))
-                } else {
-                    val token = json.decodeFromJsonElement(AuthTokenDto.serializer(), result.data)
-                    persistAuthToken(token)
-                    ApiResult.Success(LoginOutcome.SignedIn(token))
-                }
-            }
+        if (result is ApiResult.Success && result.data is LoginOutcome.SignedIn) {
+            persistAuthToken(result.data.token)
         }
+        return result
     }
 
     override suspend fun verifyMfa(challengeId: String, code: String): ApiResult<AuthTokenDto> {
@@ -141,28 +131,30 @@ class NetworkAuthRepository @Inject constructor(
         resetToken: String,
     ): ApiResult<LoginOutcome> {
         val result = apiCall(json) {
-            api.resetPassword(
+            val raw = api.resetPassword(
                 ResetPasswordBody(
                     email = email.trim().lowercase(),
                     newPassword = newPassword,
                     resetToken = resetToken,
                 ),
             ).data
+            parseLoginOutcome(raw)
         }
-        return when (result) {
-            is ApiResult.Failure -> result
-            is ApiResult.Success -> {
-                val obj = result.data.jsonObject
-                val isMfa = obj["mfa_required"]?.jsonPrimitive?.booleanOrNull == true
-                if (isMfa) {
-                    val mfa = json.decodeFromJsonElement(MfaLoginRequiredDto.serializer(), result.data)
-                    ApiResult.Success(LoginOutcome.MfaRequired(mfa.challengeId, mfa.expiresInSeconds))
-                } else {
-                    val token = json.decodeFromJsonElement(AuthTokenDto.serializer(), result.data)
-                    persistAuthToken(token)
-                    ApiResult.Success(LoginOutcome.SignedIn(token))
-                }
-            }
+        if (result is ApiResult.Success && result.data is LoginOutcome.SignedIn) {
+            persistAuthToken(result.data.token)
+        }
+        return result
+    }
+
+    private fun parseLoginOutcome(raw: JsonElement): LoginOutcome {
+        val obj = raw.jsonObject
+        val isMfa = obj["mfa_required"]?.jsonPrimitive?.booleanOrNull == true
+        return if (isMfa) {
+            val mfa = json.decodeFromJsonElement(MfaLoginRequiredDto.serializer(), raw)
+            LoginOutcome.MfaRequired(mfa.challengeId, mfa.expiresInSeconds)
+        } else {
+            val token = json.decodeFromJsonElement(AuthTokenDto.serializer(), raw)
+            LoginOutcome.SignedIn(token)
         }
     }
 
@@ -172,14 +164,6 @@ class NetworkAuthRepository @Inject constructor(
 
     override suspend fun checkUsernameAvailable(username: String): ApiResult<Boolean> = apiCall(json) {
         api.checkUsername(username.trim().lowercase()).available
-    }
-
-    override suspend fun refreshSessionInfo(): ApiResult<AuthMeDto> {
-        val result = apiCall(json) { api.me().data }
-        if (result is ApiResult.Success) {
-            preferencesRepository.setOnboardingStatus(result.data.onboardingStatus)
-        }
-        return result
     }
 
     override suspend fun logout() {

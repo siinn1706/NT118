@@ -33,6 +33,9 @@ import vn.uit.healthos.feature.home.HomeRepository
 import vn.uit.healthos.feature.home.TodayMetrics
 import vn.uit.healthos.feature.home.toKpis
 import vn.uit.healthos.feature.hydration.HydrationRepository
+import vn.uit.healthos.feature.hydration.TodayHydrationState
+import vn.uit.healthos.feature.meals.MealsRepository
+import vn.uit.healthos.feature.ppg.PpgRepository
 import vn.uit.healthos.feature.steps.StepCounterRepository
 import java.time.Instant
 import java.time.LocalDate
@@ -40,7 +43,45 @@ import java.time.ZoneId
 import javax.inject.Inject
 import javax.inject.Singleton
 
-private val Context.widgetDataStore: DataStore<Preferences> by preferencesDataStore(name = "healthos_widgets")
+internal val Context.widgetDataStore: DataStore<Preferences> by preferencesDataStore(name = "healthos_widgets")
+
+/**
+ * Overwritable server hydration baseline `(serverHydrationDate, serverBaselineMl)` stored in the `healthos_widgets`
+ * DataStore (and cleared with it on sign-out). Keeping this separate from `hydration_logs` prevents synthetic rows
+ * from double-counting or masking `serverWaterAhead`.
+ */
+@Singleton
+class ServerHydrationBaselineStore @Inject constructor(
+    @param:ApplicationContext private val context: Context,
+) {
+    private val store: DataStore<Preferences> get() = context.widgetDataStore
+
+    fun observeBaselineFor(today: LocalDate): Flow<Int> {
+        val dateKey = today.toString()
+        return store.data
+            .map { prefs ->
+                if (prefs[KEY_SERVER_HYDRATION_DATE] == dateKey) {
+                    (prefs[KEY_SERVER_HYDRATION_BASELINE_ML] ?: 0).coerceAtLeast(0)
+                } else {
+                    0
+                }
+            }
+            .distinctUntilChanged()
+    }
+
+    suspend fun updateBaseline(date: LocalDate, serverMl: Int, localTotalMl: Int) {
+        val baseline = (serverMl - localTotalMl).coerceAtLeast(0)
+        store.edit { prefs ->
+            prefs[KEY_SERVER_HYDRATION_DATE] = date.toString()
+            prefs[KEY_SERVER_HYDRATION_BASELINE_ML] = baseline
+        }
+    }
+
+    companion object {
+        val KEY_SERVER_HYDRATION_DATE = stringPreferencesKey("server_hydration_date")
+        val KEY_SERVER_HYDRATION_BASELINE_ML = intPreferencesKey("server_hydration_baseline_ml")
+    }
+}
 
 /** Today's metrics before any privacy gate, plus whether the server knows of more water than this phone does. */
 data class TodayRaw(
@@ -72,10 +113,14 @@ internal fun serverWaterAhead(
     today: LocalDate,
     localHydrationMl: Int,
     zone: ZoneId = ZoneId.systemDefault(),
+    serverBaselineMl: Int = 0,
+    lastLocalDrinkToday: Long? = null,
 ): Boolean {
-    val fetchedOn = cached?.let { Instant.ofEpochMilli(it.updatedAtMs).atZone(zone).toLocalDate() }
+    if (serverBaselineMl > 0 && lastLocalDrinkToday == null) return true
+    val snapshot = cached ?: return false
+    val fetchedOn = Instant.ofEpochMilli(snapshot.updatedAtMs).atZone(zone).toLocalDate()
     if (fetchedOn != today) return false
-    val serverMl = cached?.summary?.toKpis()?.hydrationMl ?: return false
+    val serverMl = snapshot.summary?.toKpis()?.hydrationMl ?: return false
     return serverMl > localHydrationMl
 }
 
@@ -91,6 +136,8 @@ class TodaySnapshotRepository @Inject constructor(
     private val hydrationRepository: HydrationRepository,
     private val preferencesRepository: AppPreferencesRepository,
     private val tokenStore: TokenStore,
+    private val ppgRepository: PpgRepository,
+    private val mealsRepository: MealsRepository,
 ) {
     private val store: DataStore<Preferences> get() = context.widgetDataStore
 
@@ -112,20 +159,34 @@ class TodaySnapshotRepository @Inject constructor(
             homeRepository.observeCached(),
             localDayTicker(),
             stepRepository.observeTodaySteps(),
-            hydrationRepository.observeTodayMl(),
+            hydrationRepository.observeTodayHydrationState(),
             preferencesRepository.preferences,
-        ) { cached, today, steps, hydrationMl, prefs -> MetricInputs(cached, today, steps, hydrationMl, prefs) }
-        return combine(metrics, observeHydrationTarget()) { inputs, targetMl ->
+        ) { cached, today, steps, hydration, prefs -> MetricInputs(cached, today, steps, hydration, prefs) }
+        return combine(
+            metrics,
+            observeHydrationTarget(),
+            ppgRepository.observeLatestHeartRate(),
+            mealsRepository.observeTodayPendingCalories(),
+        ) { inputs, targetMl, latestPpg, pendingCalories ->
             TodayRaw(
                 metrics = TodayMetrics.compute(
                     cached = inputs.cached,
                     today = inputs.today,
                     localStepsToday = inputs.steps,
-                    localHydrationMl = inputs.hydrationMl,
+                    localHydrationMl = inputs.hydration.totalMl,
                     prefs = inputs.prefs,
                     hydrationTargetMl = targetMl,
+                    localHeartRateBpm = latestPpg?.bpm?.toDouble(),
+                    localHeartRateMeasuredAtMs = latestPpg?.measuredAtMs,
+                    localPendingCalories = pendingCalories,
                 ),
-                serverWaterAhead = serverWaterAhead(inputs.cached, inputs.today, inputs.hydrationMl),
+                serverWaterAhead = serverWaterAhead(
+                    cached = inputs.cached,
+                    today = inputs.today,
+                    localHydrationMl = inputs.hydration.totalMl,
+                    serverBaselineMl = inputs.hydration.serverBaselineMl,
+                    lastLocalDrinkToday = inputs.hydration.lastLocalDrinkTodayMs,
+                ),
             )
         }.distinctUntilChanged()
     }
@@ -186,7 +247,7 @@ class TodaySnapshotRepository @Inject constructor(
         val cached: CachedDashboard?,
         val today: LocalDate,
         val steps: Int,
-        val hydrationMl: Int,
+        val hydration: TodayHydrationState,
         val prefs: AppPreferences,
     )
 

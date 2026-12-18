@@ -79,7 +79,7 @@ object NudgePolicy {
             input.appInForeground -> NudgeDecision.FOREGROUND
             input.nextDoseAtMs != null && input.nextDoseAtMs <= nowMs + DOSE_BUFFER_MS -> NudgeDecision.DOSE_SOON
             nudge.moment.name in log.sentMoments -> NudgeDecision.ALREADY_SENT
-            !bedtime && nowMs - log.lastSentAtMs < MIN_GAP_MS -> NudgeDecision.TOO_SOON
+            !bedtime && (nowMs - log.lastSentAtMs) in 0 until MIN_GAP_MS -> NudgeDecision.TOO_SOON
             log.sentMoments.size >= (if (bedtime) MAX_PER_DAY else MAX_PER_DAY - 1) -> NudgeDecision.DAILY_LIMIT
             else -> NudgeDecision.SEND
         }

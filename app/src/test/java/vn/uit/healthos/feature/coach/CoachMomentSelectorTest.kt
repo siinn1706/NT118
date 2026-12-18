@@ -232,6 +232,15 @@ class CoachMomentSelectorTest {
         assertTrue(until <= at(14, 0).toInstant().toEpochMilli())
     }
 
+    @Test fun validUntil_includesEventBeginMs() {
+        // Event starts in 20 minutes (past the 30-min PRE_EVENT_MIN_START window, closer than 60-min cap):
+        // nextBoundary still wakes exactly at event.beginMs.
+        val now = at(10, 0)
+        val beginMs = now.plusMinutes(20).toInstant().toEpochMilli()
+        val c = ctx(now, event = CalendarEventSignal(EventKind.EXAM, startsInMin = 20, durationMin = 60, beginMs = beginMs))
+        assertEquals(beginMs, CoachMomentSelector.select(c).validUntilMs)
+    }
+
     @Test fun facts_forHydrationGap_carryNumbersOnly() {
         val pick = CoachMomentSelector.select(ctx(at(14, 0), water = 300))
         assertEquals(300, pick.facts.waterMl)

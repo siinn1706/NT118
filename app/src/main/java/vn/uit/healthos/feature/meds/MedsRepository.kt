@@ -25,6 +25,7 @@ import vn.uit.healthos.core.data.session.UserDataCleanup
 import vn.uit.healthos.core.network.ApiResult
 import vn.uit.healthos.core.network.apiCall
 import vn.uit.healthos.core.time.localDayTicker
+import vn.uit.healthos.feature.widget.NextDoseSelector
 import vn.uit.healthos.feature.widget.WidgetKind
 import vn.uit.healthos.feature.widget.WidgetUpdater
 import java.time.Instant
@@ -53,7 +54,7 @@ class MedsRepository @Inject constructor(
     snapshotCacheDao: SnapshotCacheDao,
     private val json: Json,
 ) {
-    private val zone: ZoneId = ZoneId.of(DEFAULT_MED_TZID)
+    private val zone: ZoneId get() = ZoneId.systemDefault()
 
     private val plansStore = SnapshotStore(snapshotCacheDao, json, PLANS_CACHE_KEY, MedsPlansCache.serializer())
 
@@ -66,8 +67,21 @@ class MedsRepository @Inject constructor(
     /** Today's doses; switches to the new day's window at local midnight. */
     @OptIn(ExperimentalCoroutinesApi::class)
     fun observeTodayDoses(): Flow<List<DoseCacheEntity>> =
-        localDayTicker(zone).flatMapLatest { day ->
+        localDayTicker().flatMapLatest { day ->
             doseCacheDao.observeInWindow(startOfDayMs(day), startOfDayMs(day.plusDays(1)))
+        }
+
+    /**
+     * Doses across the same lookback/lookahead window as [vn.uit.healthos.feature.widget.NextDoseWidget],
+     * so Home and home-screen widgets always agree on late snoozed doses and tomorrow's first dose.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun observeNextDoseWindow(): Flow<List<DoseCacheEntity>> =
+        localDayTicker().flatMapLatest { day ->
+            doseCacheDao.observeInWindow(
+                startMs = startOfDayMs(day) - NextDoseSelector.LOOKBACK_MS,
+                endMs = startOfDayMs(day.plusDays(1)) + NextDoseSelector.LOOKAHEAD_MS,
+            )
         }
 
     suspend fun listPlans(): ApiResult<List<MedicationPlanDto>> =
@@ -99,6 +113,21 @@ class MedsRepository @Inject constructor(
 
     /** Forgets the cached plans; the next visit loads the signed-in account's own. */
     suspend fun clearPlansCache() = plansStore.clear()
+
+    /**
+     * Cancels every scheduled dose alarm currently cached in Room, cancels [RescheduleWorker],
+     * and dismisses any active notifications on [DoseAlarmReceiver.CHANNEL_ID].
+     * Must run before `userDataDao.clearAll()` wipes `dose_cache`.
+     */
+    suspend fun stopAllAlarmsAndNotifications() {
+        cacheMutex.withLock {
+            doseCacheDao.getAll().forEach { dose ->
+                alarmScheduler.stop(dose.occurrenceId)
+            }
+        }
+        RescheduleWorker.cancelPeriodic(workManager)
+        alarmScheduler.dismissAllNotifications()
+    }
 
     suspend fun getPlanDetail(planId: String): ApiResult<MedicationPlanDetailDto> =
         apiCall(json) { api.getPlanDetail(planId).data }
@@ -160,15 +189,22 @@ class MedsRepository @Inject constructor(
      * and enqueues the backend sync in the outbox. Doses that are no longer open (taken, skipped, cancelled…) are
      * left untouched so repeated taps or stale notifications cannot send duplicate actions.
      */
-    suspend fun recordDoseAction(dose: DoseCacheEntity, action: String) {
-        val recorded = cacheMutex.withLock { recordDoseActionLocked(dose, action) }
-        if (recorded) widgetUpdater.update(WidgetKind.NEXT_DOSE)
+    suspend fun recordDoseAction(dose: DoseCacheEntity, action: String) =
+        recordDoseActionById(dose.occurrenceId, action)
+
+    /**
+     * Records an action against an existing cached occurrence only; stale or unauthenticated
+     * notification broadcasts whose occurrence is no longer in `dose_cache` are ignored.
+     */
+    suspend fun recordDoseActionById(occurrenceId: String, action: String) {
+        val recorded = cacheMutex.withLock { recordDoseActionLocked(occurrenceId, action) }
+        if (recorded) widgetUpdater.update(WidgetKind.NEXT_DOSE, WidgetKind.SMART_COACH)
     }
 
     /** Returns true when the action was recorded. */
-    private suspend fun recordDoseActionLocked(dose: DoseCacheEntity, action: String): Boolean {
-        val current = doseCacheDao.getById(dose.occurrenceId) ?: dose
-        alarmScheduler.dismissNotification(current.occurrenceId)
+    private suspend fun recordDoseActionLocked(occurrenceId: String, action: String): Boolean {
+        alarmScheduler.dismissNotification(occurrenceId)
+        val current = doseCacheDao.getById(occurrenceId) ?: return false
         if (!DoseStatus.of(current.status).isOpen) return false
         val spec = mapDoseAction(action, current.reminderId, current.occurrenceId) ?: return false
         val snoozeUntil = if (action == DoseActionReceiver.ACTION_SNOOZE) {
@@ -187,6 +223,7 @@ class MedsRepository @Inject constructor(
             type = spec.outboxType,
             payload = outboxPayload,
             serializer = DoseActionOutboxPayload.serializer(),
+            dedupeKey = doseActionDedupeKey(current.occurrenceId),
         )
         return true
     }
@@ -198,21 +235,23 @@ class MedsRepository @Inject constructor(
     suspend fun refreshAndReschedule(): ApiResult<Unit> {
         RescheduleWorker.schedulePeriodic(workManager)
         val nowMs = System.currentTimeMillis()
-        val fromMs = minOf(startOfDayMs(LocalDate.now(zone)), nowMs - LOOKBACK_MS)
+        val currentZone = zone
+        val tzid = currentZone.id
+        val fromMs = minOf(LocalDate.now(currentZone).atStartOfDay(currentZone).toInstant().toEpochMilli(), nowMs - LOOKBACK_MS)
         val toMs = nowMs + LOOKAHEAD_MS
 
-        val todayRes = apiCall(json) { api.getTodayDoses(DEFAULT_MED_TZID).data }
+        val todayRes = apiCall(json) { api.getTodayDoses(tzid).data }
         val occRes = apiCall(json) {
             api.listOccurrences(
                 Instant.ofEpochMilli(fromMs).toString(),
                 Instant.ofEpochMilli(toMs).toString(),
-                DEFAULT_MED_TZID,
+                tzid,
             ).data
         }
 
         // Network calls stay outside the lock so an offline refresh never delays a dose action.
         cacheMutex.withLock { reconcile(todayRes, occRes, fromMs, toMs, nowMs) }
-        widgetUpdater.update(WidgetKind.NEXT_DOSE)
+        widgetUpdater.update(WidgetKind.NEXT_DOSE, WidgetKind.SMART_COACH)
         return if (todayRes is ApiResult.Failure) todayRes else ApiResult.Success(Unit)
     }
 
@@ -278,7 +317,7 @@ class MedsRepository @Inject constructor(
                     doseCacheDao.updateStatus(dose.occurrenceId, DoseStatus.CANCELLED.wire, null)
                 }
         }
-        widgetUpdater.update(WidgetKind.NEXT_DOSE)
+        widgetUpdater.update(WidgetKind.NEXT_DOSE, WidgetKind.SMART_COACH)
     }
 
     private suspend fun queuedDoseActionIds(): Set<String> {
@@ -319,5 +358,16 @@ object MedsCacheModule {
     @Provides
     @IntoSet
     fun provideMedsCacheCleanup(repository: MedsRepository): UserDataCleanup =
-        UserDataCleanup { repository.clearPlansCache() }
+        object : UserDataCleanup {
+            override suspend fun clear() {
+                repository.stopAllAlarmsAndNotifications()
+                repository.clearPlansCache()
+            }
+
+            override suspend fun onSessionEnded() {
+                repository.stopAllAlarmsAndNotifications()
+            }
+        }
 }
+
+internal fun doseActionDedupeKey(occurrenceId: String): String = "dose.action:$occurrenceId"

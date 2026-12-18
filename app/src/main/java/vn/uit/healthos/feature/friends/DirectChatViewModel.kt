@@ -64,13 +64,17 @@ class DirectChatViewModel @Inject constructor(
     private var nextCursor: String? = null
     private var firstPageLoaded = false
     private var lastMarkedRead: String? = null
+    private var inFlightMarkRead: String? = null
+    private var latestRows: List<DmMessageEntity> = emptyList()
     private var typingActive = false
     private var typingSentAtMs = 0L
     private var peerTypingReset: Job? = null
 
     init {
+        repository.enterActiveConversation(conversationId)
         viewModelScope.launch {
             repository.observeMessages(conversationId).collect { rows ->
+                latestRows = rows
                 val me = repository.currentUserId()
                 val messages = rows.map { row ->
                     DmMessageUi(
@@ -94,8 +98,11 @@ class DirectChatViewModel @Inject constructor(
                 _state.update { it.copy(connected = connected) }
                 if (connected) {
                     repository.joinRoom(conversationId)
-                    // After a reconnect, fetch what arrived while the socket was down.
-                    if (!first) loadLatest(trimCache = false)
+                    // After a reconnect, fetch what arrived while the socket was down and retry any unread ack.
+                    if (!first) {
+                        loadLatest(trimCache = false)
+                        markReadIfNeeded(latestRows)
+                    }
                 }
                 first = false
             }
@@ -221,9 +228,18 @@ class DirectChatViewModel @Inject constructor(
 
     private fun markReadIfNeeded(rows: List<DmMessageEntity>) {
         val latestFromPeer = rows.lastOrNull { it.senderId == peerId && it.status == DmStatus.SENT } ?: return
-        if (latestFromPeer.id == lastMarkedRead) return
-        lastMarkedRead = latestFromPeer.id
-        viewModelScope.launch { repository.markRead(conversationId, latestFromPeer.id) }
+        val messageId = latestFromPeer.id
+        if (messageId == lastMarkedRead || messageId == inFlightMarkRead) return
+        inFlightMarkRead = messageId
+        viewModelScope.launch {
+            try {
+                if (repository.markRead(conversationId, messageId) is ApiResult.Success) {
+                    lastMarkedRead = messageId
+                }
+            } finally {
+                if (inFlightMarkRead == messageId) inFlightMarkRead = null
+            }
+        }
     }
 
     private fun stopTyping() {
@@ -233,6 +249,7 @@ class DirectChatViewModel @Inject constructor(
     }
 
     override fun onCleared() {
+        repository.leaveActiveConversation(conversationId)
         stopTyping()
         super.onCleared()
     }

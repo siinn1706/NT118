@@ -26,13 +26,24 @@ fun NavGraphBuilder.chatGraph(
             onPauseOrDispose { }
         }
 
-        // A prompt handed over by navigation (the Ask AI widget) only prefills the composer, once per entry.
-        val prompt = entry.toRoute<ChatRoute>().prompt
-        var promptApplied by rememberSaveable(entry.id) { mutableStateOf(false) }
-        LaunchedEffect(prompt, promptApplied) {
-            if (!prompt.isNullOrBlank() && !promptApplied) {
+        // A prompt handed over by navigation (the Ask AI widget) only prefills the composer, once per unique prompt.
+        val route = entry.toRoute<ChatRoute>()
+        val prompt = route.prompt
+        var lastAppliedPrompt by rememberSaveable(entry.id) { mutableStateOf<String?>(null) }
+        LaunchedEffect(prompt, lastAppliedPrompt) {
+            if (!prompt.isNullOrBlank() && lastAppliedPrompt != prompt) {
                 viewModel.onInputChange(prompt)
-                promptApplied = true
+                lastAppliedPrompt = prompt
+            }
+        }
+
+        // A shared image is queued in ChatViewModel until conversationId is ready, then uploaded and cleaned up.
+        val sharedImagePath = route.sharedImagePath
+        var lastQueuedSharedPath by rememberSaveable(entry.id) { mutableStateOf<String?>(null) }
+        LaunchedEffect(sharedImagePath, lastQueuedSharedPath) {
+            if (!sharedImagePath.isNullOrBlank() && lastQueuedSharedPath != sharedImagePath) {
+                lastQueuedSharedPath = sharedImagePath
+                viewModel.enqueueSharedImage(sharedImagePath)
             }
         }
 

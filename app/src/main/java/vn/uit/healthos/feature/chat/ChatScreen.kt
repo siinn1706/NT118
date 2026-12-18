@@ -80,13 +80,18 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil3.compose.AsyncImage
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.shapes.Capsule
+import vn.uit.healthos.BuildConfig
 import vn.uit.healthos.R
+import vn.uit.healthos.core.network.resolveApiImageUrl
 import vn.uit.healthos.core.designsystem.component.ErrorState
 import vn.uit.healthos.core.designsystem.component.GlassBanner
 import vn.uit.healthos.core.designsystem.component.GlassBannerTone
@@ -186,7 +191,11 @@ fun ChatScreen(
     }
     val currentDispatchVoice by rememberUpdatedState(dispatchVoiceEvent)
 
-    val voiceOutput = remember(context) { VoiceOutput(context) }
+    val voiceOutput = remember(context) {
+        VoiceOutput(context) { finishedId ->
+            if (speakingMessageId == finishedId) speakingMessageId = null
+        }
+    }
     val voiceInput = remember(context) {
         VoiceInput(
             context = context,
@@ -197,6 +206,22 @@ fun ChatScreen(
             },
             onError = { err -> currentDispatchVoice(VoiceMicEvent.Error(err)) },
         ).also { voiceInputHolder[0] = it }
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, voiceInput, voiceOutput) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                voiceOutput.stop()
+                speakingMessageId = null
+                voiceInput.cancel()
+                if (voiceMicState.isActive) {
+                    voiceMicState = VoiceMicState()
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     // The reply stream belongs to the ViewModel, so leaving the composition (rotation, tab switch) does not stop it.
@@ -338,8 +363,9 @@ fun ChatScreen(
                                 voiceOutput.stop()
                                 speakingMessageId = null
                             } else {
-                                voiceOutput.speak(msg.content)
-                                speakingMessageId = msg.id
+                                if (voiceOutput.speak(msg.content, utteranceId = msg.id)) {
+                                    speakingMessageId = msg.id
+                                }
                             }
                         },
                         onCreateReminder = { onOpenQuickReminder(msg.content) },
@@ -564,7 +590,7 @@ private fun Composer(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 AsyncImage(
-                                    model = item.previewUri ?: item.attachment.url,
+                                    model = item.previewUri ?: resolveApiImageUrl(item.attachment.url, BuildConfig.HEALTHOS_BASE_URL),
                                     contentDescription = stringResource(R.string.chat_attached_image_cd),
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier
@@ -822,19 +848,25 @@ private fun QuickReminderDialog(
     var title by remember { mutableStateOf(draft.title) }
     var time by remember { mutableStateOf(draft.time) }
     val latestDraft by rememberUpdatedState(draft)
+    val timeErrorText = draft.errorMessage?.asString()
+        ?: if (time.isNotBlank() && !isValidReminderTime(time)) {
+            stringResource(R.string.meds_error_time_format)
+        } else {
+            null
+        }
     GlassDialog(
         onDismissRequest = onDismiss,
         title = stringResource(R.string.chat_quick_reminder_title),
         confirmLabel = stringResource(R.string.action_save),
         onConfirm = onSave,
         dismissLabel = stringResource(R.string.action_cancel),
-        confirmEnabled = !saving && title.isNotBlank(),
+        confirmEnabled = !saving && title.isNotBlank() && isValidReminderTime(time),
     ) {
         GlassTextField(
             value = title,
             onValueChange = {
                 title = it
-                onUpdate(latestDraft.copy(title = it, time = time))
+                onUpdate(latestDraft.copy(title = it, time = time, errorMessage = null))
             },
             label = stringResource(R.string.chat_reminder_name_label),
         )
@@ -842,9 +874,10 @@ private fun QuickReminderDialog(
             value = time,
             onValueChange = {
                 time = it.take(5)
-                onUpdate(latestDraft.copy(title = title, time = time))
+                onUpdate(latestDraft.copy(title = title, time = time, errorMessage = null))
             },
             label = stringResource(R.string.chat_reminder_time_label),
+            errorText = timeErrorText,
         )
         Text(
             text = stringResource(R.string.chat_reminder_type_label),
@@ -854,7 +887,9 @@ private fun QuickReminderDialog(
         GlassSegmentedControl(
             options = ReminderTypes.map { stringResource(it.second) },
             selectedIndex = ReminderTypes.indexOfFirst { it.first == draft.type }.coerceAtLeast(0),
-            onSelect = { onUpdate(latestDraft.copy(title = title, time = time, type = ReminderTypes[it].first)) },
+            onSelect = {
+                onUpdate(latestDraft.copy(title = title, time = time, type = ReminderTypes[it].first, errorMessage = null))
+            },
             modifier = Modifier.fillMaxWidth(),
         )
     }

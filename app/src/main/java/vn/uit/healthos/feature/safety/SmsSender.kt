@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.telephony.SmsManager
+import android.telephony.SubscriptionManager
 import android.util.Log
 import androidx.core.content.ContextCompat
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -124,15 +125,48 @@ class SmsSender @Inject constructor(
         }
     }
 
-    private fun smsManager(): SmsManager? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        context.getSystemService(SmsManager::class.java)
-    } else {
-        @Suppress("DEPRECATION")
-        SmsManager.getDefault()
+    private fun smsManager(): SmsManager? {
+        val subId = resolveSmsSubscriptionId(
+            defaultSmsSubId = SmsManager.getDefaultSmsSubscriptionId(),
+            defaultVoiceSubId = SubscriptionManager.getDefaultVoiceSubscriptionId(),
+            defaultDataSubId = SubscriptionManager.getDefaultDataSubscriptionId(),
+            defaultSubId = SubscriptionManager.getDefaultSubscriptionId(),
+        )
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val base = context.getSystemService(SmsManager::class.java) ?: return null
+            if (subId != SubscriptionManager.INVALID_SUBSCRIPTION_ID) {
+                base.createForSubscriptionId(subId)
+            } else {
+                base
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            if (subId != SubscriptionManager.INVALID_SUBSCRIPTION_ID) {
+                SmsManager.getSmsManagerForSubscriptionId(subId)
+            } else {
+                SmsManager.getDefault()
+            }
+        }
     }
 
     internal companion object {
         const val TAG = "SmsSender"
+
+        /**
+         * Resolves a concrete subscription id when Dual-SIM is set to "Ask every time"
+         * ([SubscriptionManager.INVALID_SUBSCRIPTION_ID]) so emergency SMS still goes out over an active SIM.
+         */
+        fun resolveSmsSubscriptionId(
+            defaultSmsSubId: Int,
+            defaultVoiceSubId: Int,
+            defaultDataSubId: Int,
+            defaultSubId: Int,
+            activeSubIds: List<Int> = emptyList(),
+            invalidSubId: Int = SubscriptionManager.INVALID_SUBSCRIPTION_ID,
+        ): Int = sequenceOf(defaultSmsSubId, defaultVoiceSubId, defaultDataSubId, defaultSubId)
+            .plus(activeSubIds.asSequence())
+            .firstOrNull { it != invalidSubId && it >= 0 }
+            ?: invalidSubId
 
         /**
          * Some SIMs make [SmsManager.divideMessage] read the SIM group id, which needs READ_PHONE_STATE;

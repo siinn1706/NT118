@@ -1,9 +1,11 @@
 package vn.uit.healthos.core.data
 
 import android.content.Context
+import android.util.Log
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStore
+import androidx.datastore.preferences.preferencesDataStoreFile
 import androidx.room.Room
 import androidx.work.WorkManager
 import com.google.crypto.tink.Aead
@@ -27,9 +29,20 @@ import vn.uit.healthos.feature.hydration.HydrationDao
 import vn.uit.healthos.feature.meals.PendingMealDao
 import vn.uit.healthos.feature.meds.DoseCacheDao
 import vn.uit.healthos.feature.steps.DailyStepDao
+import java.io.IOException
+import java.security.GeneralSecurityException
+import java.security.KeyStore
 import javax.inject.Singleton
 
-private val Context.sessionDataStore: DataStore<Preferences> by preferencesDataStore(name = "session")
+private const val SESSION_DATASTORE_NAME = "session"
+private const val KEYSET_NAME = "healthos_keyset"
+private const val KEYSET_PREFS = "healthos_keyset_prefs"
+private const val MASTER_KEY_ALIAS = "healthos_master_key"
+private const val MASTER_KEY_URI = "android-keystore://$MASTER_KEY_ALIAS"
+private const val ANDROID_KEYSTORE = "AndroidKeyStore"
+private const val DATA_MODULE_TAG = "DataModule"
+
+private val Context.sessionDataStore: DataStore<Preferences> by preferencesDataStore(name = SESSION_DATASTORE_NAME)
 
 @Module
 @InstallIn(SingletonComponent::class)
@@ -39,13 +52,34 @@ object DataModule {
     @Singleton
     fun provideAead(@ApplicationContext context: Context): Aead {
         AeadConfig.register()
-        return AndroidKeysetManager.Builder()
-            .withSharedPref(context, "healthos_keyset", "healthos_keyset_prefs")
+        return buildAeadWithRecovery(
+            build = { buildAead(context) },
+            reset = { resetCorruptedKeyset(context) },
+        )
+    }
+
+    private fun buildAead(context: Context): Aead =
+        AndroidKeysetManager.Builder()
+            .withSharedPref(context, KEYSET_NAME, KEYSET_PREFS)
             .withKeyTemplate(KeyTemplates.get("AES256_GCM"))
-            .withMasterKeyUri("android-keystore://healthos_master_key")
+            .withMasterKeyUri(MASTER_KEY_URI)
             .build()
             .keysetHandle
             .getPrimitive(RegistryConfiguration.get(), Aead::class.java)
+
+    private fun resetCorruptedKeyset(context: Context) {
+        runCatching { context.deleteSharedPreferences(KEYSET_PREFS) }
+            .onFailure { Log.w(DATA_MODULE_TAG, "Failed to delete corrupted keyset preferences", it) }
+        runCatching {
+            val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+            if (keyStore.containsAlias(MASTER_KEY_ALIAS)) {
+                keyStore.deleteEntry(MASTER_KEY_ALIAS)
+            }
+        }.onFailure { Log.w(DATA_MODULE_TAG, "Failed to remove master key alias from KeyStore", it) }
+        runCatching {
+            val sessionFile = context.preferencesDataStoreFile(SESSION_DATASTORE_NAME)
+            if (sessionFile.exists()) sessionFile.delete()
+        }.onFailure { Log.w(DATA_MODULE_TAG, "Failed to delete unreadable session DataStore file", it) }
     }
 
     @Provides
@@ -85,4 +119,18 @@ object DataModule {
     @Provides
     @Singleton
     fun provideWorkManager(@ApplicationContext context: Context): WorkManager = WorkManager.getInstance(context)
+}
+
+/**
+ * Attempts to initialize Tink's [Aead] primitive; if the backed KeyStore key or SharedPreferences keyset was
+ * corrupted (e.g. after backup restore or credential wipe), resets the keyset once and rebuilds cleanly so the
+ * app falls back to sign-in instead of crash-looping in `Application.onCreate()`.
+ */
+internal fun <T> buildAeadWithRecovery(build: () -> T, reset: () -> Unit): T {
+    val first = runCatching(build)
+    val failure = first.exceptionOrNull() ?: return first.getOrThrow()
+    if (failure !is GeneralSecurityException && failure !is IOException) throw failure
+    Log.w(DATA_MODULE_TAG, "Encrypted keyset unreadable; resetting and rebuilding once", failure)
+    reset()
+    return build()
 }

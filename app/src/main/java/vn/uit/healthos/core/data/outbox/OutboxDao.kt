@@ -44,6 +44,9 @@ interface OutboxDao : OutboxStore {
     @Query("SELECT EXISTS(SELECT 1 FROM outbox WHERE dedupe_key = :key)")
     suspend fun hasDedupeKey(key: String): Boolean
 
+    @Query("SELECT EXISTS(SELECT 1 FROM outbox WHERE type = :type AND instr(payload_json, :token) > 0)")
+    suspend fun hasPendingWithToken(type: String, token: String): Boolean
+
     @Query("SELECT COUNT(*) FROM outbox")
     fun observeCount(): Flow<Int>
 
