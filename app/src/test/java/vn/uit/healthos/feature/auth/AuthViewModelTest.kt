@@ -9,6 +9,8 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -18,6 +20,7 @@ import org.junit.Test
 import vn.uit.healthos.core.network.ApiError
 import vn.uit.healthos.core.network.ApiResult
 import vn.uit.healthos.core.network.AuthTokenDto
+import vn.uit.healthos.core.network.DataEnvelope
 import vn.uit.healthos.R
 import vn.uit.healthos.core.ui.UiText
 
@@ -311,6 +314,55 @@ class AuthViewModelTest {
 
         assertEquals(1, repo.loginCalls)
         assertFalse(vm.state.value.loading)
+    }
+
+    @Test
+    fun networkAuthRepositoryPersistsOnboardingStatusBeforeSigningIn() = runTest {
+        val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
+        val token = sampleToken(onboardingStatus = "pending")
+        val tokenElement = json.encodeToJsonElement(AuthTokenDto.serializer(), token)
+        val events = mutableListOf<String>()
+        val stubApi = object : AuthApi {
+            override suspend fun login(body: LoginBody): DataEnvelope<JsonElement> = DataEnvelope(tokenElement)
+            override suspend fun loginMfa(body: MfaLoginVerifyBody): DataEnvelope<AuthTokenDto> = DataEnvelope(token)
+            override suspend fun requestOtp(body: RequestOtpBody): DataEnvelope<OtpRequestedDto> =
+                DataEnvelope(OtpRequestedDto())
+            override suspend fun verifyOtp(body: VerifyOtpBody): DataEnvelope<JsonElement> = DataEnvelope(tokenElement)
+            override suspend fun resetPassword(body: ResetPasswordBody): DataEnvelope<JsonElement> =
+                DataEnvelope(tokenElement)
+            override suspend fun logout(body: LogoutBody): DataEnvelope<JsonElement> = DataEnvelope(tokenElement)
+            override suspend fun checkEmail(email: String): AvailabilityDto = AvailabilityDto(true)
+            override suspend fun checkUsername(username: String): AvailabilityDto = AvailabilityDto(true)
+            override suspend fun wsTicket(): DataEnvelope<WsTicketDto> = DataEnvelope(WsTicketDto("t"))
+        }
+
+        val repo = NetworkAuthRepository(
+            api = stubApi,
+            json = json,
+            currentRefreshToken = { null },
+            onSignedInCleanup = { userId -> events += "cleanup:$userId" },
+            onSignedOutCleanup = {},
+            saveOnboardingStatus = { status -> events += "onboarding:$status" },
+            saveSession = { session -> events += "signIn:${session.userId}" },
+            clearSession = {},
+        )
+
+        val expectedOrder = listOf("cleanup:u-1", "onboarding:pending", "signIn:u-1")
+
+        assertTrue(repo.login("new@example.com", "Secret!123") is ApiResult.Success)
+        assertEquals(expectedOrder, events)
+
+        events.clear()
+        assertTrue(repo.verifyMfa("ch-1", "123456") is ApiResult.Success)
+        assertEquals(expectedOrder, events)
+
+        events.clear()
+        assertTrue(repo.verifySignupOtp("new@example.com", "123456") is ApiResult.Success)
+        assertEquals(expectedOrder, events)
+
+        events.clear()
+        assertTrue(repo.resetPassword("new@example.com", "Strong!123", "tok-1") is ApiResult.Success)
+        assertEquals(expectedOrder, events)
     }
 
     private fun sampleToken(onboardingStatus: String) = AuthTokenDto(

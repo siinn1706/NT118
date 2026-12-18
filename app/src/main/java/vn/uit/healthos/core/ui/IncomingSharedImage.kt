@@ -19,7 +19,10 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import dagger.multibindings.IntoSet
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import vn.uit.healthos.core.data.session.UserDataCleanup
 import java.io.File
@@ -45,6 +48,7 @@ enum class SharedImageRejectionReason {
     UNSUPPORTED_IMAGE_FORMAT,
     FILE_TOO_LARGE,
     IO_ERROR,
+    CANCELLED,
 }
 
 sealed interface PolicyDecision {
@@ -166,11 +170,18 @@ object IncomingSharedImagePolicy {
         input: InputStream,
         destinationFile: File,
         maxBytes: Long = MAX_IMAGE_BYTES,
+        isCancelled: () -> Boolean = { false },
     ): StreamCopyOutcome {
         return try {
+            if (isCancelled()) {
+                return StreamCopyOutcome.Rejected(SharedImageRejectionReason.CANCELLED)
+            }
             val header = ByteArray(HEADER_PROBE_BYTES)
             var headerRead = 0
             while (headerRead < HEADER_PROBE_BYTES) {
+                if (isCancelled()) {
+                    return StreamCopyOutcome.Rejected(SharedImageRejectionReason.CANCELLED)
+                }
                 val n = input.read(header, headerRead, HEADER_PROBE_BYTES - headerRead)
                 if (n == -1) break
                 headerRead += n
@@ -188,20 +199,37 @@ object IncomingSharedImagePolicy {
 
             var totalBytes = headerRead.toLong()
             var exceeded = false
+            var cancelled = false
             FileOutputStream(destinationFile).use { output ->
-                output.write(header, 0, headerRead)
-                val buffer = ByteArray(STREAM_BUFFER_BYTES)
-                while (true) {
-                    val read = input.read(buffer)
-                    if (read == -1) break
-                    totalBytes += read
-                    if (totalBytes > maxBytes) {
-                        exceeded = true
-                        break
+                if (isCancelled()) {
+                    cancelled = true
+                } else {
+                    output.write(header, 0, headerRead)
+                    val buffer = ByteArray(STREAM_BUFFER_BYTES)
+                    while (true) {
+                        if (isCancelled()) {
+                            cancelled = true
+                            break
+                        }
+                        val read = input.read(buffer)
+                        if (read == -1) break
+                        if (isCancelled()) {
+                            cancelled = true
+                            break
+                        }
+                        totalBytes += read
+                        if (totalBytes > maxBytes) {
+                            exceeded = true
+                            break
+                        }
+                        output.write(buffer, 0, read)
                     }
-                    output.write(buffer, 0, read)
+                    if (!exceeded && !cancelled) output.flush()
                 }
-                if (!exceeded) output.flush()
+            }
+            if (cancelled) {
+                destinationFile.delete()
+                return StreamCopyOutcome.Rejected(SharedImageRejectionReason.CANCELLED)
             }
             if (exceeded) {
                 destinationFile.delete()
@@ -225,6 +253,7 @@ object IncomingSharedImage {
     const val SHARED_DIR_NAME = "shared"
     const val ACTION_HANDLE_SHARED_IMAGE = "vn.uit.healthos.action.HANDLE_SHARED_IMAGE"
     const val EXTRA_SHARED_IMAGE_PATH = "vn.uit.healthos.extra.SHARED_IMAGE_PATH"
+    const val ORPHAN_MAX_AGE_MS: Long = 30L * 60L * 1000L
 
     private val SHARED_FILE_REGEX = Regex("^shared_[0-9a-fA-F-]{36}\\.img$")
 
@@ -297,6 +326,8 @@ object IncomingSharedImage {
                 return@withContext SharedImageIngestResult.Rejected(fdDecision.reason)
             }
 
+            sweepStaleOrphans(context.cacheDir)
+            val coroutineCtx = currentCoroutineContext()
             val sharedDir = File(context.cacheDir, SHARED_DIR_NAME)
             val targetFile = File(sharedDir, "shared_${UUID.randomUUID()}.img")
             val copyOutcome = try {
@@ -304,12 +335,22 @@ object IncomingSharedImage {
                     IncomingSharedImagePolicy.copyValidatedImageStream(
                         input = input,
                         destinationFile = targetFile,
+                        isCancelled = { !coroutineCtx.isActive },
                     )
                 }
+            } catch (e: CancellationException) {
+                runCatching { pfd.close() }
+                if (targetFile.exists()) targetFile.delete()
+                throw e
             } catch (_: Exception) {
                 runCatching { pfd.close() }
                 if (targetFile.exists()) targetFile.delete()
                 StreamCopyOutcome.Rejected(SharedImageRejectionReason.IO_ERROR)
+            }
+
+            if (!coroutineCtx.isActive) {
+                if (targetFile.exists()) targetFile.delete()
+                throw CancellationException("Shared image ingestion cancelled")
             }
 
             when (copyOutcome) {
@@ -354,6 +395,26 @@ object IncomingSharedImage {
         if (dir.exists()) {
             dir.deleteRecursively()
         }
+    }
+
+    /** Deletes orphaned managed `shared_*.img` files older than [maxAgeMs] so aborted shares cannot accumulate. */
+    fun sweepStaleOrphans(
+        cacheDir: File,
+        nowMs: Long = System.currentTimeMillis(),
+        maxAgeMs: Long = ORPHAN_MAX_AGE_MS,
+    ): Int {
+        val dir = File(cacheDir, SHARED_DIR_NAME)
+        val files = dir.listFiles() ?: return 0
+        var removed = 0
+        files.forEach { file ->
+            if (file.isFile && isManagedShareFile(cacheDir, file)) {
+                val ageMs = nowMs - file.lastModified()
+                if (ageMs >= maxAgeMs && file.delete()) {
+                    removed++
+                }
+            }
+        }
+        return removed
     }
 
     private fun resolveProvider(pm: PackageManager, authority: String): ProviderInfo? = runCatching {

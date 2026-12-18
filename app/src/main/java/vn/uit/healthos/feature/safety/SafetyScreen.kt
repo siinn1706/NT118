@@ -63,7 +63,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -143,9 +142,10 @@ fun SafetyScreen(
         context.startActivity(SosCountdownActivity.manualSosIntent(context))
     }
 
-    // Fall detection needs notifications, otherwise a false alarm could not be cancelled; SMS/location only degrade it.
+    // Fall detection needs cancellable SOS alert notifications; SMS/location only degrade it.
     val enableFallDetection = {
-        val canNotify = NotificationManagerCompat.from(context).areNotificationsEnabled()
+        SosNotifications.ensureChannels(context)
+        val canNotify = SosNotifications.canDeliverFallAlert(context)
         fallNeedsNotifications = !canNotify
         if (canNotify) onToggleFallDetection(true)
     }

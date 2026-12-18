@@ -80,6 +80,102 @@ class EmergencyCardLockPolicyTest {
     }
 
     @Test
+    fun `warm resume relocks card when app lock engages and lock-screen opt-in is off`() {
+        assertTrue(
+            EmergencyCardLockPolicy.shouldRelock(
+                showWhenLockedEnabled = false,
+                appLockEnabled = true,
+                isAppLocked = true,
+            ),
+        )
+        assertEquals(
+            EmergencyCardLockAction.REQUIRE_APP_LOCK,
+            EmergencyCardLockPolicy.decideOnResume(
+                showWhenLockedEnabled = false,
+                isKeyguardLocked = false,
+                appLockEnabled = true,
+                isAppLocked = true,
+                currentlyUnlocked = true,
+            ),
+        )
+    }
+
+    @Test
+    fun `warm resume keeps card unlocked while app lock is not engaged`() {
+        assertFalse(
+            EmergencyCardLockPolicy.shouldRelock(
+                showWhenLockedEnabled = false,
+                appLockEnabled = true,
+                isAppLocked = false,
+            ),
+        )
+        assertEquals(
+            EmergencyCardLockAction.SHOW,
+            EmergencyCardLockPolicy.decideOnResume(
+                showWhenLockedEnabled = false,
+                isKeyguardLocked = false,
+                appLockEnabled = true,
+                isAppLocked = false,
+                currentlyUnlocked = true,
+            ),
+        )
+    }
+
+    @Test
+    fun `initial start with app lock enabled still requires authentication before unlocking`() {
+        assertEquals(
+            EmergencyCardLockAction.REQUIRE_APP_LOCK,
+            EmergencyCardLockPolicy.decideOnResume(
+                showWhenLockedEnabled = false,
+                isKeyguardLocked = false,
+                appLockEnabled = true,
+                isAppLocked = false,
+                currentlyUnlocked = false,
+            ),
+        )
+    }
+
+    @Test
+    fun `warm resume respects showWhenLocked opt-in and locked keyguard`() {
+        assertFalse(
+            EmergencyCardLockPolicy.shouldRelock(
+                showWhenLockedEnabled = true,
+                appLockEnabled = true,
+                isAppLocked = true,
+                isKeyguardLocked = true,
+            ),
+        )
+        assertEquals(
+            EmergencyCardLockAction.SHOW,
+            EmergencyCardLockPolicy.decideOnResume(
+                showWhenLockedEnabled = true,
+                isKeyguardLocked = true,
+                appLockEnabled = true,
+                isAppLocked = true,
+                currentlyUnlocked = false,
+            ),
+        )
+        assertTrue(
+            EmergencyCardLockPolicy.shouldRelock(
+                showWhenLockedEnabled = false,
+                appLockEnabled = false,
+                isAppLocked = false,
+                isKeyguardLocked = true,
+            ),
+        )
+        assertEquals(
+            EmergencyCardLockAction.REQUEST_UNLOCK,
+            EmergencyCardLockPolicy.decideOnResume(
+                showWhenLockedEnabled = false,
+                isKeyguardLocked = true,
+                appLockEnabled = true,
+                isAppLocked = false,
+                currentlyUnlocked = true,
+            ),
+        )
+    }
+
+    @Test
     fun `offline QR shareUrl is hidden once expiresAt passes`() {
         val now = 1_700_000_000_000L
         assertNull(activeShareUrl("https://healthos.app/e/abc", expiresAtMs = now, nowMs = now))

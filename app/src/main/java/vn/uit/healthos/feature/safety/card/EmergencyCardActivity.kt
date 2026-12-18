@@ -49,9 +49,11 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import vn.uit.healthos.R
@@ -79,6 +81,31 @@ internal object EmergencyCardLockPolicy {
         showWhenLockedEnabled: Boolean,
         appLockEnabled: Boolean,
     ): Boolean = appLockEnabled && !showWhenLockedEnabled
+
+    fun shouldRelock(
+        showWhenLockedEnabled: Boolean,
+        appLockEnabled: Boolean,
+        isAppLocked: Boolean,
+        isKeyguardLocked: Boolean = false,
+    ): Boolean = when {
+        showWhenLockedEnabled -> false
+        isKeyguardLocked -> true
+        appLockEnabled && isAppLocked -> true
+        else -> false
+    }
+
+    fun decideOnResume(
+        showWhenLockedEnabled: Boolean,
+        isKeyguardLocked: Boolean,
+        appLockEnabled: Boolean,
+        isAppLocked: Boolean,
+        currentlyUnlocked: Boolean,
+    ): EmergencyCardLockAction = when {
+        showWhenLockedEnabled -> EmergencyCardLockAction.SHOW
+        isKeyguardLocked -> EmergencyCardLockAction.REQUEST_UNLOCK
+        appLockEnabled && (isAppLocked || !currentlyUnlocked) -> EmergencyCardLockAction.REQUIRE_APP_LOCK
+        else -> EmergencyCardLockAction.SHOW
+    }
 }
 
 /** Emergency Health Card with QR code and one-tap ICE call; shows over lock screen only when opted in. */
@@ -94,6 +121,12 @@ class EmergencyCardActivity : FragmentActivity() {
     @Inject
     lateinit var appLockManager: AppLockManager
 
+    private var unlocked by mutableStateOf(false)
+    private var showWhenLockedState by mutableStateOf(false)
+    private var appLockEnabledState by mutableStateOf(true)
+    private var authInProgress = false
+    private var gateJob: Job? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -102,18 +135,77 @@ class EmergencyCardActivity : FragmentActivity() {
         // the keyguard (e.g. from the Quick Settings tile) without waiting for DataStore.
         val tileHint = intent.getBooleanExtra(EXTRA_SHOW_WHEN_LOCKED, false)
         val syncShowWhenLocked = safetyPreferences.showCardOnLockScreenSync(fallback = tileHint)
+        showWhenLockedState = syncShowWhenLocked
         setShowWhenLocked(syncShowWhenLocked)
         setTurnScreenOn(syncShowWhenLocked)
         if (!syncShowWhenLocked) {
             window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
 
-        // The card stays hidden until the authoritative opt-in and app-lock settings are verified.
-        var unlocked by mutableStateOf(false)
-
+        // Immediately hide card content whenever app lock engages (e.g. returning after inactivity timeout)
+        // and prompt for authentication again if the activity is already started.
         lifecycleScope.launch {
+            appLockManager.isLocked.collect { locked ->
+                if (
+                    locked &&
+                    EmergencyCardLockPolicy.shouldRelock(
+                        showWhenLockedEnabled = showWhenLockedState,
+                        appLockEnabled = appLockEnabledState,
+                        isAppLocked = true,
+                    )
+                ) {
+                    unlocked = false
+                    if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) && !authInProgress) {
+                        evaluateLockGate()
+                    }
+                }
+            }
+        }
+
+        setContent {
+            SafetyGlassRoot(preferencesRepository, alert = false) {
+                val isAppLocked by appLockManager.isLocked.collectAsStateWithLifecycle()
+                val canShowCard = unlocked && !EmergencyCardLockPolicy.shouldRelock(
+                    showWhenLockedEnabled = showWhenLockedState,
+                    appLockEnabled = appLockEnabledState,
+                    isAppLocked = isAppLocked,
+                )
+                if (canShowCard) {
+                    val local by safetyPreferences.state.collectAsStateWithLifecycle(initialValue = SafetyLocalState())
+                    EmergencyCardScreen(
+                        local = local,
+                        onCallIce = ::dialEmergencyContact,
+                        onClose = { finish() },
+                    )
+                }
+            }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        val keyguardLocked = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
+        if (
+            EmergencyCardLockPolicy.shouldRelock(
+                showWhenLockedEnabled = showWhenLockedState,
+                appLockEnabled = appLockEnabledState,
+                isAppLocked = appLockManager.isLocked.value,
+                isKeyguardLocked = keyguardLocked,
+            )
+        ) {
+            unlocked = false
+        }
+        evaluateLockGate()
+    }
+
+    private fun evaluateLockGate() {
+        if (authInProgress) return
+        gateJob?.cancel()
+        gateJob = lifecycleScope.launch {
             val showWhenLocked = safetyPreferences.current().showCardOnLockScreen
             val appLockEnabled = preferencesRepository.preferences.first().appLockEnabled
+            showWhenLockedState = showWhenLocked
+            appLockEnabledState = appLockEnabled
             setShowWhenLocked(showWhenLocked)
             setTurnScreenOn(showWhenLocked)
             if (EmergencyCardLockPolicy.shouldUseFlagSecure(showWhenLocked, appLockEnabled)) {
@@ -123,29 +215,53 @@ class EmergencyCardActivity : FragmentActivity() {
             }
 
             val keyguard = getSystemService(KeyguardManager::class.java)
-            val action = EmergencyCardLockPolicy.decide(
+            val isKeyguardLocked = keyguard?.isKeyguardLocked == true
+            val isAppLocked = appLockManager.isLocked.value
+            if (
+                EmergencyCardLockPolicy.shouldRelock(
+                    showWhenLockedEnabled = showWhenLocked,
+                    appLockEnabled = appLockEnabled,
+                    isAppLocked = isAppLocked,
+                    isKeyguardLocked = isKeyguardLocked,
+                )
+            ) {
+                unlocked = false
+            }
+
+            val action = EmergencyCardLockPolicy.decideOnResume(
                 showWhenLockedEnabled = showWhenLocked,
-                isKeyguardLocked = keyguard?.isKeyguardLocked == true,
+                isKeyguardLocked = isKeyguardLocked,
                 appLockEnabled = appLockEnabled,
+                isAppLocked = isAppLocked,
+                currentlyUnlocked = unlocked,
             )
             when (action) {
                 EmergencyCardLockAction.SHOW -> unlocked = true
                 EmergencyCardLockAction.REQUEST_UNLOCK -> {
+                    unlocked = false
                     if (keyguard == null) {
                         finish()
                     } else {
+                        authInProgress = true
                         keyguard.requestDismissKeyguard(
                             this@EmergencyCardActivity,
                             object : KeyguardManager.KeyguardDismissCallback() {
                                 override fun onDismissSucceeded() {
-                                    unlocked = true
+                                    authInProgress = false
+                                    if (appLockEnabled && appLockManager.isLocked.value) {
+                                        evaluateLockGate()
+                                    } else {
+                                        unlocked = true
+                                    }
                                 }
 
                                 override fun onDismissCancelled() {
+                                    authInProgress = false
                                     finish()
                                 }
 
                                 override fun onDismissError() {
+                                    authInProgress = false
                                     finish()
                                 }
                             },
@@ -153,30 +269,25 @@ class EmergencyCardActivity : FragmentActivity() {
                     }
                 }
                 EmergencyCardLockAction.REQUIRE_APP_LOCK -> {
+                    unlocked = false
                     if (!appLockManager.canAuthenticate(this@EmergencyCardActivity)) {
                         finish()
                     } else {
+                        authInProgress = true
                         appLockManager.authenticate(
                             activity = this@EmergencyCardActivity,
                             title = getString(R.string.lock_prompt_title),
                             subtitle = getString(R.string.lock_prompt_subtitle),
-                            onSuccess = { unlocked = true },
-                            onError = { finish() },
+                            onSuccess = {
+                                authInProgress = false
+                                unlocked = true
+                            },
+                            onError = {
+                                authInProgress = false
+                                finish()
+                            },
                         )
                     }
-                }
-            }
-        }
-
-        setContent {
-            SafetyGlassRoot(preferencesRepository, alert = false) {
-                if (unlocked) {
-                    val local by safetyPreferences.state.collectAsStateWithLifecycle(initialValue = SafetyLocalState())
-                    EmergencyCardScreen(
-                        local = local,
-                        onCallIce = ::dialEmergencyContact,
-                        onClose = { finish() },
-                    )
                 }
             }
         }

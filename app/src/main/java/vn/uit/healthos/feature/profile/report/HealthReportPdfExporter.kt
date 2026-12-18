@@ -17,6 +17,7 @@ import dagger.multibindings.IntoSet
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -28,6 +29,7 @@ import kotlinx.serialization.json.Json
 import okhttp3.ResponseBody
 import vn.uit.healthos.R
 import vn.uit.healthos.core.data.session.AppPreferencesRepository
+import vn.uit.healthos.core.data.session.TokenStore
 import vn.uit.healthos.core.data.session.UserDataCleanup
 import vn.uit.healthos.core.network.ApiResult
 import vn.uit.healthos.core.network.apiCall
@@ -86,6 +88,7 @@ data class ExportedPdfResult(
 class HealthReportPdfExporter internal constructor(
     private val reportsApi: ReportsApi,
     private val json: Json,
+    private val tokenStore: TokenStore,
     private val reportsRootDir: File,
     private val isOnlineCheck: () -> Boolean,
     private val buildLocalModel: suspend (ReportPeriod, LocalDate, ZoneId) -> LocalClinicalReportModel,
@@ -106,6 +109,7 @@ class HealthReportPdfExporter internal constructor(
         @ApplicationContext context: Context,
         reportsApi: ReportsApi,
         json: Json,
+        tokenStore: TokenStore,
         profileRepository: ProfileRepository,
         safetyPreferences: SafetyPreferences,
         preferencesRepository: AppPreferencesRepository,
@@ -121,6 +125,7 @@ class HealthReportPdfExporter internal constructor(
     ) : this(
         reportsApi = reportsApi,
         json = json,
+        tokenStore = tokenStore,
         reportsRootDir = File(context.cacheDir, REPORTS_DIR_NAME),
         isOnlineCheck = { isNetworkConnected(context) },
         buildLocalModel = { period, today, zone ->
@@ -174,50 +179,103 @@ class HealthReportPdfExporter internal constructor(
     )
 
     private val cleanupMutex = Mutex()
+    private var cleanupEpoch: Long = 0L
     private val trackedUris = LinkedHashSet<Uri>()
     private val trackedFiles = LinkedHashSet<File>()
 
     suspend fun export(period: ReportPeriod): ExportedPdfResult = withContext(ioDispatcher) {
+        val startUserId = tokenStore.current()?.userId
+            ?: throw CancellationException("No active session for PDF export")
+        val startEpoch = cleanupMutex.withLock { cleanupEpoch }
+
         val zone = zoneProvider()
         val today = todayProvider()
         val fileName = buildFileName(period, today)
         val exportDir = File(reportsRootDir, uuidProvider())
-        if (!exportDir.mkdirs() && !exportDir.isDirectory) {
-            throw IOException("Unable to create PDF cache directory: ${exportDir.absolutePath}")
-        }
         val targetFile = File(exportDir, fileName)
 
-        val online = isOnlineCheck()
-        val source: PdfExportSource = if (online) {
-            val serverSucceeded = tryExportOnline(period, targetFile)
-            if (serverSucceeded) {
-                PdfExportSource.SERVER
-            } else {
-                // Wipe any partial online file before rendering the instant local PDF fallback.
-                if (targetFile.exists()) targetFile.delete()
-                val model = buildLocalModel(period, today, zone)
-                renderLocalPdf(model, targetFile)
-                PdfExportSource.LOCAL_FALLBACK
+        suspend fun isSessionValid(): Boolean =
+            cleanupMutex.withLock {
+                cleanupEpoch == startEpoch && tokenStore.current()?.userId == startUserId
             }
-        } else {
-            val model = buildLocalModel(period, today, zone)
-            renderLocalPdf(model, targetFile)
-            PdfExportSource.LOCAL_OFFLINE
+
+        suspend fun discardExportDirLocked() {
+            runCatching { revokeFileGrant(targetFile) }
+            if (exportDir.exists()) {
+                exportDir.deleteRecursively()
+            }
+            if (reportsRootDir.isDirectory && reportsRootDir.listFiles().isNullOrEmpty()) {
+                reportsRootDir.delete()
+            }
         }
 
-        val uri = uriForFile(targetFile)
-        cleanupMutex.withLock {
-            trackedFiles += targetFile
-            if (uri != null) trackedUris += uri
+        try {
+            if (!exportDir.mkdirs() && !exportDir.isDirectory) {
+                throw IOException("Unable to create PDF cache directory: ${exportDir.absolutePath}")
+            }
+
+            val online = isOnlineCheck()
+            val source: PdfExportSource = if (online) {
+                val serverSucceeded = tryExportOnline(period, targetFile)
+                if (serverSucceeded) {
+                    PdfExportSource.SERVER
+                } else {
+                    // Wipe any partial online file before checking session validity for local fallback.
+                    if (targetFile.exists()) targetFile.delete()
+                    if (!isSessionValid()) {
+                        throw CancellationException("Session ended before local PDF fallback")
+                    }
+                    val model = buildLocalModel(period, today, zone)
+                    if (!isSessionValid()) {
+                        throw CancellationException("Session ended while preparing local PDF fallback")
+                    }
+                    if (!exportDir.exists() && !exportDir.mkdirs() && !exportDir.isDirectory) {
+                        throw IOException("Unable to create PDF cache directory: ${exportDir.absolutePath}")
+                    }
+                    renderLocalPdf(model, targetFile)
+                    PdfExportSource.LOCAL_FALLBACK
+                }
+            } else {
+                val model = buildLocalModel(period, today, zone)
+                if (!isSessionValid()) {
+                    throw CancellationException("Session ended while preparing offline PDF")
+                }
+                if (!exportDir.exists() && !exportDir.mkdirs() && !exportDir.isDirectory) {
+                    throw IOException("Unable to create PDF cache directory: ${exportDir.absolutePath}")
+                }
+                renderLocalPdf(model, targetFile)
+                PdfExportSource.LOCAL_OFFLINE
+            }
+
+            val uri = cleanupMutex.withLock {
+                if (cleanupEpoch != startEpoch || tokenStore.current()?.userId != startUserId) {
+                    discardExportDirLocked()
+                    throw CancellationException("Session ended before PDF export completed")
+                }
+                val resolvedUri = uriForFile(targetFile)
+                trackedFiles += targetFile
+                if (resolvedUri != null) trackedUris += resolvedUri
+                resolvedUri
+            }
+            ExportedPdfResult(
+                file = targetFile,
+                contentUri = uri,
+                displayFileName = fileName,
+                period = period,
+                source = source,
+                sizeBytes = targetFile.length(),
+            )
+        } catch (e: CancellationException) {
+            withContext(NonCancellable) {
+                cleanupMutex.withLock { discardExportDirLocked() }
+            }
+            throw e
+        } catch (e: Exception) {
+            withContext(NonCancellable) {
+                cleanupMutex.withLock { discardExportDirLocked() }
+            }
+            throw e
         }
-        ExportedPdfResult(
-            file = targetFile,
-            contentUri = uri,
-            displayFileName = fileName,
-            period = period,
-            source = source,
-            sizeBytes = targetFile.length(),
-        )
     }
 
     /**
@@ -226,6 +284,7 @@ class HealthReportPdfExporter internal constructor(
      */
     suspend fun cleanupAll() = withContext(ioDispatcher) {
         cleanupMutex.withLock {
+            cleanupEpoch++
             val urisToRevoke = LinkedHashSet<Uri>(trackedUris)
             trackedUris.clear()
 

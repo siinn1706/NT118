@@ -8,7 +8,6 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import kotlinx.coroutines.flow.Flow
 import java.time.LocalDate
-import kotlin.math.abs
 
 @Entity(tableName = "daily_steps")
 data class DailyStepEntity(
@@ -44,13 +43,12 @@ interface DailyStepDao {
  * Handles:
  * - First reading of a day / after app install (anchors baseline without jumping).
  * - Re-anchoring after sign-out (even if the same user signs back in later).
- * - Normal monotonic increment within the same day and device boot.
- * - Device reboot mid-day (boot epoch change or counter reset adds `newRaw`).
- * - Midnight rollover: carries delta only if `latestOverall.date == today - 1 day`, same boot epoch,
+ * - Normal monotonic increment within the same day and device boot (immune to wall-clock adjustments).
+ * - Device reboot mid-day (monotonic `BOOT_COUNT` change or counter reset adds `newRaw`).
+ * - Midnight rollover: carries delta only if `latestOverall.date == today - 1 day`, same boot count,
  *   and within a short gap (`<= 15` minutes).
  */
 object StepDeltaCalculator {
-    const val BOOT_EPOCH_TOLERANCE_MS = 60_000L
     const val MIDNIGHT_CARRY_MAX_GAP_MS = 15 * 60_000L
 
     fun applySensorReading(
@@ -59,8 +57,8 @@ object StepDeltaCalculator {
         existingToday: DailyStepEntity?,
         latestOverall: DailyStepEntity?,
         nowMs: Long,
-        previousBootEpochMs: Long? = null,
-        currentBootEpochMs: Long? = null,
+        previousBootCount: Long? = null,
+        currentBootCount: Long? = null,
         reanchorBaseline: Boolean = false,
     ): DailyStepEntity {
         val raw = newRawCounter.coerceAtLeast(0L)
@@ -71,9 +69,11 @@ object StepDeltaCalculator {
                 DailyStepEntity(date = todayDate, steps = 0, lastSensorValue = raw, updatedAtMs = nowMs)
             }
         }
-        val sameBoot = isSameBoot(previousBootEpochMs, currentBootEpochMs)
+        val prevBoot = previousBootCount?.takeIf { it >= 0L }
+        val currBoot = currentBootCount?.takeIf { it >= 0L }
+        val sameBoot = isSameBoot(prevBoot, currBoot)
         if (existingToday != null) {
-            val bootChanged = previousBootEpochMs != null && currentBootEpochMs != null && !sameBoot
+            val bootChanged = prevBoot != null && currBoot != null && !sameBoot
             val delta = when {
                 bootChanged -> raw
                 raw >= existingToday.lastSensorValue -> raw - existingToday.lastSensorValue
@@ -106,11 +106,13 @@ object StepDeltaCalculator {
         )
     }
 
-    internal fun isSameBoot(previousBootEpochMs: Long?, currentBootEpochMs: Long?): Boolean {
-        // Callers that do not supply boot epochs fall back to date + gap checks; production always passes currentBootEpochMs.
-        if (previousBootEpochMs == null && currentBootEpochMs == null) return true
-        if (previousBootEpochMs == null || currentBootEpochMs == null) return false
-        return abs(currentBootEpochMs - previousBootEpochMs) <= BOOT_EPOCH_TOLERANCE_MS
+    internal fun isSameBoot(previousBootCount: Long?, currentBootCount: Long?): Boolean {
+        val prev = previousBootCount?.takeIf { it >= 0L }
+        val curr = currentBootCount?.takeIf { it >= 0L }
+        // Callers without boot counts (or when BOOT_COUNT is unavailable as -1) fall back to date + gap + monotonic checks.
+        if (prev == null && curr == null) return true
+        if (prev == null || curr == null) return false
+        return prev == curr
     }
 
     internal fun isYesterday(candidateDate: String, todayDate: String): Boolean {

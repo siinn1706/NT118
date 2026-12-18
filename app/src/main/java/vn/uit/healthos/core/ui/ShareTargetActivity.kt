@@ -5,9 +5,11 @@ import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import vn.uit.healthos.MainActivity
 import vn.uit.healthos.R
+import java.io.File
 
 /**
  * Trampoline activity (`noHistory="true"`, `excludeFromRecents="true"`) that accepts `ACTION_SEND` image shares
@@ -27,29 +29,44 @@ class ShareTargetActivity : ComponentActivity() {
         }
 
         lifecycleScope.launch {
-            when (val result = IncomingSharedImage.ingestFromIntent(applicationContext, incoming)) {
-                is SharedImageIngestResult.Accepted -> {
-                    val forward = Intent(this@ShareTargetActivity, MainActivity::class.java).apply {
-                        action = IncomingSharedImage.ACTION_HANDLE_SHARED_IMAGE
-                        addFlags(
-                            Intent.FLAG_ACTIVITY_NEW_TASK or
-                                Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                                Intent.FLAG_ACTIVITY_SINGLE_TOP,
-                        )
-                        putExtra(IncomingSharedImage.EXTRA_SHARED_IMAGE_PATH, result.file.absolutePath)
+            var acceptedFile: File? = null
+            try {
+                when (val result = IncomingSharedImage.ingestFromIntent(applicationContext, incoming)) {
+                    is SharedImageIngestResult.Accepted -> {
+                        acceptedFile = result.file
+                        val forward = Intent(this@ShareTargetActivity, MainActivity::class.java).apply {
+                            action = IncomingSharedImage.ACTION_HANDLE_SHARED_IMAGE
+                            addFlags(
+                                Intent.FLAG_ACTIVITY_NEW_TASK or
+                                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                                    Intent.FLAG_ACTIVITY_SINGLE_TOP,
+                            )
+                            putExtra(IncomingSharedImage.EXTRA_SHARED_IMAGE_PATH, result.file.absolutePath)
+                        }
+                        try {
+                            startActivity(forward)
+                            acceptedFile = null
+                        } catch (_: Exception) {
+                            IncomingSharedImage.deleteTempFile(applicationContext.cacheDir, result.file)
+                            acceptedFile = null
+                        }
                     }
-                    startActivity(forward)
-                }
-                is SharedImageIngestResult.Rejected -> {
-                    val messageRes = if (result.reason == SharedImageRejectionReason.FILE_TOO_LARGE) {
-                        R.string.share_target_error_too_large
-                    } else {
-                        R.string.share_target_error_invalid_image
+                    is SharedImageIngestResult.Rejected -> {
+                        if (result.reason != SharedImageRejectionReason.CANCELLED) {
+                            val messageRes = if (result.reason == SharedImageRejectionReason.FILE_TOO_LARGE) {
+                                R.string.share_target_error_too_large
+                            } else {
+                                R.string.share_target_error_invalid_image
+                            }
+                            Toast.makeText(applicationContext, messageRes, Toast.LENGTH_SHORT).show()
+                        }
                     }
-                    Toast.makeText(applicationContext, messageRes, Toast.LENGTH_SHORT).show()
                 }
+                finish()
+            } catch (e: CancellationException) {
+                acceptedFile?.let { IncomingSharedImage.deleteTempFile(applicationContext.cacheDir, it) }
+                throw e
             }
-            finish()
         }
     }
 }

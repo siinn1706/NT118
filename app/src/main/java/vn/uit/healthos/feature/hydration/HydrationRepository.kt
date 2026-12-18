@@ -6,6 +6,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
+import androidx.room.withTransaction
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -13,7 +14,9 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
+import vn.uit.healthos.core.data.db.AppDatabase
 import vn.uit.healthos.core.data.outbox.OutboxRepository
+import vn.uit.healthos.core.time.localDayTicker
 import vn.uit.healthos.feature.coach.CoachTrigger
 import vn.uit.healthos.feature.healthconnect.HealthConnectHub
 import vn.uit.healthos.feature.steps.MetricIngestPayload
@@ -23,8 +26,8 @@ import vn.uit.healthos.feature.widget.WidgetKind
 import vn.uit.healthos.feature.widget.WidgetUpdater
 import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.util.UUID
-import vn.uit.healthos.core.time.localDayTicker
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -76,14 +79,44 @@ interface HydrationDao {
 }
 
 @Singleton
-class HydrationRepository @Inject constructor(
+class HydrationRepository internal constructor(
     private val dao: HydrationDao,
-    private val outboxRepository: OutboxRepository,
-    private val baselineStore: ServerHydrationBaselineStore,
-    private val widgetUpdater: WidgetUpdater,
-    private val coachTrigger: CoachTrigger,
-    private val healthConnectHub: HealthConnectHub,
+    private val enqueueHydration: suspend (MetricIngestPayload) -> Unit,
+    private val runInTransaction: suspend (suspend () -> Unit) -> Unit,
+    private val observeBaselineFor: (LocalDate) -> Flow<Int>,
+    private val onWaterAdded: suspend (amountMl: Int, loggedAtMs: Long) -> Unit,
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val zoneProvider: () -> ZoneId = ZoneId::systemDefault,
 ) {
+    @Inject
+    constructor(
+        database: AppDatabase,
+        dao: HydrationDao,
+        outboxRepository: OutboxRepository,
+        baselineStore: ServerHydrationBaselineStore,
+        widgetUpdater: WidgetUpdater,
+        coachTrigger: CoachTrigger,
+        healthConnectHub: HealthConnectHub,
+    ) : this(
+        dao = dao,
+        enqueueHydration = { payload ->
+            outboxRepository.enqueue(
+                type = OUTBOX_TYPE_METRIC_INGEST,
+                payload = payload,
+                serializer = MetricIngestPayload.serializer(),
+            )
+        },
+        runInTransaction = { block -> database.withTransaction { block() } },
+        observeBaselineFor = baselineStore::observeBaselineFor,
+        onWaterAdded = { amountMl, now ->
+            widgetUpdater.update(WidgetKind.HYDRATION_DEPENDENT)
+            coachTrigger.poke()
+            // Best-effort non-blocking write-back to Health Connect when the active account opted in.
+            runCatching { healthConnectHub.writeHydration(amountMl, now) }
+                .onFailure { if (it is CancellationException) throw it }
+        },
+    )
+
     /** Today's hydration state (local rows + server baseline); switches at local midnight. */
     @OptIn(ExperimentalCoroutinesApi::class)
     fun observeTodayHydrationState(): Flow<TodayHydrationState> =
@@ -91,7 +124,7 @@ class HydrationRepository @Inject constructor(
             val dateKey = day.toString()
             combine(
                 dao.observeTotalForDate(dateKey),
-                baselineStore.observeBaselineFor(day),
+                observeBaselineFor(day),
                 dao.observeLastLoggedAtForDate(dateKey),
             ) { localTotal, serverBaseline, lastLocalToday ->
                 TodayHydrationState(
@@ -109,25 +142,20 @@ class HydrationRepository @Inject constructor(
     suspend fun lastLoggedAtMs(): Long? = dao.lastLoggedAt()
 
     suspend fun addWater(amountMl: Int = 250) {
-        val now = System.currentTimeMillis()
-        val today = LocalDate.now().toString()
-        dao.insert(HydrationLogEntity(date = today, amountMl = amountMl, loggedAtMs = now))
-        outboxRepository.enqueue(
-            type = OUTBOX_TYPE_METRIC_INGEST,
-            payload = MetricIngestPayload(
-                externalIdPrefix = "hydration-$today-${UUID.randomUUID().toString().take(8)}",
-                metricType = "hydration_ml",
-                value = amountMl.toDouble(),
-                unit = "ml",
-                recordedAtIso = Instant.ofEpochMilli(now).toString(),
-                versionMs = now,
-            ),
-            serializer = MetricIngestPayload.serializer(),
+        val now = clock()
+        val today = Instant.ofEpochMilli(now).atZone(zoneProvider()).toLocalDate().toString()
+        val payload = MetricIngestPayload(
+            externalIdPrefix = "hydration-$today-${UUID.randomUUID().toString().take(8)}",
+            metricType = "hydration_ml",
+            value = amountMl.toDouble(),
+            unit = "ml",
+            recordedAtIso = Instant.ofEpochMilli(now).toString(),
+            versionMs = now,
         )
-        widgetUpdater.update(WidgetKind.HYDRATION_DEPENDENT)
-        coachTrigger.poke()
-        // Best-effort non-blocking write-back to Health Connect when the active account opted in.
-        runCatching { healthConnectHub.writeHydration(amountMl, now) }
-            .onFailure { if (it is CancellationException) throw it }
+        runInTransaction {
+            dao.insert(HydrationLogEntity(date = today, amountMl = amountMl, loggedAtMs = now))
+            enqueueHydration(payload)
+        }
+        onWaterAdded(amountMl, now)
     }
 }
