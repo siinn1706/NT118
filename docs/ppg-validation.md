@@ -2,29 +2,86 @@
 
 ## Objective
 
-Validate the accuracy of the HealthOS Android rear-camera photoplethysmography (PPG) heart-rate estimator against a reference fingertip pulse oximeter at rest.
+Verify the HealthOS Android rear-camera photoplethysmography (PPG) heart-rate pipeline after the Phase 3 `Y+U+V` Red-channel upgrade, and preserve a reproducible protocol for an optional future clinical comparison against a reference fingertip pulse oximeter (SpO2 clip).
 
-- **Target accuracy:** MAE ≤ 5 BPM at rest.
-- **Disclaimer:** This feature is for personal wellness tracking only and does not replace a certified medical device. No SpO2 or blood-pressure claims are made.
+- **Deterministic DSP verification (defense scope):** Unit-tested in [PpgSignalProcessorTest.kt](../app/src/test/java/vn/uit/healthos/feature/ppg/PpgSignalProcessorTest.kt) (`Y+U+V` BT.601 Red-channel reconstruction, `-G`/`Y` saturation fallback, 0.7–3.5 Hz Butterworth bandpass, SQI/chroma finger gating, and segment continuity).
+- **Optional future clinical benchmark target:** MAE ≤ 5.00 BPM at rest across 20 paired readings (descoped for the NT118 defense per the 2026-12-18 scope decision).
+- **Clinical disclaimer:** This feature is for personal wellness tracking only and does not replace a certified medical device. HealthOS makes **no** clinical MAE/Bland–Altman, SpO2, or blood-pressure estimation claims from an RGB camera; any future fingertip pulse-oximeter benchmark is solely a reference heart-rate (PR / BPM) comparison.
 
-## Collection Procedure
+## Phase 3 Signal-Processing Pipeline (What Is Verified)
 
-1. Two subjects, 10 paired readings each (20 total paired readings).
-2. Each subject sits quietly at rest for at least 1 minute before starting.
-3. Place the fingertip Pulse Oximeter on the left index finger and cover the Pixel 8 rear main lens + LED flash gently with the right index finger.
-4. Run a 20-second measurement in HealthOS (`Tôi → Đo nhịp tim`). Record the final `ppg_bpm` and the concurrent stable `oximeter_bpm` in [ppg-validation.csv](./ppg-validation.csv).
-5. Wait 30 seconds between trials so the LED stays cool.
+The Phase 3 PPG upgrades (`PpgAnalyzer.kt`, `PpgSignalProcessor.kt`, `PpgScreen.kt`) implement:
 
-## Analysis
+1. **Camera Capture & Stability:** Rear main camera + LED torch (`hasFlashUnit()` checked), `keepScreenOn = true` throughout measurement (`ON_STOP` resets cleanly), target 30 FPS range `(30, 30)` when advertised by the camera device, and simultaneous `CONTROL_AE_LOCK` + `CONTROL_AWB_LOCK` engaged after the initial auto-exposure settle window.
+2. **`YUV_420_888` (`Y+U+V`) Red-Channel Reconstruction (`PpgChannels`):**
+   - Reads all three planes (`Y`, `U`, `V`) in the center 50% ROI.
+   - **Finger-presence gating:** requires simultaneous luminance, red-chroma, and spatial-uniformity checks (`meanY ∈ [45, 235]`, `meanV ≥ 155`, `meanU < 120`, `spatialStdDev(V) ≤ 32`) so warm tables or ambient light cannot trigger false readings.
+   - **Channel extraction:** reconstructs true BT.601 Red $R = Y + 1.402\,(V - 128)$, eliminating phase cancellation between red and green hemoglobin absorption present in raw `V` (`Cr`). If any frame in the analysis window clips ($R > 248.0$), the entire window switches consistently to inverted Green $-G = -(Y - 0.344136\,(U - 128) - 0.714136\,(V - 128))$ (when $G \in [5, 248]$), or luminance $Y$ if green is clipped, preventing step discontinuities at the saturation threshold.
+3. **DSP & SQI Gating (`PpgSignalProcessor`):** Contiguous finger-covered segment tracking (resets on lift or frame gap `> 500 ms`), 20 s sliding window (`minAnalysisSeconds = 6 s`), uniform resampling to `30 Hz`, 1 s moving-average detrending, 2nd-order Butterworth band-pass (`0.7–3.5 Hz`), 1.2 s transient trim, SQI rejection (`minSignalRms = 0.08`, `maxCrestFactor = 4.2`, refractory peak detection `0.33 s`, `IBI ∈ [0.30, 1.50] s`, `IBI CV < 0.15`), and median inter-beat interval BPM (`40–200 BPM`).
 
-Run the companion script after populating `docs/ppg-validation.csv`:
+## Deterministic DSP Verification (`PpgSignalProcessorTest`)
+
+Per the **2026-12-18 defense scope decision**, the manual 20-pair physical fingertip SpO2 pulse-oximeter session is descoped for the defense. Instead, the Phase 3 signal-processing pipeline is verified deterministically via the 10 JUnit tests in [PpgSignalProcessorTest.kt](../app/src/test/java/vn/uit/healthos/feature/ppg/PpgSignalProcessorTest.kt):
+
+- **BT.601 `Y+U+V` Red-channel reconstruction:** `yuvReconstructedRedChannelExtractsAccurateBpm` verifies synthetic 75 BPM finger YUV frames (`R = Y + 1.402*(V - 128) <= 248`) yield `PpgQuality.GOOD` within `75 ± 2 BPM`.
+- **`-G`/`Y` saturation fallback (`R > 248.0`):** `saturatedRedChannelFallsBackToGreenWithoutLosingPulse` verifies that clipped Red frames fall back consistently across the analysis window to inverted Green `-G` (or `Y` if Green clips) and recover `69 ± 2 BPM` with `PpgQuality.GOOD`.
+- **Chroma & luminance finger gating:** `yuvFingerCheckRejectsWarmTabletopAndDarkLens` and `uncoveredLensReturnsNoFinger` verify warm tabletops, dark lenses (`meanY < 45`), overexposed bright light (`meanY > 235`), and high spatial variance return `PpgQuality.NO_FINGER`.
+- **Butterworth 0.7–3.5 Hz bandpass, SQI rejection & segment continuity:** `synthetic72BpmSineWithNoiseAndDriftProducesAccurateBpm` (72 ± 2 BPM under baseline drift, jitter, and white noise), `flatSignalIsRejectedAsLowQuality`, `signalWithMotionSpikesIsRejected`, `liftingTheFingerDropsTheWindowAndRestartsTheSegment`, `frameGapRestartsTheSegment`, and `segmentLengthKeepsGrowingPastTheAnalysisWindow`.
+
+## Optional Future Clinical Benchmark: 20-Pair SpO2 Clip Collection Procedure
+
+> **Defense scope decision (2026-12-18):** The manual 20-pair physical fingertip SpO2 pulse-oximeter session is **descoped for the NT118 defense** and documented below strictly as an **optional future clinical benchmark**. [ppg-validation.csv](./ppg-validation.csv) is intentionally preserved header-only — never backfill or fabricate placeholder numbers.
+
+If running the optional clinical benchmark in the future, collect all 20 pairs fresh on a physical device containing the Phase 3 `Y+U+V` upgrade:
+
+1. **Participants & volume:** 2 subjects, 10 paired resting readings each (**20 total paired readings**).
+2. **Rest baseline:** Each subject sits quietly at rest with forearms supported for at least 1 minute before trial 1, and avoids speaking or moving during capture.
+3. **Simultaneous placement:**
+   - Clip the reference **fingertip pulse oximeter (SpO2 clip)** onto the **left index finger** and wait until its pulse rate (`PR` in BPM) stabilizes.
+   - Gently cover the **Pixel 8** rear main camera lens and LED flash with the **right index finger** — apply light, steady contact (pressing too hard blanches capillaries and degrades pulsatile SNR).
+4. **Capture:** Run a full 20-second measurement in HealthOS (`Tôi → Đo nhịp tim`). Confirm the live waveform and signal quality indicator settle to `GOOD` (the screen stays awake automatically).
+5. **Log exact readings:** Immediately append one row to [ppg-validation.csv](./ppg-validation.csv) matching the existing CSV header:
+
+```csv
+subject,trial,ppg_bpm,oximeter_bpm,notes
+```
+
+   Record the final HealthOS `ppg_bpm`, the concurrent stable `oximeter_bpm` shown on the SpO2 clip during the final 5 seconds of the trial, and any contact/lighting observations in `notes`.
+6. **Cool-down interval:** Wait at least **30 seconds** between trials so the LED flash stays cool and finger temperature remains stable.
+
+## Analysis & Plot Regeneration
+
+After populating [ppg-validation.csv](./ppg-validation.csv) with the 20 real paired measurements, run the companion script from the repository root (`matplotlib` is required to write the PNG plot):
 
 ```bash
 python tools/ppg_validation.py
 ```
 
-The script computes MAE, RMSE, MAPE, mean bias, and 95% Bland–Altman limits of agreement, and writes `docs/ppg-bland-altman.png` when `matplotlib` is installed.
+[tools/ppg_validation.py](../tools/ppg_validation.py) reads `docs/ppg-validation.csv`, prints:
+
+- Paired reading count (`n = 20`)
+- **MAE** (BPM, target `≤ 5.00 BPM`)
+- **RMSE** (BPM)
+- **MAPE** (%)
+- **Mean Bias** (`PPG - Oximeter`, BPM) and **SD**
+- **95% Bland–Altman Limits of Agreement** (`Bias ± 1.96 × SD`, BPM)
+
+and regenerates `docs/ppg-bland-altman.png` (150 DPI scatter of `(PPG - Oximeter)` vs `(PPG + Oximeter) / 2` with bias and `±1.96 SD` lines).
 
 ## Results
 
-Pending. No readings have been collected yet: `docs/ppg-validation.csv` contains only its header row, and `docs/ppg-bland-altman.png` does not exist. Fill in this section with the MAE, MAPE and Bland–Altman figures after the 20-reading session with the oximeter. Do not quote any accuracy figure in the demo until then.
+**Status (2026-12-18): DSP pipeline verified deterministically via `PpgSignalProcessorTest`; 20-pair physical SpO2 pulse-oximeter comparison descoped for defense (optional future clinical benchmark).**
+
+- **Deterministic DSP unit verification:** Verified in [PpgSignalProcessorTest.kt](../app/src/test/java/vn/uit/healthos/feature/ppg/PpgSignalProcessorTest.kt) (10 tests covering `Y+U+V` BT.601 Red-channel reconstruction, `-G`/`Y` saturation fallback, 0.7–3.5 Hz Butterworth bandpass, chroma/luminance finger gating, motion-spike/flat-signal SQI rejection, and segment resets).
+- **Header-only CSV preserved:** [ppg-validation.csv](./ppg-validation.csv) intentionally remains header-only (`subject,trial,ppg_bpm,oximeter_bpm,notes`) with zero fabricated readings.
+- **No Bland–Altman plot or clinical claims:** `docs/ppg-bland-altman.png` is intentionally not generated. Do **not** quote any clinical MAE, RMSE, MAPE, bias, or Bland–Altman figure in slides or on stage unless a real 20-pair physical pulse-oximeter session is collected and processed via `python tools/ppg_validation.py`.
+
+| Metric | Optional Clinical Target | Defense Status (2026-12-18) |
+|---|---|---|
+| Deterministic DSP suite (`PpgSignalProcessorTest`) | 10/10 unit tests (`Y+U+V`, `-G`/`Y`, 0.7–3.5 Hz, SQI/chroma) | **Verified via unit tests** |
+| Paired oximeter readings (`n`) | 20 (2 subjects × 10) | *Descoped for defense (optional future benchmark)* |
+| MAE | ≤ 5.00 BPM | *Not claimed (header-only CSV)* |
+| RMSE | — | *Not claimed* |
+| MAPE | — | *Not claimed* |
+| Mean Bias (`PPG − Oximeter`) ± SD | ≈ 0 BPM | *Not claimed* |
+| 95% Bland–Altman LoA (`Bias ± 1.96 SD`) | — | *Not claimed* |

@@ -31,11 +31,13 @@ import vn.uit.healthos.feature.coach.CoachRepository
 import vn.uit.healthos.feature.climate.ClimateCoach
 import vn.uit.healthos.feature.climate.ClimateConditions
 import vn.uit.healthos.feature.climate.ClimateRepository
-import vn.uit.healthos.feature.meds.DEFAULT_MED_TZID
 import vn.uit.healthos.feature.meds.DoseActionReceiver
 import vn.uit.healthos.feature.meds.DoseCacheEntity
 import vn.uit.healthos.feature.meds.MedsRepository
+import vn.uit.healthos.feature.ppg.LatestPpgReading
+import vn.uit.healthos.feature.ppg.PpgRepository
 import vn.uit.healthos.feature.hydration.HydrationRepository
+import vn.uit.healthos.feature.meals.MealsRepository
 import vn.uit.healthos.core.time.localDayTicker
 import vn.uit.healthos.feature.profile.ProfileRepository
 import vn.uit.healthos.feature.steps.DailyStepEntity
@@ -109,6 +111,8 @@ class HomeViewModel @Inject constructor(
     private val medsRepository: MedsRepository,
     private val layoutStore: HomeLayoutStore,
     private val coachRepository: CoachRepository,
+    private val ppgRepository: PpgRepository,
+    private val mealsRepository: MealsRepository,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(HomeUiState())
@@ -173,9 +177,9 @@ class HomeViewModel @Inject constructor(
     }
 
     private fun observeNextDose() {
-        val zone = ZoneId.of(DEFAULT_MED_TZID)
         viewModelScope.launch {
-            combine(medsRepository.observeTodayDoses(), minuteTicker()) { doses, nowMs ->
+            combine(medsRepository.observeNextDoseWindow(), minuteTicker()) { doses, nowMs ->
+                val zone = ZoneId.systemDefault()
                 val dose = NextDoseSelector.select(doses, nowMs, zone).next
                 val dueMs = dose?.let(NextDoseSelector::dueAtMs)
                 NextDoseUi(
@@ -225,13 +229,21 @@ class HomeViewModel @Inject constructor(
                 BaseSnapshot(cached, today, localStepDays, localHydration, prefs)
             }
 
+            val auxFlow = combine(
+                outboxRepository.pendingCount,
+                ppgRepository.observeLatestHeartRate(),
+                mealsRepository.observeTodayPendingCalories(),
+            ) { pendingCount, latestPpg, pendingCalories ->
+                AuxSnapshot(pendingCount, latestPpg, pendingCalories)
+            }
+
             combine(
                 baseFlow,
                 climateFlow,
                 profileWeightFlow,
-                outboxRepository.pendingCount,
-            ) { base, climate, weightKg, pendingCount ->
-                buildUiState(base, climate, weightKg, pendingCount)
+                auxFlow,
+            ) { base, climate, weightKg, aux ->
+                buildUiState(base, climate, weightKg, aux.pendingCount, aux.latestPpg, aux.pendingCalories)
             }
                 // Building the trends and KPIs from the cached dashboard stays off the main thread.
                 .flowOn(Dispatchers.Default)
@@ -324,6 +336,8 @@ class HomeViewModel @Inject constructor(
         climate: ClimateConditions?,
         weightKg: Double?,
         pendingCount: Int,
+        latestPpg: LatestPpgReading?,
+        pendingCalories: Double,
     ): HomeUiState {
         val summary = base.cached?.summary
         val todayIso = base.today.toString()
@@ -335,6 +349,9 @@ class HomeViewModel @Inject constructor(
             localHydrationMl = base.localHydration,
             prefs = base.prefs,
             hydrationTargetMl = climateAdvice.totalHydrationTargetMl,
+            localHeartRateBpm = latestPpg?.bpm?.toDouble(),
+            localHeartRateMeasuredAtMs = latestPpg?.measuredAtMs,
+            localPendingCalories = pendingCalories,
         )
 
         val serverVitals = base.cached?.vitals.orEmpty()
@@ -385,6 +402,12 @@ class HomeViewModel @Inject constructor(
         val localStepDays: List<DailyStepEntity>,
         val localHydration: Int,
         val prefs: AppPreferences,
+    )
+
+    private data class AuxSnapshot(
+        val pendingCount: Int,
+        val latestPpg: LatestPpgReading?,
+        val pendingCalories: Double,
     )
 
     private companion object {

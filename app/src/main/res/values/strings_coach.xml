@@ -1,7 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="coach_sleep_rationale_title">Vì sao HealthOS đọc giấc ngủ</string>
-    <string name="coach_sleep_rationale_body">HealthOS chỉ đọc giờ bắt đầu và kết thúc các phiên ngủ gần đây trong Health Connect để đoán giờ đi ngủ và giờ thức của bạn. Dữ liệu này ở lại trên điện thoại và chỉ dùng để Smart Coach nhắc đúng lúc.</string>
+    <string name="coach_sleep_rationale_title">Quyền dữ liệu Health Connect</string>
+    <string name="coach_sleep_rationale_body">HealthOS chỉ đọc và ghi dữ liệu Health Connect khi bạn đang mở ứng dụng (không xin quyền đọc nền) và chỉ hoạt động khi tài khoản hiện tại chủ động bật liên kết trong Cài đặt.</string>
+    <string name="hc_rationale_sleep_title">Giấc ngủ (Đọc)</string>
+    <string name="hc_rationale_sleep_body">Chỉ đọc giờ bắt đầu và kết thúc các phiên ngủ gần đây để Smart Coach ước tính giờ đi ngủ và giờ thức trên máy.</string>
+    <string name="hc_rationale_steps_title">Bước chân (Đọc)</string>
+    <string name="hc_rationale_steps_body">Đọc tổng bước chân từ đồng hồ hoặc ứng dụng khác và gộp theo giá trị lớn hơn với cảm biến điện thoại để không đếm trùng.</string>
+    <string name="hc_rationale_hr_title">Nhịp tim (Đọc &amp; Ghi)</string>
+    <string name="hc_rationale_hr_body">Đồng bộ nhịp tim từ thiết bị đeo sang HealthOS (loại trừ dữ liệu do chính HealthOS ghi) và lưu kết quả đo nhịp tim PPG bằng camera sang Health Connect.</string>
+    <string name="hc_rationale_hydration_title">Nước uống (Ghi)</string>
+    <string name="hc_rationale_hydration_body">Ghi lượng nước bạn vừa thêm trong HealthOS sang Health Connect để theo dõi thống nhất giữa các ứng dụng sức khỏe.</string>
     <string name="coach_bedtime_winddown_title">Sắp đến giờ ngủ</string>
     <string name="coach_bedtime_winddown_body">Tắt màn hình sớm và thư giãn một chút để ngủ ngon hơn.</string>
     <string name="coach_pre_event_fuel_title">Sắp có lịch, ăn nhẹ nhé</string>
@@ -30,6 +38,26 @@
     <string name="coach_chat_prompt">Hãy giải thích gợi ý này và cho tôi lời khuyên cụ thể: %1$s</string>
     <string name="coach_action_water">+250 ml</string>
     <string name="coach_action_meal">Ghi bữa ăn</string>
+    <string name="coach_action_breathing">Thở thư giãn 1 phút</string>
+    <string name="breathing_sheet_title">Thở dẫn nhịp</string>
+    <string name="breathing_remaining_seconds">Còn %1$d\u00A0giây</string>
+    <string name="breathing_completed_subtitle">Hoàn tất bài tập thở</string>
+    <string name="breathing_mode_478">4–7–8 · Dễ ngủ</string>
+    <string name="breathing_mode_4444">4–4–4–4 · Cân bằng</string>
+    <string name="breathing_phase_inhale">Hít vào</string>
+    <string name="breathing_phase_hold">Giữ hơi</string>
+    <string name="breathing_phase_exhale">Thở ra</string>
+    <string name="breathing_phase_rest">Nghỉ nhẹ</string>
+    <string name="breathing_phase_done">Hoàn tất</string>
+    <string name="breathing_cue_inhale">Hít sâu chậm rãi bằng mũi</string>
+    <string name="breathing_cue_hold">Giữ nhẹ hơi thở, thả lỏng vai</string>
+    <string name="breathing_cue_exhale">Thở ra chậm và đều qua miệng</string>
+    <string name="breathing_cue_rest">Thả lỏng hoàn toàn trước nhịp tiếp theo</string>
+    <string name="breathing_cue_done">Nhịp thở đã chậm lại. Bạn sẵn sàng tiếp tục.</string>
+    <string name="breathing_mute_haptics_cd">Tắt rung dẫn nhịp</string>
+    <string name="breathing_unmute_haptics_cd">Bật rung dẫn nhịp</string>
+    <string name="breathing_repeat_action">Tập thêm 1 phút</string>
+    <string name="breathing_remeasure_hr">Đo lại nhịp tim</string>
     <string name="coach_why_temp">%1$d °C</string>
     <string name="coach_why_gap">%1$s giờ chưa uống</string>
     <string name="coach_why_event">%1$s lúc %2$s</string>

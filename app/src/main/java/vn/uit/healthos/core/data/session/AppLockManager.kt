@@ -105,6 +105,20 @@ class AppLockManager @Inject constructor(
 
     fun clearOnSignOut() = unlock()
 
+    /**
+     * Turns off app lock persistently and clears the active lock state. Used when signing out from the lock
+     * overlay (for example after the device screen lock/biometrics were removed) so the next sign-in is never
+     * trapped behind an unlockable screen.
+     */
+    suspend fun disableAndClear() {
+        preferencesRepository.setAppLockEnabled(false)
+        synchronized(lock) {
+            lockEnabled = false
+            _isLocked.value = false
+            backgroundedAtMs = null
+        }
+    }
+
     fun canAuthenticate(context: Context): Boolean {
         val manager = BiometricManager.from(context)
         val result = manager.canAuthenticate(ALLOWED_AUTHENTICATORS)

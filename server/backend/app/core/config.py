@@ -128,6 +128,8 @@ class Settings(BaseSettings):
     # METRICS_ALLOW_LOCAL: dev-only local bypass; ignored in staging/production.
     metrics_token: str | None = None
     metrics_allow_local: bool = True
+    # Internal service-to-service shared secret for the notification service.
+    notification_internal_token: str = ""
 
     # Logging format: "text" (dev) or "json" (prod/structured) (Phase 3)
     log_format: str = "text"

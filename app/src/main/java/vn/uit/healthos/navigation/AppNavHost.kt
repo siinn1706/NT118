@@ -25,12 +25,23 @@ import vn.uit.healthos.core.designsystem.glass.LocalBottomChromeInset
 import vn.uit.healthos.core.designsystem.glass.LocalGlassBackdrops
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Chat
+import androidx.compose.material.icons.rounded.DocumentScanner
+import androidx.compose.material.icons.rounded.Restaurant
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import coil3.compose.AsyncImage
 import vn.uit.healthos.core.designsystem.motion.LocalSharedTransitionScope
 import vn.uit.healthos.core.designsystem.motion.rememberChromeCollapseState
 import vn.uit.healthos.core.designsystem.motion.rememberBackdropToneState
@@ -40,30 +51,37 @@ import vn.uit.healthos.core.designsystem.glass.LocalGlassColors
 import vn.uit.healthos.core.designsystem.theme.LocalReducedMotion
 import androidx.compose.ui.graphics.luminance
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import vn.uit.healthos.core.designsystem.theme.observeTouchExploration
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavController
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.work.WorkManager
 import kotlinx.coroutines.flow.combine
 import vn.uit.healthos.R
 import vn.uit.healthos.core.data.session.AppLockManager
 import vn.uit.healthos.core.data.session.AppPreferencesRepository
-import vn.uit.healthos.core.data.session.SessionCleaner
 import vn.uit.healthos.core.data.session.SessionRepository
+import vn.uit.healthos.core.designsystem.component.GlassDialog
+import vn.uit.healthos.core.designsystem.component.GlassListRow
 import vn.uit.healthos.core.designsystem.component.GlassSnackbarHost
 import vn.uit.healthos.core.designsystem.component.LoadingState
 import vn.uit.healthos.core.designsystem.glass.ScrollEdge
 import vn.uit.healthos.core.designsystem.glass.ScrollEdgeEffect
+import vn.uit.healthos.core.ui.IncomingSharedImage
 import vn.uit.healthos.feature.auth.authGraph
 import vn.uit.healthos.feature.chat.chatGraph
+import vn.uit.healthos.feature.coach.breathing.BreathingMode
 import vn.uit.healthos.feature.dev.devGraph
 import vn.uit.healthos.feature.friends.friendsGraph
 import vn.uit.healthos.feature.leaderboard.leaderboardGraph
@@ -71,11 +89,15 @@ import vn.uit.healthos.feature.home.HomeNavigation
 import vn.uit.healthos.feature.home.homeGraph
 import vn.uit.healthos.feature.meals.SnapDestination
 import vn.uit.healthos.feature.meals.mealsGraph
+import vn.uit.healthos.feature.meds.MedPlanFormDestination
+import vn.uit.healthos.feature.meds.RescheduleWorker
 import vn.uit.healthos.feature.meds.medsGraph
+import java.io.File
 import vn.uit.healthos.feature.onboarding.onboardingGraph
 import vn.uit.healthos.feature.ppg.ppgGraph
 import vn.uit.healthos.feature.profile.EmergencyContactsRoute
 import vn.uit.healthos.feature.profile.NutritionTargetRestorer
+import vn.uit.healthos.feature.profile.ProfileRepository
 import vn.uit.healthos.feature.profile.profileGraph
 import vn.uit.healthos.feature.safety.safetyGraph
 
@@ -124,6 +146,21 @@ private fun AnimatedContentTransitionScope<NavBackStackEntry>.fadeMillis(reduced
 
 private enum class SessionBootstrapState { LOADING, SIGNED_OUT, NEEDS_ONBOARDING, READY }
 
+/** How an incoming pending route is navigated: tabs save state, pushed screens push directly, children mount parent first. */
+internal enum class PendingNavKind {
+    TOP_LEVEL_TAB,
+    PUSHED_SCREEN,
+    MEALS_CHILD,
+    MEDS_CHILD,
+}
+
+internal fun classifyPendingRoute(target: Any): PendingNavKind = when (target) {
+    HomeRoute, MealsRoute, MedsRoute, MeRoute, is ChatRoute -> PendingNavKind.TOP_LEVEL_TAB
+    is SnapDestination -> PendingNavKind.MEALS_CHILD
+    is MedPlanFormDestination -> PendingNavKind.MEDS_CHILD
+    else -> PendingNavKind.PUSHED_SCREEN
+}
+
 /**
  * Root navigation. Each feature contributes one `xxxGraph()` call here; features own their screens.
  */
@@ -132,11 +169,17 @@ fun AppNavHost(
     sessionRepository: SessionRepository,
     preferencesRepository: AppPreferencesRepository,
     appLockManager: AppLockManager,
-    sessionCleaner: SessionCleaner,
     nutritionTargetRestorer: NutritionTargetRestorer,
+    profileRepository: ProfileRepository,
+    workManager: WorkManager,
     modifier: Modifier = Modifier,
     pendingRoute: Any? = null,
     onPendingRouteHandled: () -> Unit = {},
+    pendingBreathingMode: BreathingMode? = null,
+    onPendingBreathingHandled: () -> Unit = {},
+    pendingSharedImagePath: String? = null,
+    onConsumeSharedImage: () -> Unit = {},
+    onDiscardSharedImage: () -> Unit = {},
 ) {
     val bootstrapFlow = remember(sessionRepository, preferencesRepository) {
         combine(sessionRepository.isSignedIn, preferencesRepository.onboardingStatus) { signedIn, status ->
@@ -169,7 +212,6 @@ fun AppNavHost(
 
     LaunchedEffect(sessionRepository) {
         sessionRepository.expired.collect {
-            sessionCleaner.onSessionExpired()
             navController.navigate(AuthRoute) {
                 popUpTo(0) { inclusive = true }
                 launchSingleTop = true
@@ -192,7 +234,14 @@ fun AppNavHost(
     }
 
     LaunchedEffect(bootstrap) {
-        if (bootstrap == SessionBootstrapState.READY) nutritionTargetRestorer.restoreIfMissing()
+        if (bootstrap == SessionBootstrapState.READY) {
+            launch { nutritionTargetRestorer.restoreIfMissing() }
+            launch { profileRepository.syncPreferencesFromServer() }
+            launch {
+                RescheduleWorker.schedulePeriodic(workManager)
+                RescheduleWorker.enqueueNow(workManager)
+            }
+        }
     }
 
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -206,12 +255,12 @@ fun AppNavHost(
         }
     }
 
-    // Opens a tab the way the bottom bar does; a chat with a prompt is a fresh entry so the prompt is applied.
+    // Opens a tab the way the bottom bar does; a chat with a prompt or shared image is a fresh entry so it is applied.
     val navigateTab: (Any) -> Unit = { target ->
         navController.navigate(target) {
             popUpTo(HomeRoute) { saveState = true }
             launchSingleTop = true
-            restoreState = target !is ChatRoute || target.prompt == null
+            restoreState = target !is ChatRoute || (target.prompt == null && target.sharedImagePath == null)
         }
     }
     val homeNavigation = remember(navController) {
@@ -220,33 +269,79 @@ fun AppNavHost(
             onOpenSafety = { navController.navigate(SafetyRoute) },
             onOpenLeaderboard = { navController.navigate(LeaderboardRoute) },
             onOpenMeals = { navigateTab(MealsRoute) },
-            onOpenSnap = {
-                navigateTab(MealsRoute)
-                navController.navigate(SnapDestination)
-            },
+            onOpenSnap = { navigatePendingRoute(navController, SnapDestination()) },
             onOpenPpg = { source -> navController.navigate(PpgRoute(source = source)) },
             onOpenMeds = { navigateTab(MedsRoute) },
             onOpenChat = { prompt -> navigateTab(ChatRoute(prompt = prompt)) },
         )
     }
 
-    // A home-screen widget asked for a screen: open it once the session is ready (the app lock overlay still covers it).
-    // Sign-in and onboarding turn the session READY before they navigate to Home with a cleared back stack, so the
-    // route stays pending until Home is actually on the stack; otherwise that navigation would wipe the screen.
+    // A widget, shortcut or share target asked for a screen: open it once the session is READY and Home is on stack
+    // (MainActivity already gates all three behind LockGate.Open so nothing runs behind AppLockOverlay).
     val homeOnStack = remember(backStackEntry) {
         backStackEntry != null && runCatching { navController.getBackStackEntry(HomeRoute) }.isSuccess
     }
     LaunchedEffect(pendingRoute, bootstrap, homeOnStack) {
         val target = pendingRoute ?: return@LaunchedEffect
         if (bootstrap != SessionBootstrapState.READY || !homeOnStack) return@LaunchedEffect
-        val topLevel = if (target is SnapDestination) MealsRoute else target
-        navController.navigate(topLevel) {
-            popUpTo(HomeRoute) { saveState = true }
-            launchSingleTop = true
-            restoreState = target !is ChatRoute
-        }
-        if (target is SnapDestination) navController.navigate(SnapDestination)
+        navigatePendingRoute(navController, target)
         onPendingRouteHandled()
+    }
+    val breathingForHomeState = rememberUpdatedState(
+        if (bootstrap == SessionBootstrapState.READY && currentDestination?.hasRoute(HomeRoute::class) == true) {
+            pendingBreathingMode
+        } else {
+            null
+        },
+    )
+    val currentOnPendingBreathingHandled by rememberUpdatedState(onPendingBreathingHandled)
+
+    LaunchedEffect(pendingBreathingMode, bootstrap, homeOnStack) {
+        if (pendingBreathingMode == null || bootstrap != SessionBootstrapState.READY || !homeOnStack) {
+            return@LaunchedEffect
+        }
+        if (navController.currentDestination?.hasRoute(HomeRoute::class) != true) {
+            navigatePendingRoute(navController, HomeRoute)
+        }
+    }
+
+    val context = LocalContext.current
+    val activeShareFile = remember(pendingSharedImagePath, bootstrap, homeOnStack) {
+        if (bootstrap == SessionBootstrapState.READY && homeOnStack && !pendingSharedImagePath.isNullOrBlank()) {
+            IncomingSharedImage.resolveExistingManagedShareFile(context.cacheDir, pendingSharedImagePath)
+        } else {
+            null
+        }
+    }
+    LaunchedEffect(pendingSharedImagePath, activeShareFile, bootstrap, homeOnStack) {
+        if (bootstrap == SessionBootstrapState.READY &&
+            homeOnStack &&
+            !pendingSharedImagePath.isNullOrBlank() &&
+            activeShareFile == null
+        ) {
+            onDiscardSharedImage()
+        }
+    }
+    if (activeShareFile != null) {
+        SharedImageDestinationDialog(
+            imageFile = activeShareFile,
+            onSelectMeal = {
+                val path = activeShareFile.absolutePath
+                onConsumeSharedImage()
+                navigatePendingRoute(navController, SnapDestination(sharedImagePath = path))
+            },
+            onSelectMeds = {
+                val path = activeShareFile.absolutePath
+                onConsumeSharedImage()
+                navigatePendingRoute(navController, MedPlanFormDestination(sharedImagePath = path))
+            },
+            onSelectChat = {
+                val path = activeShareFile.absolutePath
+                onConsumeSharedImage()
+                navigatePendingRoute(navController, ChatRoute(sharedImagePath = path))
+            },
+            onDismiss = onDiscardSharedImage,
+        )
     }
 
     val backStackTop = remember(navController) {
@@ -336,7 +431,11 @@ fun AppNavHost(
                             onboardingGraph(
                                 onCompleted = { navigateRoot(HomeRoute) },
                             )
-                            homeGraph(navigation = homeNavigation)
+                            homeGraph(
+                                navigation = homeNavigation,
+                                pendingBreathingMode = { breathingForHomeState.value },
+                                onPendingBreathingHandled = { currentOnPendingBreathingHandled() },
+                            )
                             mealsGraph(navController = navController)
                             chatGraph(onOpenSafety = { navController.navigate(SafetyRoute) })
                             medsGraph(navController = navController)
@@ -391,6 +490,123 @@ fun AppNavHost(
                     )
                 }
             }
+        }
+    }
+}
+
+/**
+ * Navigates a pending deep link cleanly:
+ * - Top-level tabs switch via `HomeRoute` with `saveState` (only when leaving another tab).
+ * - Pushed screens (`PpgRoute`, `SafetyRoute`) push directly with `launchSingleTop` and NEVER use `saveState`/`restoreState`.
+ * - Child destinations (`SnapDestination`, `MedPlanFormDestination`) guarantee their parent tab (`MealsRoute` /
+ *   `MedsRoute`) is on the back stack before pushing, preventing `getBackStackEntry` crashes (`[RT#6]`).
+ */
+private fun navigatePendingRoute(navController: NavController, target: Any) {
+    val currentOnTab = TopLevelDestination.entries.any { navController.currentDestination.isOn(it) }
+    when (classifyPendingRoute(target)) {
+        PendingNavKind.TOP_LEVEL_TAB -> {
+            val restore = target !is ChatRoute || (target.prompt == null && target.sharedImagePath == null)
+            navController.navigate(target) {
+                popUpTo(HomeRoute) { saveState = currentOnTab }
+                launchSingleTop = true
+                restoreState = restore
+            }
+        }
+        PendingNavKind.PUSHED_SCREEN -> {
+            navController.navigate(target) {
+                launchSingleTop = true
+            }
+        }
+        PendingNavKind.MEALS_CHILD -> {
+            ensureParentTabAndPush(
+                navController = navController,
+                parentTab = MealsRoute,
+                childRoute = target,
+                currentOnTab = currentOnTab,
+            )
+        }
+        PendingNavKind.MEDS_CHILD -> {
+            ensureParentTabAndPush(
+                navController = navController,
+                parentTab = MedsRoute,
+                childRoute = target,
+                currentOnTab = currentOnTab,
+            )
+        }
+    }
+}
+
+private fun ensureParentTabAndPush(
+    navController: NavController,
+    parentTab: Any,
+    childRoute: Any,
+    currentOnTab: Boolean,
+) {
+    val parentOnStack = runCatching { navController.getBackStackEntry(parentTab) }.isSuccess
+    if (!parentOnStack) {
+        navController.navigate(parentTab) {
+            popUpTo(HomeRoute) { saveState = currentOnTab }
+            launchSingleTop = true
+            restoreState = false
+        }
+    } else {
+        navController.popBackStack(parentTab, inclusive = false)
+    }
+    navController.navigate(childRoute) {
+        launchSingleTop = true
+    }
+}
+
+@Composable
+private fun SharedImageDestinationDialog(
+    imageFile: File,
+    onSelectMeal: () -> Unit,
+    onSelectMeds: () -> Unit,
+    onSelectChat: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    GlassDialog(
+        onDismissRequest = onDismiss,
+        title = stringResource(R.string.share_target_dialog_title),
+        message = stringResource(R.string.share_target_dialog_message),
+        confirmLabel = stringResource(R.string.action_cancel),
+        onConfirm = onDismiss,
+    ) {
+        AsyncImage(
+            model = imageFile,
+            contentDescription = stringResource(R.string.share_target_preview_cd),
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(128.dp)
+                .clip(RoundedCornerShape(16.dp)),
+        )
+        Column(modifier = Modifier.fillMaxWidth()) {
+            GlassListRow(
+                title = stringResource(R.string.share_target_option_meal_title),
+                subtitle = stringResource(R.string.share_target_option_meal_subtitle),
+                leadingIcon = Icons.Rounded.Restaurant,
+                iconBackground = scheme.primary,
+                onClick = onSelectMeal,
+                divider = true,
+            )
+            GlassListRow(
+                title = stringResource(R.string.share_target_option_meds_title),
+                subtitle = stringResource(R.string.share_target_option_meds_subtitle),
+                leadingIcon = Icons.Rounded.DocumentScanner,
+                iconBackground = scheme.tertiary,
+                onClick = onSelectMeds,
+                divider = true,
+            )
+            GlassListRow(
+                title = stringResource(R.string.share_target_option_chat_title),
+                subtitle = stringResource(R.string.share_target_option_chat_subtitle),
+                leadingIcon = Icons.AutoMirrored.Rounded.Chat,
+                iconBackground = scheme.secondary,
+                onClick = onSelectChat,
+                divider = false,
+            )
         }
     }
 }

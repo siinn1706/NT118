@@ -11,7 +11,34 @@ data class PpgSample(
     val timestampMs: Long,
     val value: Double,
     val spatialStdDev: Double = 0.0,
+    val meanY: Double? = null,
+    val meanU: Double? = null,
+    val meanV: Double? = null,
 )
+
+/**
+ * BT.601 YUV → RGB channel helpers for camera PPG. Reconstructing the true Red channel
+ * `R = Y + 1.402 * (V - 128)` eliminates phase cancellation between red and green absorption
+ * present in raw `V` (Cr); when `R > 248` is saturated against sensor clipping, falls back to
+ * `-G` (or `Y` when green is clipped) so pulsatile modulation stays intact.
+ */
+object PpgChannels {
+    const val RED_SATURATION_THRESHOLD = 248.0
+
+    fun red(y: Double, v: Double): Double = y + 1.402 * (v - 128.0)
+
+    fun green(y: Double, u: Double, v: Double): Double =
+        y - 0.344136 * (u - 128.0) - 0.714136 * (v - 128.0)
+
+    fun isRedSaturated(y: Double, v: Double): Boolean = red(y, v) > RED_SATURATION_THRESHOLD
+
+    fun extractSignal(y: Double, u: Double, v: Double): Double {
+        val r = red(y, v)
+        if (r <= RED_SATURATION_THRESHOLD) return r
+        val g = green(y, u, v)
+        return if (g in 5.0..RED_SATURATION_THRESHOLD) -g else y
+    }
+}
 
 enum class PpgQuality {
     NO_FINGER,
@@ -38,6 +65,10 @@ data class PpgConfig(
     val lowPassHz: Double = 3.5,
     val refractorySeconds: Double = 0.33,
     val minFingerMean: Double = 135.0,
+    val minFingerY: Double = 45.0,
+    val maxFingerY: Double = 235.0,
+    val minFingerV: Double = 155.0,
+    val maxFingerU: Double = 120.0,
     val maxFingerSpatialStd: Double = 32.0,
     val minSignalRms: Double = 0.08,
     val maxIbiCv: Double = 0.15,
@@ -69,8 +100,7 @@ class PpgSignalProcessor(
     }
 
     fun addSample(sample: PpgSample): PpgAnalysisSnapshot {
-        val fingerPresent = sample.value >= config.minFingerMean &&
-            sample.spatialStdDev <= config.maxFingerSpatialStd
+        val fingerPresent = isFingerPresent(sample)
         if (!fingerPresent) {
             reset()
             return PpgAnalysisSnapshot(
@@ -226,7 +256,44 @@ class PpgSignalProcessor(
         )
     }
 
+    private fun isFingerPresent(sample: PpgSample): Boolean {
+        if (sample.spatialStdDev > config.maxFingerSpatialStd) return false
+        val y = sample.meanY
+        val u = sample.meanU
+        val v = sample.meanV
+        return if (y != null && u != null && v != null) {
+            y in config.minFingerY..config.maxFingerY &&
+                v >= config.minFingerV &&
+                u < config.maxFingerU
+        } else {
+            sample.value >= config.minFingerMean
+        }
+    }
+
+    /**
+     * Picks one consistent channel across the whole analysis window so frames hovering around
+     * [PpgChannels.RED_SATURATION_THRESHOLD] never inject step discontinuities into the filter.
+     */
+    private fun extractWindowValues(input: List<PpgSample>): DoubleArray {
+        val allHaveYuv = input.all { it.meanY != null && it.meanU != null && it.meanV != null }
+        if (!allHaveYuv) return DoubleArray(input.size) { input[it].value }
+        val redSaturated = input.any { PpgChannels.isRedSaturated(it.meanY!!, it.meanV!!) }
+        if (!redSaturated) {
+            return DoubleArray(input.size) { PpgChannels.red(input[it].meanY!!, input[it].meanV!!) }
+        }
+        val greens = DoubleArray(input.size) {
+            PpgChannels.green(input[it].meanY!!, input[it].meanU!!, input[it].meanV!!)
+        }
+        val greenUsable = greens.all { it in 5.0..PpgChannels.RED_SATURATION_THRESHOLD }
+        return if (greenUsable) {
+            DoubleArray(input.size) { -greens[it] }
+        } else {
+            DoubleArray(input.size) { input[it].meanY!! }
+        }
+    }
+
     private fun resampleUniform(input: List<PpgSample>, sampleRateHz: Double): List<Double> {
+        val values = extractWindowValues(input)
         val t0 = input.first().timestampMs.toDouble()
         val tEnd = input.last().timestampMs.toDouble()
         val stepMs = 1_000.0 / sampleRateHz
@@ -238,14 +305,16 @@ class PpgSignalProcessor(
             while (j < input.lastIndex - 1 && input[j + 1].timestampMs < t) {
                 j++
             }
-            val a = input[j]
-            val b = input[(j + 1).coerceAtMost(input.lastIndex)]
+            val aIdx = j
+            val bIdx = (j + 1).coerceAtMost(input.lastIndex)
+            val a = input[aIdx]
+            val b = input[bIdx]
             val span = (b.timestampMs - a.timestampMs).toDouble()
             val v = if (span <= 0.0) {
-                a.value
+                values[aIdx]
             } else {
                 val frac = ((t - a.timestampMs) / span).coerceIn(0.0, 1.0)
-                a.value + (b.value - a.value) * frac
+                values[aIdx] + (values[bIdx] - values[aIdx]) * frac
             }
             out.add(v)
         }

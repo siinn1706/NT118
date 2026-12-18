@@ -1,5 +1,7 @@
 package vn.uit.healthos.feature.coach
 
+import vn.uit.healthos.feature.climate.OutdoorWarning
+
 /** The phone-written sentence for a moment. */
 internal data class LocalText(val title: String, val body: String, val action: CoachAction)
 
@@ -9,11 +11,40 @@ internal data class LocalText(val title: String, val body: String, val action: C
  */
 internal object CoachNudgeReducer {
 
+    private const val WATER_BUCKET_ML = 250
+    private const val KCAL_BUCKET = 100
+    private const val STEPS_BUCKET = 1_000
+
     data class Reduction(val nudge: CoachNudge, val momentChanged: Boolean)
 
+    private data class MaterialFactsBucket(
+        val waterBucket: Int?,
+        val kcalLeftBucket: Int?,
+        val stepsBucket: Int?,
+        val mealsLogged: List<MealSlot>,
+        val indoorOnly: Boolean,
+        val outdoorWarning: OutdoorWarning,
+        val eventKind: EventKind?,
+    )
+
     /**
-     * Keeps the stored nudge (and any server wording on it) while the moment is unchanged; only its facts and expiry
-     * move. A different moment, another account's nudge, or one that already expired starts a new LOCAL nudge.
+     * Coarse bucket digest of material facts only; strictly excludes minute-drifting fields
+     * (`minutesSinceWater`, `eventStartsInMin`) so AI re-upgrades only run on meaningful data changes.
+     */
+    internal fun materialFactsBucket(facts: CoachFacts): Any = MaterialFactsBucket(
+        waterBucket = facts.waterMl?.let { Math.floorDiv(it, WATER_BUCKET_ML) },
+        kcalLeftBucket = facts.kcalLeft?.let { Math.floorDiv(it, KCAL_BUCKET) },
+        stepsBucket = facts.steps?.let { Math.floorDiv(it, STEPS_BUCKET) },
+        mealsLogged = facts.mealsLogged,
+        indoorOnly = facts.indoorOnly,
+        outdoorWarning = facts.outdoorWarning,
+        eventKind = facts.eventKind,
+    )
+
+    /**
+     * Keeps the stored nudge (and any server wording on it) while the moment, user, validity window and coarse
+     * material facts bucket are unchanged; only its live facts and expiry move. When the moment, user, clock window
+     * or material facts bucket changes, starts a fresh LOCAL nudge with a new fingerprint so AI can re-upgrade.
      */
     fun reduce(
         existing: CoachNudge?,
@@ -22,19 +53,14 @@ internal object CoachNudgeReducer {
         nowMs: Long,
         localText: (CoachMoment, CoachFacts) -> LocalText,
     ): Reduction {
-        val continues = existing != null &&
+        if (existing != null &&
             existing.ownerUserId == userId &&
             existing.moment == pick.moment &&
-            nowMs <= existing.validUntilMs
-        if (continues && existing != null) {
-            val updated = if (existing.source == CoachSource.LOCAL) {
-                val text = localText(pick.moment, pick.facts)
-                existing.copy(title = text.title, body = text.body, action = text.action)
-            } else {
-                existing
-            }
+            nowMs in existing.selectedAtMs..existing.validUntilMs &&
+            materialFactsBucket(existing.facts) == materialFactsBucket(pick.facts)
+        ) {
             return Reduction(
-                updated.copy(facts = pick.facts, validUntilMs = pick.validUntilMs, computedAtMs = nowMs),
+                existing.copy(facts = pick.facts, validUntilMs = pick.validUntilMs, computedAtMs = nowMs),
                 momentChanged = false,
             )
         }

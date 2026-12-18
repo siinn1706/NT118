@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
+import androidx.compose.material.icons.rounded.Air
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Restaurant
@@ -32,6 +33,7 @@ import vn.uit.healthos.core.designsystem.component.BentoCard
 import vn.uit.healthos.core.designsystem.component.PlainButton
 import vn.uit.healthos.core.designsystem.component.PrimaryButton
 import vn.uit.healthos.core.designsystem.component.SecondaryButton
+import vn.uit.healthos.feature.coach.breathing.BreathingMode
 import vn.uit.healthos.feature.widget.CoachTheme
 import vn.uit.healthos.feature.widget.SmartCoachModel
 import vn.uit.healthos.feature.widget.WidgetIntents
@@ -53,6 +55,7 @@ fun CoachCard(
     onOpenSnap: () -> Unit,
     onOpenChat: (String?) -> Unit,
     modifier: Modifier = Modifier,
+    onStartBreathing: (BreathingMode) -> Unit = {},
     viewModel: CoachViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -109,7 +112,11 @@ fun CoachCard(
         }
 
         Spacer(Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
             when (nudge.action) {
                 CoachAction.LOG_WATER -> PrimaryButton(
                     text = stringResource(R.string.coach_action_water),
@@ -120,6 +127,11 @@ fun CoachCard(
                     text = stringResource(R.string.coach_action_meal),
                     onClick = onOpenSnap,
                     leadingIcon = Icons.Rounded.Restaurant,
+                )
+                CoachAction.SLEEP_HYGIENE -> PrimaryButton(
+                    text = stringResource(R.string.coach_action_breathing),
+                    onClick = { onStartBreathing(BreathingMode.CALM_478) },
+                    leadingIcon = Icons.Rounded.Air,
                 )
                 else -> Unit
             }

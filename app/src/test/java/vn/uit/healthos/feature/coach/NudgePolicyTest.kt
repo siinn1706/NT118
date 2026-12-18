@@ -115,4 +115,13 @@ class NudgePolicyTest {
         val log = NudgePolicy.record(first.log, NudgePolicy.dayKey(first), CoachMoment.HYDRATION_GAP, ms(now))
         assertEquals(NudgeDecision.ALREADY_SENT, NudgePolicy.decide(inputs(now.plusSeconds(1), log = log)))
     }
+
+    @Test fun clockRollbackDoesNotBlockNotificationsAsTooSoon() {
+        // Sent earlier when the device clock was jumped forward to 14:30, then rolled back to 09:00.
+        val futureLog = NotificationLog("2026-12-14", listOf("MEAL_LUNCH"), ms(at(14, 30)))
+        assertEquals(
+            NudgeDecision.SEND,
+            NudgePolicy.decide(inputs(at(9, 0), moment = CoachMoment.HYDRATION_GAP, log = futureLog)),
+        )
+    }
 }

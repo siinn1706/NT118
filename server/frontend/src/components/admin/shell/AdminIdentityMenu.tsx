@@ -3,6 +3,7 @@
 import * as React from "react";
 import { LogOut } from "lucide-react";
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
+import { normalizeApiMediaUrl } from "@/lib/media-url";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -42,7 +43,7 @@ export function AdminIdentityMenu({ displayName, avatarUrl }: AdminIdentityMenuP
         aria-label={`Account menu for ${label}`}
       >
         <Avatar size="sm">
-          {avatarUrl && <AvatarImage src={avatarUrl} alt={label} />}
+          {avatarUrl && <AvatarImage src={normalizeApiMediaUrl(avatarUrl)} alt={label} />}
           <AvatarFallback className="bg-[var(--admin-brand-soft)] text-[var(--admin-brand)] text-xs font-semibold">
             {initials}
           </AvatarFallback>

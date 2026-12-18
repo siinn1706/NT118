@@ -1,19 +1,21 @@
 from __future__ import annotations
 
+import asyncio
 import datetime
 import logging
 import time
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Request, status
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.database import get_db
 from app.adapters.redis_client import get_redis
-from app.adapters.storage import DEFAULT_GET_EXPIRY_S
+from app.adapters.storage import DEFAULT_GET_EXPIRY_S, is_safe_storage_key, read_object_with_meta
 from app.core.config import settings
+from app.core.rate_limit import _INCR_WITH_WINDOW_TTL_LUA, take_window_quota
 from app.core.security import get_current_user
 from app.exceptions import ApiException
 from app.models.audit import AuditEventTypeEnum
@@ -46,16 +48,14 @@ _PDF_RATE_LIMIT_WINDOW_S = 60 * 60  # 5 PDFs per rolling hour per user
 
 async def _enforce_pdf_rate_limit(redis: Redis, user_id: uuid.UUID) -> None:
     key = _PDF_RATE_LIMIT_KEY.format(user_id=user_id)
-    current = await redis.incr(key)
-    if current == 1:
-        await redis.expire(key, _PDF_RATE_LIMIT_WINDOW_S)
+    current = int(await redis.eval(_INCR_WITH_WINDOW_TTL_LUA, 1, key, str(_PDF_RATE_LIMIT_WINDOW_S)))
     if current > _PDF_RATE_LIMIT_MAX:
         ttl = await redis.ttl(key)
         raise ApiException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             code="RATE_LIMITED",
             message=f"You can request at most {_PDF_RATE_LIMIT_MAX} PDF exports per hour.",
-            details={"retry_after_s": max(60, int(ttl) if ttl else _PDF_RATE_LIMIT_WINDOW_S)},
+            details={"retry_after_s": max(60, int(ttl) if ttl and ttl > 0 else _PDF_RATE_LIMIT_WINDOW_S)},
         )
 
 
@@ -70,16 +70,19 @@ _SHARE_RATE_LIMIT_WINDOW_S = 60 * 60
 
 
 async def _consume_hourly_budget(redis: Redis, key: str, amount: int, limit: int, message: str) -> None:
-    current = await redis.incrby(key, amount)
-    if current == amount:
-        await redis.expire(key, _SHARE_RATE_LIMIT_WINDOW_S)
-    if current > limit:
-        ttl = await redis.ttl(key)
+    decision = await take_window_quota(
+        redis,
+        key,
+        max_count=limit,
+        window_seconds=_SHARE_RATE_LIMIT_WINDOW_S,
+        cost=amount,
+    )
+    if not decision.allowed:
         raise ApiException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             code="RATE_LIMITED",
             message=message,
-            details={"retry_after_s": max(60, int(ttl) if ttl and ttl > 0 else _SHARE_RATE_LIMIT_WINDOW_S)},
+            details={"retry_after_s": max(60, decision.retry_after_s or _SHARE_RATE_LIMIT_WINDOW_S)},
         )
 
 
@@ -375,5 +378,92 @@ async def get_report_pdf_download(
             bytes=req.bytes or 0,
             expires_at=req.expires_at or now,
         )
+    )
+
+
+@router.get(
+    "/export-pdf/{request_id}/file",
+    responses={
+        200: {"content": {"application/pdf": {}}},
+        401: {"model": ErrorResponse},
+        404: {"model": ErrorResponse},
+        410: {"model": ErrorResponse},
+        503: {"model": ErrorResponse},
+    },
+    summary="Stream a completed PDF health report directly through the authenticated API.",
+)
+async def get_report_pdf_file(
+    request_id: uuid.UUID,
+    request: Request,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> Response:
+    req = await report_export_svc.get_report_request(db, current_user.id, request_id)
+    if req is None:
+        await log_resource_access_denied(
+            user_id=current_user.id,
+            module="reports",
+            resource_id=str(request_id),
+            http_method="GET",
+            route="/reports/export-pdf/{request_id}/file",
+        )
+        raise ApiException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="NOT_FOUND",
+            message="PDF export request not found.",
+        )
+    if req.status != "completed":
+        raise ApiException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="EXPORT_NOT_READY",
+            message="PDF is not complete yet.",
+        )
+    now = datetime.datetime.now(datetime.timezone.utc)
+    if req.expires_at is not None and req.expires_at <= now:
+        raise ApiException(
+            status_code=status.HTTP_410_GONE,
+            code="EXPORT_EXPIRED",
+            message="Download link has expired.",
+        )
+    if not req.bucket or not req.key or not is_safe_storage_key(req.key):
+        raise ApiException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="NOT_FOUND",
+            message="PDF report blob is missing.",
+        )
+
+    try:
+        pdf_bytes, _ = await asyncio.to_thread(read_object_with_meta, req.bucket, req.key)
+    except FileNotFoundError as exc:
+        raise ApiException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="NOT_FOUND",
+            message="PDF report blob not found in storage.",
+        ) from exc
+    except RuntimeError as exc:
+        raise ApiException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            code="STORAGE_UNAVAILABLE",
+            message="Report storage is temporarily unavailable.",
+        ) from exc
+
+    await audit(
+        db=db,
+        event_type=AuditEventTypeEnum.REPORT_PDF_DOWNLOADED,
+        user_id=current_user.id,
+        request=request,
+        details={"request_id": str(req.id), "via": "file_proxy"},
+    )
+    await db.commit()
+
+    fname = f"healthos-report-{req.period}-{req.completed_at.date() if req.completed_at else 'report'}.pdf"
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="{fname}"',
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
     )
 

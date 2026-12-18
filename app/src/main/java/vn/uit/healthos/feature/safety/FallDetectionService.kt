@@ -12,6 +12,7 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import android.util.Log
@@ -63,15 +64,29 @@ class FallDetectionService : Service(), SensorEventListener {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        startForegroundWithOptionalLocation(
+        val baseType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH
+        } else {
+            0
+        }
+        val started = startForegroundWithOptionalLocation(
             service = this,
             notificationId = ONGOING_NOTIFICATION_ID,
             notification = buildOngoingNotification(testMode = false),
-            baseType = ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH,
+            baseType = baseType,
             withLocation = intent != null &&
                 intent.getBooleanExtra(EXTRA_WITH_LOCATION, true) &&
                 locationProvider.hasPermission(),
         )
+        if (!started) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (!SosNotifications.canDeliverFallAlert(this)) {
+            Log.w(TAG, "Notifications and full-screen alert unavailable; stopping fall monitoring safely")
+            stopSelf()
+            return START_NOT_STICKY
+        }
         if (!monitoring && !startMonitoring()) {
             stopSelf()
             return START_NOT_STICKY

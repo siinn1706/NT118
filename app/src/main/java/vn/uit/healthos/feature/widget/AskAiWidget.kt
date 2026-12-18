@@ -64,6 +64,7 @@ private fun AskAiContent(prompts: List<String>, showChips: Boolean) {
             Row(
                 modifier = GlanceModifier
                     .fillMaxWidth()
+                    .height(48.dp)
                     .background(ImageProvider(R.drawable.widget_chip_bg))
                     .padding(horizontal = 12.dp, vertical = 9.dp)
                     .clickable(openAppAction(WidgetIntents.Destination.CHAT)),

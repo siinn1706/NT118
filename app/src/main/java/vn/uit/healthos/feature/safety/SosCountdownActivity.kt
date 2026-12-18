@@ -14,6 +14,7 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.annotation.StringRes
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Arrangement
@@ -42,6 +43,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -77,8 +82,9 @@ class SosCountdownActivity : ComponentActivity() {
 
         setContent {
             val event by sosController.event.collectAsStateWithLifecycle()
-            // The aurora turns red while the SOS is live and back to the user's own once it is done.
-            SafetyGlassRoot(preferencesRepository, alert = event?.phase != SosPhase.DONE) {
+            // The aurora turns red while the SOS is live or when no channel confirmed delivery, and returns once sent.
+            val showAlertAurora = event?.let { it.phase != SosPhase.DONE || isSosDeliveryUnconfirmed(it) } ?: true
+            SafetyGlassRoot(preferencesRepository, alert = showAlertAurora) {
                 SosCountdownContent(
                     event = event,
                     onCancel = sosController::cancel,
@@ -135,6 +141,13 @@ private fun SosCountdownContent(
         return
     }
 
+    BackHandler(enabled = event.phase == SosPhase.COUNTDOWN || event.phase == SosPhase.DISPATCHING) {
+        if (event.phase == SosPhase.COUNTDOWN) {
+            onCancel(event.id)
+        }
+        // During DISPATCHING, ignore accidental back gestures until dispatch completes.
+    }
+
     val view = LocalView.current
     DisposableEffect(event.isActive) {
         view.keepScreenOn = event.isActive
@@ -182,21 +195,33 @@ private fun SosCountdownContent(
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onSurface,
                         textAlign = TextAlign.Center,
+                        modifier = Modifier.semantics { heading() },
                     )
                     DispatchDetails(event)
                 }
 
                 SosPhase.DONE, SosPhase.CANCELLED -> {
+                    val unconfirmed = isSosDeliveryUnconfirmed(event)
                     Icon(
-                        Icons.Rounded.CheckCircle,
+                        if (unconfirmed) Icons.Rounded.Warning else Icons.Rounded.CheckCircle,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = if (unconfirmed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                     )
                     Text(
                         text = stringResource(R.string.safety_sos_result_title),
                         style = MaterialTheme.typography.headlineSmall,
                         textAlign = TextAlign.Center,
+                        modifier = Modifier.semantics { heading() },
                     )
+                    if (unconfirmed) {
+                        Text(
+                            text = stringResource(R.string.safety_sos_delivery_unconfirmed_notice),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive },
+                        )
+                    }
                     Text(
                         text = stringResource(R.string.safety_sos_sms_summary, event.smsSentCount, event.contacts.size),
                         style = MaterialTheme.typography.titleSmall,
@@ -251,11 +276,13 @@ private fun CountdownBody(
         style = MaterialTheme.typography.headlineSmall,
         color = MaterialTheme.colorScheme.onSurface,
         textAlign = TextAlign.Center,
+        modifier = Modifier.semantics { heading() },
     )
     Text(
         text = "$remainingSeconds",
         style = MaterialTheme.typography.displayLarge.tabular(),
         color = MaterialTheme.colorScheme.error,
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive },
     )
     Text(
         text = stringResource(R.string.safety_countdown_subtitle),
@@ -345,3 +372,7 @@ internal fun emailStatusLabelRes(contact: SosContactRow, event: SosEvent): Int =
     event.emailQueued || event.emailDelivery == SosEmailDelivery.QUEUED -> R.string.safety_status_email_queued
     else -> R.string.safety_status_email_pending
 }
+
+/** True when a completed SOS has neither confirmed SMS nor a server-queued email alert. */
+internal fun isSosDeliveryUnconfirmed(event: SosEvent): Boolean =
+    event.phase == SosPhase.DONE && event.smsSentCount == 0 && event.emailDelivery != SosEmailDelivery.QUEUED

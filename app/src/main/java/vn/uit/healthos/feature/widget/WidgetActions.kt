@@ -12,12 +12,13 @@ import vn.uit.healthos.feature.meds.DoseActionReceiver
  * queue the server sync in the outbox and refresh the widgets.
  */
 
-/** "+1 cup": logs 250 ml of water. */
+/** "+1 cup": logs 250 ml of water and recomputes the coach inline so cold-process widget taps update immediately. */
 class AddWaterAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
         val entryPoint = widgetEntryPoint(context)
         if (entryPoint.todaySnapshotRepository().access() != WidgetAccess.VISIBLE) return
         entryPoint.hydrationRepository().addWater(HydrationWidget.CUP_ML)
+        entryPoint.coachRepository().recomputeLocal()
     }
 }
 
@@ -26,7 +27,7 @@ class RefreshCoachAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
         val entryPoint = widgetEntryPoint(context)
         if (entryPoint.todaySnapshotRepository().access() != WidgetAccess.VISIBLE) return
-        entryPoint.coachTrigger().poke()
+        entryPoint.coachRepository().recomputeLocal()
     }
 }
 

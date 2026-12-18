@@ -23,6 +23,10 @@ class _FakeRedis:
     async def ttl(self, _key: str) -> int:
         return 300
 
+    async def eval(self, _script: str, _numkeys: int, key: str, _window: str) -> int:
+        self.counts[key] = self.counts.get(key, 0) + 1
+        return self.counts[key]
+
 
 def _make_request(peer: str | None, headers: dict[str, str] | None = None):
     return SimpleNamespace(

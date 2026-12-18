@@ -104,6 +104,9 @@ data class TodayMetrics(
             prefs: AppPreferences,
             hydrationTargetMl: Int,
             zone: ZoneId = ZoneId.systemDefault(),
+            localHeartRateBpm: Double? = null,
+            localHeartRateMeasuredAtMs: Long? = null,
+            localPendingCalories: Double = 0.0,
         ): TodayMetrics {
             val fetchedOn = cached?.let { Instant.ofEpochMilli(it.updatedAtMs).atZone(zone).toLocalDate() }
             val kpis = (cached?.summary?.toKpis() ?: DashboardKpis()).let { all ->
@@ -111,11 +114,28 @@ data class TodayMetrics(
             }
             val stepsToday = maxOf(localStepsToday, kpis.steps ?: 0)
             val stepGoal = kpis.stepTarget ?: prefs.stepGoal
-            val calories = kpis.caloriesIn
+            val pendingKcal = localPendingCalories.coerceAtLeast(0.0)
+            val calories = when {
+                kpis.caloriesIn != null -> kpis.caloriesIn + pendingKcal
+                pendingKcal > 0.0 -> pendingKcal
+                else -> null
+            }
             val calorieTarget = prefs.dailyCalorieTarget ?: kpis.calorieTarget
             val hydrationMl = maxOf(localHydrationMl, kpis.hydrationMl ?: 0)
-            val hr = kpis.heartRateBpm
+            val serverHr = kpis.heartRateBpm
                 ?: cached?.vitals?.lastOrNull { it.heartRate != null }?.heartRate
+            val localHrValid = localHeartRateBpm != null && localHeartRateBpm > 0.0
+            val localHrIsNewer = localHrValid && (
+                cached == null ||
+                    localHeartRateMeasuredAtMs == null ||
+                    localHeartRateMeasuredAtMs >= cached.updatedAtMs
+                )
+            val hr = when {
+                localHrIsNewer -> localHeartRateBpm
+                serverHr != null -> serverHr
+                localHrValid -> localHeartRateBpm
+                else -> null
+            }
 
             val score = VitalScore.compute(
                 steps = stepsToday.takeIf { it > 0 || kpis.steps != null },

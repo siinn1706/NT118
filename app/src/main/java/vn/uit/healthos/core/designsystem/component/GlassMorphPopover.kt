@@ -51,6 +51,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
@@ -75,6 +76,7 @@ import vn.uit.healthos.core.designsystem.glass.liquidGlass
 import vn.uit.healthos.core.designsystem.glass.rememberInteractiveHighlight
 import vn.uit.healthos.core.designsystem.motion.GlassMorphAnchor
 import vn.uit.healthos.core.designsystem.motion.GlassMorphController
+import vn.uit.healthos.core.designsystem.motion.GlassMorphPhase
 import vn.uit.healthos.core.designsystem.motion.glassMaterialize
 import vn.uit.healthos.core.designsystem.motion.glassMorphAnchor
 import vn.uit.healthos.core.designsystem.motion.rememberGlassMorphAnchor
@@ -195,6 +197,11 @@ private fun PopoverOverlay(
     val reducedMotion = controller.reducedMotion || LocalReducedMotion.current
     val popoverRadiusPx = with(density) { PopoverRadius.toPx() }
     val maxNeckRadiusPx = with(density) { GlassMorphController.MaxBlendRadius.toPx() }
+    val neckPaddingPx = with(density) { (GlassMorphController.MaxBlendRadius + GlassStyle.Chrome.blur + NeckOvershootMargin).toPx() }
+    val neckLocalOrigin = remember { NeckOriginHolder() }
+    val showMorphNeck by remember(controller, reducedMotion) {
+        derivedStateOf { !reducedMotion && controller.phase in ActiveMorphPhases }
+    }
     val insets = WindowInsets.safeDrawing
 
     Box(
@@ -219,24 +226,56 @@ private fun PopoverOverlay(
             }
             .clearAndSetSemantics {},
     )
-    if (!reducedMotion) {
-        Box(
-            Modifier
-                .fillMaxSize()
-                .sdfMorphNeck(
-                    trigger = { anchor.boundsInWindow()?.translate(-overlayOrigin.value) },
-                    platter = {
-                        val originOffset = overlayOrigin.value
-                        val from = anchor.boundsInWindow()?.translate(-originOffset)
-                        val to = target.value?.translate(-originOffset)
-                        if (from != null && to != null) morphPlatterRect(from, to, controller.pathT) else null
-                    },
-                    platterCornerRadiusPx = { popoverRadiusPx * morphPlatterScale(controller.pathT) },
-                    blendRadiusPx = { morphNeckRadiusPx(controller.pathT, maxNeckRadiusPx, reducedMotion = false) },
-                    density = { glassDensity(controller.glassProgress) },
-                )
-                .clearAndSetSemantics {},
-        )
+    if (showMorphNeck) {
+        val originSnapshot = overlayOrigin.value
+        val triggerSnapshot = anchor.boundsInWindow()?.translate(-originSnapshot)
+        val platterSnapshot = target.value?.translate(-originSnapshot)
+        if (triggerSnapshot != null && platterSnapshot != null) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .layout { measurable, constraints ->
+                        val left = (minOf(triggerSnapshot.left, platterSnapshot.left) - neckPaddingPx)
+                            .coerceIn(0f, constraints.maxWidth.toFloat())
+                            .roundToInt()
+                        val top = (minOf(triggerSnapshot.top, platterSnapshot.top) - neckPaddingPx)
+                            .coerceIn(0f, constraints.maxHeight.toFloat())
+                            .roundToInt()
+                        val right = (maxOf(triggerSnapshot.right, platterSnapshot.right) + neckPaddingPx)
+                            .coerceIn(left.toFloat(), constraints.maxWidth.toFloat())
+                            .roundToInt()
+                        val bottom = (maxOf(triggerSnapshot.bottom, platterSnapshot.bottom) + neckPaddingPx)
+                            .coerceIn(top.toFloat(), constraints.maxHeight.toFloat())
+                            .roundToInt()
+                        neckLocalOrigin.value = Offset(left.toFloat(), top.toFloat())
+                        val placeable = measurable.measure(
+                            Constraints.fixed((right - left).coerceAtLeast(0), (bottom - top).coerceAtLeast(0)),
+                        )
+                        layout(constraints.maxWidth, constraints.maxHeight) {
+                            placeable.place(left, top)
+                        }
+                    }
+                    .sdfMorphNeck(
+                        trigger = {
+                            anchor.boundsInWindow()?.translate(-overlayOrigin.value - neckLocalOrigin.value)
+                        },
+                        platter = {
+                            val originOffset = overlayOrigin.value
+                            val from = anchor.boundsInWindow()?.translate(-originOffset)
+                            val to = target.value?.translate(-originOffset)
+                            if (from != null && to != null) {
+                                morphPlatterRect(from, to, controller.pathT).translate(-neckLocalOrigin.value)
+                            } else {
+                                null
+                            }
+                        },
+                        platterCornerRadiusPx = { popoverRadiusPx * morphPlatterScale(controller.pathT) },
+                        blendRadiusPx = { morphNeckRadiusPx(controller.pathT, maxNeckRadiusPx, reducedMotion = false) },
+                        density = { glassDensity(controller.glassProgress) },
+                    )
+                    .clearAndSetSemantics {},
+            )
+        }
     }
     Layout(
         content = {
@@ -406,3 +445,14 @@ fun GlassToolbarMenuItem(
 }
 
 private val ToolbarRecoilDirection = Offset(0.6f, -0.8f)
+private val NeckOvershootMargin = 24.dp
+private val ActiveMorphPhases = setOf(
+    GlassMorphPhase.Detaching,
+    GlassMorphPhase.Travelling,
+    GlassMorphPhase.Arriving,
+)
+
+/** Plain holder written in layout and read in draw so bounding the morph neck never causes extra recompositions. */
+private class NeckOriginHolder {
+    var value: Offset = Offset.Zero
+}

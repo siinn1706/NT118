@@ -48,6 +48,7 @@ function loadProductionEnv(overrides = {}) {
     GITHUB_CLIENT_SECRET: "github-prod-secret",
     FERNET_KEY: "4cOBF-A3G-3YXr5lLT5JaUEM7iPU2NUB9FjoWUd--ng=",
     METRICS_TOKEN: "metrics-token-0123456789",
+    NOTIFICATION_INTERNAL_TOKEN: "notif-internal-token-0123456789",
     NEXTAUTH_URL: "https://healthos.test",
     NEXTAUTH_SECRET: "nextauth-secret-0123456789abcdef012345",
     BFF_TRUSTED_ORIGINS: "https://healthos.test",
@@ -352,13 +353,17 @@ test("compose dev does not inherit local AI worker URL from bat env", () => {
 test("mobile local render blanks old emulator defaults for emulator workflows", () => {
   const root = makeTempRoot();
   const env = loadExampleEnv({
+    EXPO_PUBLIC_API_URL: "http://10.0.2.2:3000/",
     EXPO_PUBLIC_CORE_API_URL: "http://10.0.2.2:8000/",
+    EXPO_PUBLIC_WS_URL: "ws://10.0.2.2:8000/",
     EXPO_PUBLIC_CORE_WS_URL: "ws://10.0.2.2:8000/",
     EXPO_PUBLIC_WEB_APP_URL: "http://10.0.2.2:3000/",
   });
   const [mobile] = renderTargets(env, ["mobile"], root);
 
+  assert.match(mobile.content, /^EXPO_PUBLIC_API_URL=$/m);
   assert.match(mobile.content, /^EXPO_PUBLIC_CORE_API_URL=$/m);
+  assert.match(mobile.content, /^EXPO_PUBLIC_WS_URL=$/m);
   assert.match(mobile.content, /^EXPO_PUBLIC_CORE_WS_URL=$/m);
   assert.match(mobile.content, /^EXPO_PUBLIC_WEB_APP_URL=$/m);
   assert.match(mobile.content, /^EXPO_PUBLIC_MOBILE_OAUTH_REDIRECT_URI=$/m);
@@ -367,13 +372,17 @@ test("mobile local render blanks old emulator defaults for emulator workflows", 
 test("mobile local render preserves explicit LAN overrides", () => {
   const root = makeTempRoot();
   const env = loadExampleEnv({
+    EXPO_PUBLIC_API_URL: "http://192.168.1.10:3000",
     EXPO_PUBLIC_CORE_API_URL: "http://192.168.1.10:8000",
+    EXPO_PUBLIC_WS_URL: "ws://192.168.1.10:8000",
     EXPO_PUBLIC_CORE_WS_URL: "ws://192.168.1.10:8000",
     EXPO_PUBLIC_WEB_APP_URL: "http://192.168.1.10:3000",
   });
   const [mobile] = renderTargets(env, ["mobile"], root);
 
+  assert.match(mobile.content, /^EXPO_PUBLIC_API_URL=http:\/\/192\.168\.1\.10:3000$/m);
   assert.match(mobile.content, /^EXPO_PUBLIC_CORE_API_URL=http:\/\/192\.168\.1\.10:8000$/m);
+  assert.match(mobile.content, /^EXPO_PUBLIC_WS_URL=ws:\/\/192\.168\.1\.10:8000$/m);
   assert.match(mobile.content, /^EXPO_PUBLIC_CORE_WS_URL=ws:\/\/192\.168\.1\.10:8000$/m);
   assert.match(mobile.content, /^EXPO_PUBLIC_WEB_APP_URL=http:\/\/192\.168\.1\.10:3000$/m);
   assert.match(mobile.content, /^EXPO_PUBLIC_MOBILE_OAUTH_REDIRECT_URI=$/m);
@@ -397,21 +406,42 @@ test("replaces placeholder and empty signing secrets and keeps every other line"
     "# App",
     "SECRET_KEY=dev-secret-key-change-in-production-min-32-chars",
     "BFF_SHARED_SECRET=",
+    "METRICS_TOKEN=",
+    "NOTIFICATION_INTERNAL_TOKEN=",
     "SMTP_PASSWORD=dev-secret-stays",
     "",
   ].join("\r\n");
   let counter = 0;
   const { text, replaced } = replacePlaceholderSecrets(master, () => `generated-${++counter}`);
 
-  assert.deepEqual(replaced, ["SECRET_KEY", "BFF_SHARED_SECRET"]);
+  assert.deepEqual(replaced, [
+    "SECRET_KEY",
+    "BFF_SHARED_SECRET",
+    "METRICS_TOKEN",
+    "NOTIFICATION_INTERNAL_TOKEN",
+  ]);
   assert.equal(
     text,
-    ["# App", "SECRET_KEY=generated-1", "BFF_SHARED_SECRET=generated-2", "SMTP_PASSWORD=dev-secret-stays", ""].join("\r\n"),
+    [
+      "# App",
+      "SECRET_KEY=generated-1",
+      "BFF_SHARED_SECRET=generated-2",
+      "METRICS_TOKEN=generated-3",
+      "NOTIFICATION_INTERNAL_TOKEN=generated-4",
+      "SMTP_PASSWORD=dev-secret-stays",
+      "",
+    ].join("\r\n"),
   );
 });
 
 test("keeps signing secrets that were already set", () => {
-  const master = "SECRET_KEY=Zq3v9xR2mK8pL5tW1yB7nC4hD6fG0jA3sE9uI2oP\nBFF_SHARED_SECRET=Hk7Pq2Wm9Xr4Tz8Lb3Nc6Vd1Fg5Jy0Sa\n";
+  const master = [
+    "SECRET_KEY=Zq3v9xR2mK8pL5tW1yB7nC4hD6fG0jA3sE9uI2oP",
+    "BFF_SHARED_SECRET=Hk7Pq2Wm9Xr4Tz8Lb3Nc6Vd1Fg5Jy0Sa",
+    "METRICS_TOKEN=Mt9Kq2Wm9Xr4Tz8Lb3Nc6Vd1",
+    "NOTIFICATION_INTERNAL_TOKEN=Nt9Kq2Wm9Xr4Tz8Lb3Nc6Vd1",
+    "",
+  ].join("\n");
   const { text, replaced } = replacePlaceholderSecrets(master, () => "unused");
 
   assert.deepEqual(replaced, []);
@@ -419,9 +449,14 @@ test("keeps signing secrets that were already set", () => {
 });
 
 test("appends a signing secret that is missing from the master env", () => {
-  const { text, replaced } = replacePlaceholderSecrets("SECRET_KEY=Zq3v9xR2mK8pL5tW1yB7nC4hD6fG0jA3sE9uI2oP", () => "fresh");
+  const seed = [
+    "SECRET_KEY=Zq3v9xR2mK8pL5tW1yB7nC4hD6fG0jA3sE9uI2oP",
+    "METRICS_TOKEN=Mt9Kq2Wm9Xr4Tz8Lb3Nc6Vd1",
+    "NOTIFICATION_INTERNAL_TOKEN=Nt9Kq2Wm9Xr4Tz8Lb3Nc6Vd1",
+  ].join("\n");
+  const { text, replaced } = replacePlaceholderSecrets(seed, () => "fresh");
 
   assert.deepEqual(replaced, ["BFF_SHARED_SECRET"]);
-  assert.equal(text, "SECRET_KEY=Zq3v9xR2mK8pL5tW1yB7nC4hD6fG0jA3sE9uI2oP\nBFF_SHARED_SECRET=fresh\n");
+  assert.equal(text, `${seed}\nBFF_SHARED_SECRET=fresh\n`);
   assert.equal(parseDotenv(text).BFF_SHARED_SECRET, "fresh");
 });

@@ -7,6 +7,11 @@ from __future__ import annotations
 
 import logging
 import logging.handlers
+import os
+
+# Disable asyncpg connection pooling during pytest runs so connections bound to
+# one test's event loop are never checked out by a later test's event loop.
+os.environ.setdefault("DB_DISABLE_POOL", "true")
 
 import pytest
 

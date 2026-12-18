@@ -10,11 +10,14 @@ import vn.uit.healthos.core.designsystem.component.GlassBanner
 import vn.uit.healthos.core.designsystem.component.GlassBannerTone
 import vn.uit.healthos.core.designsystem.component.GlassDialog
 import android.Manifest
+import android.app.Activity
 import android.app.NotificationManager
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.nfc.NfcAdapter
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -32,7 +35,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContactEmergency
+import androidx.compose.material.icons.rounded.Nfc
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Sos
@@ -41,31 +46,44 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import kotlinx.coroutines.launch
 import vn.uit.healthos.R
 import vn.uit.healthos.core.designsystem.component.AdaptiveColumns
 import vn.uit.healthos.core.designsystem.component.BentoCard
 import vn.uit.healthos.core.designsystem.component.DetailScaffold
+import vn.uit.healthos.core.designsystem.component.GlassSpinner
 import vn.uit.healthos.core.designsystem.component.PrimaryButton
 import vn.uit.healthos.core.designsystem.component.SecondaryButton
 import vn.uit.healthos.core.designsystem.component.SectionHeader
 import vn.uit.healthos.core.ui.asString
 import vn.uit.healthos.feature.safety.card.EmergencyCardActivity
+import vn.uit.healthos.feature.safety.card.NfcPayloadPolicy
+import vn.uit.healthos.feature.safety.card.NfcTagWriter
+import vn.uit.healthos.feature.safety.card.NfcWriteFailureReason
+import vn.uit.healthos.feature.safety.card.NfcWriteResult
 import vn.uit.healthos.feature.safety.card.QrGenerator
+import java.util.concurrent.atomic.AtomicBoolean
 
 @Composable
 fun SafetyScreen(
@@ -104,6 +122,17 @@ fun SafetyScreen(
             !context.isGranted(Manifest.permission.ACCESS_COARSE_LOCATION)
     }
     var fallNeedsNotifications by rememberSaveable { mutableStateOf(false) }
+    var nfcUnsupportedNotice by rememberSaveable { mutableStateOf(false) }
+    var nfcExpiredNotice by rememberSaveable { mutableStateOf(false) }
+    var showNfcDisabledDialog by rememberSaveable { mutableStateOf(false) }
+    var nfcWriteState by remember { mutableStateOf<NfcWriteDialogState>(NfcWriteDialogState.Closed) }
+
+    val canWriteNfc = remember(state.local.shareUrl, state.local.shareUrlExpiresAtMs, permissionRefresh) {
+        NfcPayloadPolicy.canEnableWriteButton(
+            shareUrl = state.local.shareUrl,
+            expiresAtMs = state.local.shareUrlExpiresAtMs,
+        )
+    }
 
     // A manual SOS is armed whatever the answer: without SMS it still emails, without location it omits the map link.
     val sosPermissionLauncher = rememberLauncherForActivityResult(
@@ -113,9 +142,10 @@ fun SafetyScreen(
         context.startActivity(SosCountdownActivity.manualSosIntent(context))
     }
 
-    // Fall detection needs notifications, otherwise a false alarm could not be cancelled; SMS/location only degrade it.
+    // Fall detection needs cancellable SOS alert notifications; SMS/location only degrade it.
     val enableFallDetection = {
-        val canNotify = NotificationManagerCompat.from(context).areNotificationsEnabled()
+        SosNotifications.ensureChannels(context)
+        val canNotify = SosNotifications.canDeliverFallAlert(context)
         fallNeedsNotifications = !canNotify
         if (canNotify) onToggleFallDetection(true)
     }
@@ -156,6 +186,39 @@ fun SafetyScreen(
                 }
             }
         }
+    }
+
+    if (showNfcDisabledDialog) {
+        GlassDialog(
+            onDismissRequest = { showNfcDisabledDialog = false },
+            title = stringResource(R.string.safety_nfc_disabled_title),
+            message = stringResource(R.string.safety_nfc_disabled_message),
+            dismissLabel = stringResource(R.string.action_cancel),
+            confirmLabel = stringResource(R.string.safety_nfc_open_settings),
+            onConfirm = {
+                showNfcDisabledDialog = false
+                val nfcSettings = Intent(Settings.ACTION_NFC_SETTINGS)
+                runCatching { context.startActivity(nfcSettings) }
+                    .onFailure {
+                        runCatching { context.startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS)) }
+                    }
+            },
+            icon = Icons.Rounded.Nfc,
+        )
+    }
+
+    if (nfcWriteState !is NfcWriteDialogState.Closed) {
+        NfcWriteTagDialog(
+            dialogState = nfcWriteState,
+            shareUrl = state.local.shareUrl,
+            expiresAtMs = state.local.shareUrlExpiresAtMs,
+            onStateChange = { nfcWriteState = it },
+            onNfcDisabledWhileOpen = {
+                nfcWriteState = NfcWriteDialogState.Closed
+                showNfcDisabledDialog = true
+            },
+            onDismiss = { nfcWriteState = NfcWriteDialogState.Closed },
+        )
     }
 
     DetailScaffold(
@@ -409,6 +472,47 @@ fun SafetyScreen(
                         )
                     }
 
+                    SecondaryButton(
+                        text = stringResource(R.string.safety_nfc_write_action),
+                        onClick = {
+                            nfcUnsupportedNotice = false
+                            nfcExpiredNotice = false
+                            val stillValid = NfcPayloadPolicy.canEnableWriteButton(
+                                shareUrl = state.local.shareUrl,
+                                expiresAtMs = state.local.shareUrlExpiresAtMs,
+                            )
+                            if (!stillValid) {
+                                nfcExpiredNotice = true
+                                return@SecondaryButton
+                            }
+                            val adapter = NfcAdapter.getDefaultAdapter(context)
+                            when {
+                                adapter == null -> nfcUnsupportedNotice = true
+                                !adapter.isEnabled -> showNfcDisabledDialog = true
+                                else -> nfcWriteState = NfcWriteDialogState.Waiting
+                            }
+                        },
+                        enabled = canWriteNfc,
+                        leadingIcon = Icons.Rounded.Nfc,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    if (nfcUnsupportedNotice) {
+                        GlassBanner(
+                            message = stringResource(R.string.safety_nfc_not_supported),
+                            tone = GlassBannerTone.Warning,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+
+                    if (nfcExpiredNotice) {
+                        GlassBanner(
+                            message = stringResource(R.string.safety_nfc_error_missing_or_expired),
+                            tone = GlassBannerTone.Warning,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -497,7 +601,7 @@ fun SafetyScreen(
 }
 
 /** Runtime permissions an SOS uses: SMS to contacts, location for the map link, notifications for the alert. */
-private fun sosPermissions(): Array<String> = buildList {
+internal fun sosPermissions(): Array<String> = buildList {
     add(Manifest.permission.SEND_SMS)
     add(Manifest.permission.ACCESS_FINE_LOCATION)
     add(Manifest.permission.ACCESS_COARSE_LOCATION)
@@ -520,4 +624,159 @@ private fun missingFieldLabel(field: String): String = when (field) {
     "chronic_conditions" -> stringResource(R.string.safety_missing_field_chronic_conditions)
     "medications" -> stringResource(R.string.safety_missing_field_medications)
     else -> field.replace('_', ' ')
+}
+
+private sealed interface NfcWriteDialogState {
+    data object Closed : NfcWriteDialogState
+    data object Waiting : NfcWriteDialogState
+    data object Writing : NfcWriteDialogState
+    data class Succeeded(val bytesWritten: Int) : NfcWriteDialogState
+    data class Error(val reason: NfcWriteFailureReason) : NfcWriteDialogState
+}
+
+@Composable
+private fun NfcWriteTagDialog(
+    dialogState: NfcWriteDialogState,
+    shareUrl: String?,
+    expiresAtMs: Long?,
+    onStateChange: (NfcWriteDialogState) -> Unit,
+    onNfcDisabledWhileOpen: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
+    val adapter = remember(context) { NfcAdapter.getDefaultAdapter(context) }
+    val haptics = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val writingGuard = remember { AtomicBoolean(false) }
+
+    val latestShareUrl by rememberUpdatedState(shareUrl)
+    val latestExpiresAtMs by rememberUpdatedState(expiresAtMs)
+    val latestOnStateChange by rememberUpdatedState(onStateChange)
+
+    var lifecycleResumed by remember { mutableStateOf(true) }
+    // Keep reader mode active during Writing so Android does not drop the NFC RF field mid-transfer;
+    // writingGuard prevents re-entrant writes, and reader mode disables on Succeeded, dismiss, or ON_PAUSE.
+    val shouldListen = lifecycleResumed && dialogState !is NfcWriteDialogState.Succeeded
+
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
+        lifecycleResumed = false
+        if (activity != null && adapter != null) {
+            runCatching { adapter.disableReaderMode(activity) }
+        }
+    }
+
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        lifecycleResumed = true
+        if (dialogState !is NfcWriteDialogState.Succeeded && adapter != null && !adapter.isEnabled) {
+            onNfcDisabledWhileOpen()
+        }
+    }
+
+    DisposableEffect(shouldListen, activity, adapter) {
+        if (shouldListen && activity != null && adapter != null && adapter.isEnabled) {
+            val callback = NfcAdapter.ReaderCallback { tag ->
+                if (!writingGuard.compareAndSet(false, true)) return@ReaderCallback
+                scope.launch {
+                    latestOnStateChange(NfcWriteDialogState.Writing)
+                    val result = NfcTagWriter.writeEmergencyUrl(
+                        tag = tag,
+                        shareUrl = latestShareUrl,
+                        expiresAtMs = latestExpiresAtMs,
+                    )
+                    when (result) {
+                        is NfcWriteResult.Success -> {
+                            runCatching { adapter.disableReaderMode(activity) }
+                            NfcTagWriter.triggerSuccessHaptic(context)
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            latestOnStateChange(NfcWriteDialogState.Succeeded(result.bytesWritten))
+                        }
+                        is NfcWriteResult.Failure -> {
+                            writingGuard.set(false)
+                            latestOnStateChange(NfcWriteDialogState.Error(result.reason))
+                        }
+                    }
+                }
+            }
+            runCatching {
+                adapter.enableReaderMode(
+                    activity,
+                    callback,
+                    NfcTagWriter.READER_MODE_FLAGS,
+                    null,
+                )
+            }
+        }
+        onDispose {
+            if (activity != null && adapter != null) {
+                runCatching { adapter.disableReaderMode(activity) }
+            }
+        }
+    }
+
+    val title = when (dialogState) {
+        is NfcWriteDialogState.Succeeded -> stringResource(R.string.safety_nfc_dialog_success_title)
+        else -> stringResource(R.string.safety_nfc_dialog_title)
+    }
+    val message = when (dialogState) {
+        NfcWriteDialogState.Waiting -> stringResource(R.string.safety_nfc_dialog_waiting)
+        NfcWriteDialogState.Writing -> stringResource(R.string.safety_nfc_dialog_writing)
+        is NfcWriteDialogState.Succeeded -> stringResource(
+            R.string.safety_nfc_dialog_success_message,
+            dialogState.bytesWritten,
+        )
+        is NfcWriteDialogState.Error -> nfcFailureMessage(dialogState.reason)
+        NfcWriteDialogState.Closed -> ""
+    }
+    val icon = when (dialogState) {
+        is NfcWriteDialogState.Succeeded -> Icons.Rounded.CheckCircle
+        is NfcWriteDialogState.Error -> Icons.Rounded.WarningAmber
+        else -> Icons.Rounded.Nfc
+    }
+    val confirmLabel = when (dialogState) {
+        is NfcWriteDialogState.Succeeded -> stringResource(R.string.action_close)
+        else -> stringResource(R.string.action_cancel)
+    }
+
+    GlassDialog(
+        onDismissRequest = onDismiss,
+        title = title,
+        message = message,
+        confirmLabel = confirmLabel,
+        onConfirm = onDismiss,
+        icon = icon,
+        dismissOnScrimClick = dialogState !is NfcWriteDialogState.Writing,
+    ) {
+        if (dialogState is NfcWriteDialogState.Waiting || dialogState is NfcWriteDialogState.Writing) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                GlassSpinner(size = 28.dp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun nfcFailureMessage(reason: NfcWriteFailureReason): String = when (reason) {
+    NfcWriteFailureReason.MissingUrl,
+    NfcWriteFailureReason.ExpiredUrl,
+    -> stringResource(R.string.safety_nfc_error_missing_or_expired)
+    NfcWriteFailureReason.InvalidUrl -> stringResource(R.string.safety_nfc_error_invalid_url)
+    NfcWriteFailureReason.UnsupportedTag -> stringResource(R.string.safety_nfc_error_unsupported)
+    NfcWriteFailureReason.ReadOnlyTag -> stringResource(R.string.safety_nfc_error_read_only)
+    is NfcWriteFailureReason.InsufficientCapacity -> stringResource(
+        R.string.safety_nfc_error_capacity,
+        reason.requiredBytes,
+        reason.availableBytes,
+    )
+    NfcWriteFailureReason.TagLost -> stringResource(R.string.safety_nfc_error_tag_lost)
+    NfcWriteFailureReason.IoError -> stringResource(R.string.safety_nfc_error_io)
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

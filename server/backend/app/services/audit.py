@@ -22,17 +22,12 @@ from app.services.security_logging import log_security_event
 
 
 def _client_ip(request: Optional[Request]) -> Optional[str]:
-    """Resolve client IP, honoring `X-Forwarded-For` if present.
-
-    Cloud setups put the real client behind a proxy; the BFF should already
-    forward it. We take the *first* (left-most) entry as the public client.
-    """
+    """Resolve client IP via the canonical trusted-proxy extractor."""
     if request is None:
         return None
-    fwd = request.headers.get("x-forwarded-for")
-    if fwd:
-        return fwd.split(",")[0].strip()
-    return request.client.host if request.client else None
+    from app.core.rate_limit import client_ip
+
+    return client_ip(request)
 
 
 def _user_agent(request: Optional[Request]) -> Optional[str]:

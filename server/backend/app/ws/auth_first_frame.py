@@ -21,10 +21,14 @@ from typing import Optional
 
 from fastapi import WebSocket
 from jose import JWTError
+from sqlalchemy import select
 
+from app.adapters.database import AsyncSessionLocal
 from app.adapters.redis_client import get_redis
 from app.core.config import settings
 from app.core.security import JWT_BLACKLIST_PREFIX, decode_token_with_type
+from app.models.core import User
+from app.services.account_status import is_active_ban
 
 _LOGGER = logging.getLogger("healthos.ws.auth")
 
@@ -34,6 +38,12 @@ AUTH_REJECTED_CLOSE_CODE = 4401
 
 def _ts_now() -> str:
     return datetime.datetime.now(datetime.timezone.utc).isoformat()
+
+
+async def _load_user_for_ws_auth(user_id: uuid.UUID) -> User | None:
+    async with AsyncSessionLocal() as db:
+        result = await db.execute(select(User).where(User.id == user_id))
+        return result.scalar_one_or_none()
 
 
 async def authenticate_first_frame(ws: WebSocket) -> Optional[uuid.UUID]:
@@ -109,6 +119,23 @@ async def authenticate_first_frame(ws: WebSocket) -> Optional[uuid.UUID]:
     except (JWTError, ValueError, TypeError):
         await _reject(ws, "AUTH_INVALID_TOKEN", "Invalid or expired ticket.")
         return None
+
+    user = await _load_user_for_ws_auth(user_id)
+    if user is None or user.deleted_at is not None or is_active_ban(user):
+        await _reject(ws, "AUTH_ACCOUNT_INACTIVE", "Account is not active.")
+        return None
+
+    invalidated_at = getattr(user, "tokens_invalidated_at", None)
+    if invalidated_at is not None:
+        iat_epoch = payload.get("iat")
+        cutoff_epoch = int(
+            invalidated_at.replace(
+                tzinfo=datetime.timezone.utc if invalidated_at.tzinfo is None else invalidated_at.tzinfo
+            ).timestamp()
+        )
+        if iat_epoch is not None and iat_epoch < cutoff_epoch:
+            await _reject(ws, "AUTH_TOKEN_REVOKED", "Session was revoked. Please sign in again.")
+            return None
 
     return user_id
 
