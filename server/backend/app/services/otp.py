@@ -25,6 +25,7 @@ def otp_expiry_time(ttl_seconds: int = OTP_TTL_SECONDS) -> datetime:
 
 
 async def cleanup_expired_otps(db: AsyncSession, email: str, purpose: str) -> None:
+    email = email.strip().lower()
     now = datetime.now(timezone.utc)
     await db.execute(
         delete(EmailOtp).where(
@@ -40,6 +41,7 @@ async def get_latest_active_otp(
     email: str,
     purpose: str,
 ) -> EmailOtp | None:
+    email = email.strip().lower()
     now = datetime.now(timezone.utc)
     result = await db.execute(
         select(EmailOtp)
@@ -61,6 +63,7 @@ async def create_otp_audit_record(
     raw_code: str,
     expires_at: datetime,
 ) -> EmailOtp:
+    email = email.strip().lower()
     record = EmailOtp(
         email=email,
         purpose=purpose,

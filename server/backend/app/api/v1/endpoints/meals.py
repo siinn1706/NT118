@@ -1,6 +1,7 @@
 """Meals endpoints."""
 from __future__ import annotations
 
+import asyncio
 import datetime
 import logging
 import uuid
@@ -287,27 +288,44 @@ async def create_meal(
                 _delete_meal_image_object(image_url)
                 raise _analysis_enqueue_error() from exc
 
-            enqueued_job_id = getattr(job, "id", None) or pre_job_id
-            stmt = (
-                update(Meal)
-                .where(Meal.id == meal.id, Meal.status == MealStatusEnum.PENDING)
-                .values(job_id=enqueued_job_id, status=MealStatusEnum.PROCESSING)
-            )
-            upd = await db.execute(stmt)
-            await db.commit()
-            if upd.rowcount:
-                meal.job_id = enqueued_job_id
-                meal.status = MealStatusEnum.PROCESSING
-            else:
-                refreshed = await meal_svc.get_meal_by_id(db, current_user.id, meal.id)
-                if refreshed is not None:
-                    meal = refreshed
             committed = True
+            meal_id = meal.id
+            enqueued_job_id = getattr(job, "id", None) or pre_job_id
+            fallback_meal_response = _to_meal_response(meal)
+            try:
+                stmt = (
+                    update(Meal)
+                    .where(Meal.id == meal_id, Meal.status == MealStatusEnum.PENDING)
+                    .values(job_id=enqueued_job_id, status=MealStatusEnum.PROCESSING)
+                )
+                upd = await db.execute(stmt)
+                await db.commit()
+                if upd.rowcount:
+                    meal.job_id = enqueued_job_id
+                    meal.status = MealStatusEnum.PROCESSING
+                    meal_response = _to_meal_response(meal)
+                else:
+                    refreshed = await meal_svc.get_meal_by_id(db, current_user.id, meal_id)
+                    if refreshed is not None:
+                        meal = refreshed
+                    meal_response = _to_meal_response(meal)
+            except Exception:
+                logger.warning(
+                    "Failed to update committed meal %s from PENDING to PROCESSING after enqueue",
+                    meal_id,
+                    exc_info=True,
+                )
+                try:
+                    await db.rollback()
+                except Exception:
+                    pass
+                meal_response = fallback_meal_response
         else:
             await db.commit()
             committed = True
+            meal_response = _to_meal_response(meal)
 
-        response = MealDataResponse(data=_to_meal_response(meal))
+        response = MealDataResponse(data=meal_response)
         if idem_key:
             # Cache the response envelope so subsequent retries with the same key
             # (within 24h, per api-conventions.md) collapse to this exact result.
@@ -408,7 +426,7 @@ async def get_meal_image(
         raise ApiException(status_code=status.HTTP_404_NOT_FOUND, code="NOT_FOUND", message="Meal image not found.")
     bucket, key = parsed
     try:
-        data, content_type = read_object_with_meta(bucket, key)
+        data, content_type = await asyncio.to_thread(read_object_with_meta, bucket, key)
     except FileNotFoundError as exc:
         raise ApiException(status_code=status.HTTP_404_NOT_FOUND, code="NOT_FOUND", message="Meal image object not found.") from exc
     except RuntimeError as exc:

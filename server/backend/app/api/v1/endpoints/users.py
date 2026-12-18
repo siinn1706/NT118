@@ -1,4 +1,5 @@
 """Users endpoints."""
+import asyncio
 import uuid
 from datetime import datetime, timezone
 from typing import Optional
@@ -444,7 +445,7 @@ async def soft_delete_account(
     if not user_has_password:
         if body.otp_code:
             otp_record = await get_latest_active_otp(
-                db=db, email=current_user.email, purpose="delete_account"
+                db=db, email=current_user.email.strip().lower(), purpose="delete_account"
             )
             if otp_record is None or otp_record.attempts_left <= 0:
                 raise ApiException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, code="OTP_INVALID", message="OTP expired or invalid.")
@@ -668,7 +669,7 @@ async def get_user_avatar(
 
     bucket, key = parsed
     try:
-        data, content_type = read_object_with_meta(bucket, key)
+        data, content_type = await asyncio.to_thread(read_object_with_meta, bucket, key)
     except FileNotFoundError as exc:
         raise ApiException(
             status_code=status.HTTP_404_NOT_FOUND,

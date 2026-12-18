@@ -129,11 +129,11 @@ async def compare_metrics_endpoint(
             code="INVALID_METRIC_TYPE",
             message=f"Unsupported metric type: {exc}",
         ) from exc
-    if not metric_types:
+    if not (2 <= len(metric_types) <= 4):
         raise ApiException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            code="INVALID_METRIC_TYPE",
-            message="At least one valid metric type is required.",
+            code="VALIDATION_ERROR",
+            message="Select between 2 and 4 valid metric types to compare.",
         )
     data = await health_metric_svc.compare_metrics(
         db, current_user.id, metric_types, date_from, date_to

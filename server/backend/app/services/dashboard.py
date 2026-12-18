@@ -41,7 +41,7 @@ def _resolve_tz(tzid: str | None) -> datetime.tzinfo:
         if candidate:
             try:
                 return ZoneInfo(candidate)
-            except ZoneInfoNotFoundError:
+            except (ZoneInfoNotFoundError, ValueError):
                 pass
     return datetime.timezone.utc
 
