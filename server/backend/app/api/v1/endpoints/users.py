@@ -3,7 +3,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Optional
 
-from fastapi import APIRouter, Depends, File, Request, UploadFile, status
+from fastapi import APIRouter, Depends, File, Request, Response, UploadFile, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -14,7 +14,13 @@ from redis.asyncio import Redis
 
 from app.adapters.database import get_db
 from app.adapters.redis_client import get_redis
-from app.adapters.storage import upload_file
+from app.adapters.storage import (
+    parse_owned_avatar_object,
+    parse_relative_avatar_proxy_user_id,
+    read_object_with_meta,
+    serialize_avatar_url,
+    upload_file,
+)
 from app.core.config import settings
 from app.core.security import (
     get_current_user,
@@ -38,10 +44,12 @@ from app.schemas.data_export import (
 )
 from app.services import account_deletion as deletion_svc
 from app.services import data_export as export_svc
+from app.services import rbac as rbac_svc
 from app.services.account_deletion import AlreadyPendingDeletion, IdentityCheckFailed
 from app.services.audit import audit
 from app.services.data_export import ExportRateLimited
 from app.services.security_logging import log_resource_access_denied
+from app.services.user_visibility import discoverable_user_clause
 from app.services.otp import (
     decrement_attempts,
     get_latest_active_otp,
@@ -95,7 +103,9 @@ def _to_current_user_response(current_user: User) -> CurrentUserResponse:
             email=current_user.email,
             username=current_user.username,
             display_name=current_user.display_name,
-            avatar_url=profile.avatar_url if profile is not None else None,
+            avatar_url=serialize_avatar_url(current_user.id, profile.avatar_url)
+            if profile is not None
+            else None,
             onboarding_status=current_user.onboarding_status,
             onboarding_completed_at=current_user.onboarding_completed_at.isoformat()
             if current_user.onboarding_completed_at
@@ -239,6 +249,19 @@ async def update_current_user_profile(
             setattr(profile, field, contacts)
         elif field == "medical_info":
             setattr(profile, field, _merge_medical_info(profile.medical_info, value))
+        elif field == "avatar_url" and isinstance(value, str):
+            proxy_uid = parse_relative_avatar_proxy_user_id(value)
+            if proxy_uid is not None:
+                if proxy_uid != str(current_user.id):
+                    raise ApiException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        code="INVALID_AVATAR_URL",
+                        message="avatar_url cannot reference another user's avatar.",
+                    )
+                # Preserve the stored MinIO backing URL when the client echoes
+                # back the serialized proxy path on a profile PATCH round-trip.
+                continue
+            setattr(profile, field, value)
         else:
             setattr(profile, field, value)
 
@@ -598,3 +621,73 @@ async def delete_onboarding_draft(
 ) -> None:
     await draft_svc.delete_draft(db, current_user.id)
     await db.commit()
+
+
+@router.get(
+    "/{user_id}/avatar",
+    responses={
+        200: {"content": {"image/jpeg": {}, "image/png": {}, "image/webp": {}}},
+        401: {"model": ErrorResponse},
+        404: {"model": ErrorResponse},
+        503: {"model": ErrorResponse},
+    },
+    summary="Stream a user's stored avatar image through the authenticated API.",
+)
+async def get_user_avatar(
+    user_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    """Serve an uploaded MinIO avatar for self, admins, or discoverable active users."""
+    is_self = current_user.id == user_id
+    is_admin = False
+    if not is_self:
+        is_admin = await rbac_svc.has_role(db, current_user.id, "admin") or await rbac_svc.has_permission(
+            db, current_user.id, "admin.users.read"
+        )
+
+    stmt = select(User).options(selectinload(User.profile)).where(User.id == user_id)
+    if not is_self and not is_admin:
+        stmt = stmt.where(discoverable_user_clause())
+
+    target_user = (await db.execute(stmt)).scalar_one_or_none()
+    if target_user is None or target_user.profile is None:
+        raise ApiException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="AVATAR_NOT_FOUND",
+            message="Avatar not found.",
+        )
+
+    parsed = parse_owned_avatar_object(user_id, target_user.profile.avatar_url)
+    if parsed is None:
+        raise ApiException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="AVATAR_NOT_FOUND",
+            message="Avatar not found.",
+        )
+
+    bucket, key = parsed
+    try:
+        data, content_type = read_object_with_meta(bucket, key)
+    except FileNotFoundError as exc:
+        raise ApiException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="AVATAR_NOT_FOUND",
+            message="Avatar object not found.",
+        ) from exc
+    except RuntimeError as exc:
+        raise ApiException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            code="STORAGE_UNAVAILABLE",
+            message="Avatar storage is temporarily unavailable.",
+        ) from exc
+
+    media_type = content_type if content_type in _ALLOWED_AVATAR_TYPES else "application/octet-stream"
+    return Response(
+        content=data,
+        media_type=media_type,
+        headers={
+            "Cache-Control": "private, max-age=86400",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )

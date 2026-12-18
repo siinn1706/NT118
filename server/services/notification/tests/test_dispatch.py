@@ -20,6 +20,40 @@ def _payload(**overrides):
     return data
 
 
+_TEST_TOKEN = "test-notification-internal-token-123456"
+_AUTH_HEADERS = {"X-Internal-Token": _TEST_TOKEN}
+
+
+def test_health_is_unauthenticated(monkeypatch):
+    monkeypatch.delenv("NOTIFICATION_INTERNAL_TOKEN", raising=False)
+    response = TestClient(app).get("/health")
+    assert response.status_code == 200
+    assert response.json()["status"] == "ok"
+
+
+def test_dispatch_fails_closed_503_when_token_not_configured(monkeypatch):
+    monkeypatch.delenv("NOTIFICATION_INTERNAL_TOKEN", raising=False)
+    response = TestClient(app).post("/dispatch", json=_payload(), headers=_AUTH_HEADERS)
+    assert response.status_code == 503
+    assert response.json()["detail"]["code"] == "INTERNAL_AUTH_NOT_CONFIGURED"
+
+
+def test_dispatch_rejects_missing_or_wrong_token(monkeypatch):
+    monkeypatch.setenv("NOTIFICATION_INTERNAL_TOKEN", _TEST_TOKEN)
+
+    missing = TestClient(app).post("/dispatch", json=_payload())
+    assert missing.status_code == 401
+    assert missing.json()["detail"]["code"] == "UNAUTHORIZED"
+
+    wrong = TestClient(app).post(
+        "/dispatch",
+        json=_payload(),
+        headers={"X-Internal-Token": "wrong-token"},
+    )
+    assert wrong.status_code == 401
+    assert wrong.json()["detail"]["code"] == "UNAUTHORIZED"
+
+
 def test_dispatch_sends_email_when_smtp_is_configured(monkeypatch):
     sent_messages = []
 
@@ -44,12 +78,13 @@ def test_dispatch_sends_email_when_smtp_is_configured(monkeypatch):
         def send_message(self, message):
             sent_messages.append(message)
 
+    monkeypatch.setenv("NOTIFICATION_INTERNAL_TOKEN", _TEST_TOKEN)
     monkeypatch.setenv("SMTP_HOST", "smtp.example.test")
     monkeypatch.setenv("SMTP_PORT", "2525")
     monkeypatch.setenv("SMTP_FROM", "noreply@example.test")
     monkeypatch.setattr("app.notification_dispatch_core.smtplib.SMTP", FakeSMTP)
 
-    response = TestClient(app).post("/dispatch", json=_payload())
+    response = TestClient(app).post("/dispatch", json=_payload(), headers=_AUTH_HEADERS)
 
     assert response.status_code == 200
     body = response.json()
@@ -59,18 +94,25 @@ def test_dispatch_sends_email_when_smtp_is_configured(monkeypatch):
     assert len(sent_messages) == 1
 
 
-def test_dispatch_rejects_invalid_payload():
+def test_dispatch_rejects_invalid_payload(monkeypatch):
+    monkeypatch.setenv("NOTIFICATION_INTERNAL_TOKEN", _TEST_TOKEN)
     response = TestClient(app).post(
         "/dispatch",
         json={"event_id": str(uuid.uuid4()), "channel": "email"},
+        headers=_AUTH_HEADERS,
     )
 
     assert response.status_code == 422
     assert response.json()["detail"]["code"] == "INVALID_ENVELOPE"
 
 
-def test_dispatch_skips_unsupported_channel():
-    response = TestClient(app).post("/dispatch", json=_payload(channel="pager"))
+def test_dispatch_skips_unsupported_channel(monkeypatch):
+    monkeypatch.setenv("NOTIFICATION_INTERNAL_TOKEN", _TEST_TOKEN)
+    response = TestClient(app).post(
+        "/dispatch",
+        json=_payload(channel="pager"),
+        headers=_AUTH_HEADERS,
+    )
 
     assert response.status_code == 200
     assert response.json() == {

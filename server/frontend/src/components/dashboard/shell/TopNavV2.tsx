@@ -34,6 +34,7 @@ import { CommandPalette } from "./CommandPalette";
 import { NotificationsPopover } from "./NotificationsPopover";
 import { routing } from "@/i18n/routing";
 import { track } from "@/lib/analytics";
+import { normalizeApiMediaUrl } from "@/lib/media-url";
 import { purgeAllUserScoped } from "@/lib/user-scoped-storage";
 
 interface TopNavV2Props {
@@ -230,7 +231,7 @@ export function TopNavV2({ userName, userAvatar, onOpenMobileNav }: TopNavV2Prop
               >
                 <Avatar className="size-6">
                   {userAvatar ? (
-                    <AvatarImage src={userAvatar} alt={displayName} />
+                    <AvatarImage src={normalizeApiMediaUrl(userAvatar)} alt={displayName} />
                   ) : null}
                   <AvatarFallback className="bg-primary text-primary-foreground text-[10px]">
                     <User className="size-3.5" aria-hidden="true" />

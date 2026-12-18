@@ -54,8 +54,8 @@ class IdempotencyResult:
     payload: Optional[dict[str, Any]] = None  # set when outcome == REPLAY
 
 
-def _key(key: str, scope: str) -> str:
-    return f"idem:{scope}:{key}"
+def _key(key: str, scope: str, user_id: uuid.UUID) -> str:
+    return f"idem:{scope}:{user_id}:{key}"
 
 
 def build_scoped_ingest_key(
@@ -77,28 +77,34 @@ def build_scoped_ingest_key(
     return f"{user_id}:{device_id}:{body_digest}"
 
 
-async def try_acquire(redis: Redis, key: str, scope: str) -> bool:
+async def try_acquire(redis: Redis, key: str, scope: str, *, user_id: uuid.UUID) -> bool:
     """Atomically claim the idempotency slot.
 
     Returns True if this is the first time we've seen this key for this scope
-    (caller should run the work and then call `store`). Returns False if the
-    slot is already taken — caller should call `replay` to fetch the cached
-    envelope (or, if still pending, decide whether to wait or 409).
+    and user (caller should run the work and then call `store`). Returns False
+    if the slot is already taken — caller should call `replay` to fetch the
+    cached envelope (or, if still pending, decide whether to wait or 409).
     """
-    storage_key = _key(key, scope)
+    storage_key = _key(key, scope, user_id)
     set_result = await redis.set(storage_key, PENDING_SENTINEL, nx=True, ex=PENDING_TTL_S)
     return bool(set_result)
 
 
-async def replay(redis: Redis, key: str, scope: str) -> Optional[dict[str, Any]]:
+async def replay(
+    redis: Redis,
+    key: str,
+    scope: str,
+    *,
+    user_id: uuid.UUID,
+) -> Optional[dict[str, Any]]:
     """Return the previously stored envelope, or None if not yet stored."""
-    raw = await redis.get(_key(key, scope))
+    raw = await redis.get(_key(key, scope, user_id))
     if raw is None or raw == PENDING_SENTINEL:
         return None
     try:
         return json.loads(raw)
     except json.JSONDecodeError:
-        logger.warning("Corrupted idempotency entry for %s/%s; discarding", scope, key)
+        logger.warning("Corrupted idempotency entry for %s/%s/%s; discarding", scope, user_id, key)
         return None
 
 
@@ -107,15 +113,17 @@ async def store(
     key: str,
     scope: str,
     payload: dict[str, Any],
+    *,
+    user_id: uuid.UUID,
     ttl_s: int = DEFAULT_TTL_S,
 ) -> None:
     """Persist the response envelope under the idempotency key for `ttl_s`."""
-    await redis.set(_key(key, scope), json.dumps(payload), ex=ttl_s)
+    await redis.set(_key(key, scope, user_id), json.dumps(payload), ex=ttl_s)
 
 
-async def release(redis: Redis, key: str, scope: str) -> None:
+async def release(redis: Redis, key: str, scope: str, *, user_id: uuid.UUID) -> None:
     """Drop a pending claim (e.g. when the work failed and we want a retry)."""
-    await redis.delete(_key(key, scope))
+    await redis.delete(_key(key, scope, user_id))
 
 
 async def acquire_or_wait(
@@ -123,6 +131,7 @@ async def acquire_or_wait(
     key: str,
     scope: str,
     *,
+    user_id: uuid.UUID,
     wait_s: float = _DEFAULT_WAIT_S,
     poll_interval_s: float = _POLL_INTERVAL_S,
 ) -> IdempotencyResult:
@@ -130,7 +139,7 @@ async def acquire_or_wait(
 
     Resolves the three possible states in one call:
       * OWN     — this caller acquired the slot; perform the work, then
-                  call `store(redis, key, scope, envelope)`.
+                  call `store(redis, key, scope, envelope, user_id=...)`.
       * REPLAY  — a previous successful response is in the cache; return
                   `result.payload` verbatim.
       * CONFLICT — another caller has been holding the slot for longer than
@@ -139,19 +148,19 @@ async def acquire_or_wait(
                   pending TTL on the slot will expire on its own.
     """
     # 1. Already-stored response? Return it.
-    cached = await replay(redis, key, scope)
+    cached = await replay(redis, key, scope, user_id=user_id)
     if cached is not None:
         return IdempotencyResult(IdempotencyOutcome.REPLAY, payload=cached)
 
     # 2. Try to acquire the slot ourselves.
-    if await try_acquire(redis, key, scope):
+    if await try_acquire(redis, key, scope, user_id=user_id):
         return IdempotencyResult(IdempotencyOutcome.OWN)
 
     # 3. Slot is taken — poll until the peer stores its envelope or we time out.
     deadline = asyncio.get_event_loop().time() + wait_s
     while asyncio.get_event_loop().time() < deadline:
         await asyncio.sleep(poll_interval_s)
-        cached = await replay(redis, key, scope)
+        cached = await replay(redis, key, scope, user_id=user_id)
         if cached is not None:
             return IdempotencyResult(IdempotencyOutcome.REPLAY, payload=cached)
 

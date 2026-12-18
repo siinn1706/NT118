@@ -81,23 +81,35 @@ def _coerce_to_jsonable(value):
 
 
 async def _build_snapshot_async(user_id: uuid.UUID, period: str) -> dict[str, Any]:
-    """Run the async `get_health_report` against a fresh session.
+    """Run the async `get_health_report` against a fresh NullPool session.
 
-    Called from the sync Celery worker via `asyncio.run`. The async session
-    is opened inside this coroutine so its event loop matches `asyncio.run`'s.
+    Called from the sync Celery worker via `asyncio.run`. Using a per-call
+    NullPool engine ensures asyncpg connections are never cached across
+    closed event loops between tasks/retries in a prefork worker.
     """
     from app.services import insights as insight_svc
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
     from sqlalchemy.orm import selectinload
+    from sqlalchemy.pool import NullPool
 
-    async with AsyncSessionLocal() as db:
-        result = await db.execute(
-            select(User).options(selectinload(User.profile)).where(User.id == user_id)
-        )
-        user = result.scalar_one_or_none()
-        if user is None:
-            raise RuntimeError(f"User {user_id} not found while building report snapshot")
-        snapshot = await insight_svc.get_health_report(db, user, period)
-        return _coerce_to_jsonable(snapshot)
+    task_engine = create_async_engine(
+        settings.database_url,
+        poolclass=NullPool,
+        hide_parameters=True,
+    )
+    task_session_factory = async_sessionmaker(task_engine, expire_on_commit=False)
+    try:
+        async with task_session_factory() as db:
+            result = await db.execute(
+                select(User).options(selectinload(User.profile)).where(User.id == user_id)
+            )
+            user = result.scalar_one_or_none()
+            if user is None:
+                raise RuntimeError(f"User {user_id} not found while building report snapshot")
+            snapshot = await insight_svc.get_health_report(db, user, period)
+            return _coerce_to_jsonable(snapshot)
+    finally:
+        await task_engine.dispose()
 
 
 @celery_app.task(name="app.tasks.report_pdf.render_health_report_pdf", bind=True, max_retries=2)

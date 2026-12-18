@@ -207,10 +207,9 @@ def truncate_ip(ip: Optional[str]) -> Optional[str]:
 def _client_ip_from_request(request: Optional[Request]) -> Optional[str]:
     if request is None:
         return None
-    fwd = request.headers.get("x-forwarded-for")
-    if fwd:
-        return fwd.split(",")[0].strip()
-    return request.client.host if request.client else None
+    from app.core.rate_limit import client_ip
+
+    return client_ip(request)
 
 
 def _user_agent_from_request(request: Optional[Request]) -> Optional[str]:

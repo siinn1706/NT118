@@ -7,8 +7,12 @@ shared by the prescription, export, and PDF pipelines.
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import logging
+import re
+import uuid
 from typing import Optional
+from urllib.parse import urlparse
 
 import boto3
 from botocore.client import Config
@@ -54,7 +58,7 @@ def get_storage_client():
     """Return a boto3 S3 client pointed at MinIO (local) or S3 (prod)."""
     return boto3.client(
         "s3",
-        endpoint_url=settings.storage_endpoint if not settings.storage_use_ssl else None,
+        endpoint_url=settings.storage_endpoint or None,
         aws_access_key_id=settings.storage_access_key,
         aws_secret_access_key=settings.storage_secret_key,
         config=Config(signature_version="s3v4"),
@@ -177,6 +181,176 @@ def delete_object(bucket: str, key: str) -> None:
     except Exception:
         logger.exception("Failed to delete %s/%s", bucket, key)
         raise
+
+
+def read_object_with_meta(bucket: str, key: str) -> tuple[bytes, str]:
+    """Read an object's raw bytes and Content-Type from object storage.
+
+    Raises FileNotFoundError when the object or bucket does not exist, and
+    RuntimeError on other storage transport/backend failures.
+    """
+    client = get_storage_client()
+    try:
+        response = client.get_object(Bucket=bucket, Key=key)
+        body = response["Body"]
+        try:
+            data = body.read()
+        finally:
+            close = getattr(body, "close", None)
+            if callable(close):
+                close()
+        content_type = str(response.get("ContentType") or "application/octet-stream")
+        return data, content_type
+    except ClientError as exc:
+        if _client_error_code(exc) in {"NoSuchKey", "NoSuchBucket", "404", "NotFound"}:
+            raise FileNotFoundError(f"Object not found: {bucket}/{key}") from exc
+        logger.exception("Failed to read %s/%s", bucket, key)
+        raise RuntimeError(f"Storage read failed: {exc}") from exc
+    except Exception as exc:
+        logger.exception("Failed to read %s/%s", bucket, key)
+        raise RuntimeError(f"Storage read failed: {exc}") from exc
+
+
+_RELATIVE_AVATAR_PROXY_RE = re.compile(
+    r"^/v1/users/([0-9a-fA-F-]{36})/avatar(?:\?v=[0-9a-fA-F]{1,64})?$"
+)
+
+
+def is_safe_storage_key(key: str | None) -> bool:
+    """Reject traversal, NUL bytes, backslashes, or leading slashes in object keys."""
+    if not key or key.startswith("/"):
+        return False
+    if ".." in key or "\\" in key or "\x00" in key:
+        return False
+    return True
+
+
+def parse_relative_avatar_proxy_user_id(url: str | None) -> str | None:
+    """Return the embedded user UUID string when *url* is a relative avatar proxy path."""
+    if not url:
+        return None
+    match = _RELATIVE_AVATAR_PROXY_RE.fullmatch(url.strip())
+    if not match:
+        return None
+    try:
+        return str(uuid.UUID(match.group(1)))
+    except ValueError:
+        return None
+
+
+def is_disallowed_avatar_host(url: str) -> bool:
+    """Return True if *url* targets internal storage, loopback, or private hosts."""
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").strip().lower().rstrip(".")
+    if not host:
+        return True
+
+    storage_host = (urlparse(settings.storage_endpoint or "").hostname or "").strip().lower().rstrip(".")
+    if storage_host and host == storage_host:
+        return True
+
+    if host in {"localhost", "localhost.localdomain"}:
+        return True
+    if host.endswith(".localhost") or host.endswith(".local") or host.endswith(".internal"):
+        return True
+
+    try:
+        addr = ipaddress.ip_address(host)
+    except ValueError:
+        # Single-label hostnames (e.g. Docker service names: minio, core-be, redis)
+        if "." not in host:
+            return True
+        return False
+
+    return bool(
+        addr.is_private
+        or addr.is_loopback
+        or addr.is_link_local
+        or addr.is_reserved
+        or addr.is_multicast
+        or addr.is_unspecified
+    )
+
+
+def parse_owned_avatar_object(
+    user_id: uuid.UUID | str,
+    stored_url: str | None,
+) -> tuple[str, str] | None:
+    """Validate that *stored_url* points to *user_id*'s own avatar object in MinIO.
+
+    Strictly locks reads to `bucket == settings.storage_bucket_meals` and key
+    `^profile-avatars/{user_id}/[0-9a-fA-F-]+\\.(jpg|jpeg|png|webp)$`.
+    """
+    parsed = storage_url_to_bucket_key(stored_url)
+    if parsed is None:
+        return None
+    bucket, key = parsed
+    if bucket != settings.storage_bucket_meals:
+        return None
+    if not is_safe_storage_key(key):
+        return None
+    pattern = rf"^profile-avatars/{re.escape(str(user_id))}/[0-9a-fA-F-]+\.(jpg|jpeg|png|webp)$"
+    if not re.fullmatch(pattern, key):
+        return None
+    return bucket, key
+
+
+def parse_owned_meal_object(
+    user_id: uuid.UUID | str,
+    stored_url: str | None,
+) -> tuple[str, str] | None:
+    """Validate that *stored_url* points to *user_id*'s own meal image object in MinIO."""
+    parsed = storage_url_to_bucket_key(stored_url)
+    if parsed is None:
+        return None
+    bucket, key = parsed
+    if bucket != settings.storage_bucket_meals:
+        return None
+    if not is_safe_storage_key(key):
+        return None
+    pattern = rf"^{re.escape(str(user_id))}/[0-9a-fA-F-]+\.(jpg|jpeg|png|webp|gif)$"
+    if not re.fullmatch(pattern, key):
+        return None
+    return bucket, key
+
+
+def serialize_avatar_url(
+    user_id: uuid.UUID | str,
+    stored_url: str | None,
+) -> str | None:
+    """Serialize a user's stored avatar URL for API responses.
+
+    MinIO-backed avatars belonging to *user_id* become an authenticated relative
+    proxy URL with a short key-derived version hash for cache busting:
+    ``/v1/users/{user_id}/avatar?v=<hash>``.
+    Any other internal storage URL is suppressed (returns ``None``).
+    External OAuth ``https://`` URLs are returned unchanged.
+    """
+    if not stored_url:
+        return None
+    s = stored_url.strip()
+    if not s:
+        return None
+
+    owned = parse_owned_avatar_object(user_id, s)
+    if owned is not None:
+        _, key = owned
+        version = hashlib.sha256(key.encode("utf-8")).hexdigest()[:12]
+        return f"/v1/users/{user_id}/avatar?v={version}"
+
+    if storage_url_to_bucket_key(s) is not None:
+        return None
+
+    if s.startswith("/"):
+        matched_uid = parse_relative_avatar_proxy_user_id(s)
+        if matched_uid and matched_uid.lower() == str(user_id).lower():
+            return s
+        return None
+
+    if is_disallowed_avatar_host(s):
+        return None
+
+    return s
 
 
 def sha256_hex(file_bytes: bytes) -> str:

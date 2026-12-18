@@ -605,7 +605,11 @@ async def accept_conversation(
 @router.post(
     "/conversations/{conversation_id}/reject",
     status_code=status.HTTP_204_NO_CONTENT,
-    responses={400: {"model": ErrorResponse}, 401: {"model": ErrorResponse}},
+    responses={
+        400: {"model": ErrorResponse},
+        401: {"model": ErrorResponse},
+        403: {"model": ErrorResponse},
+    },
     summary="Reject a pending conversation request",
 )
 async def reject_conversation(
@@ -615,6 +619,8 @@ async def reject_conversation(
 ) -> None:
     try:
         await chat_svc.reject_conversation(db, conversation_id, current_user.id)
+    except PermissionError as exc:
+        raise _http_error(403, "CHAT_FORBIDDEN", str(exc))
     except ValueError as exc:
         raise _http_error(400, "CHAT_ERROR", str(exc))
     await db.commit()

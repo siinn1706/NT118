@@ -9,12 +9,18 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, File, Form, Query, Request, Response, UploadFile, status
 from pydantic import BaseModel
 from redis.asyncio import Redis
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.database import get_db
 from app.adapters.redis_client import get_redis
-from app.adapters.storage import delete_object, presign_storage_url, storage_url_to_bucket_key, upload_file
+from app.adapters.storage import (
+    delete_object,
+    parse_owned_meal_object,
+    read_object_with_meta,
+    storage_url_to_bucket_key,
+    upload_file,
+)
 from app.core.config import settings
 from app.core.security import get_current_user
 from app.exceptions import ApiException
@@ -49,6 +55,26 @@ logger = logging.getLogger(__name__)
 
 _MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MiB
 _ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
+_MAX_MEAL_DATE_RANGE_DAYS = 366
+
+
+def _validate_date_range(
+    date_from: datetime.date | None,
+    date_to: datetime.date | None,
+) -> None:
+    if date_from is not None and date_to is not None:
+        if date_from > date_to:
+            raise ApiException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                code="INVALID_DATE_RANGE",
+                message="date_from must be on or before date_to.",
+            )
+        if (date_to - date_from).days > _MAX_MEAL_DATE_RANGE_DAYS:
+            raise ApiException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                code="DATE_RANGE_TOO_LARGE",
+                message=f"Date range cannot exceed {_MAX_MEAL_DATE_RANGE_DAYS} days.",
+            )
 
 
 def _bad_request(message: str) -> ApiException:
@@ -70,7 +96,7 @@ def _analysis_enqueue_error() -> ApiException:
 def _to_meal_response(meal: Meal) -> MealResponse:
     response = MealResponse.model_validate(meal)
     if response.image_url:
-        response.image_url = presign_storage_url(response.image_url)
+        response.image_url = f"/v1/meals/{meal.id}/image"
     return response
 
 
@@ -120,7 +146,7 @@ async def list_meals(
     date_from: datetime.date | None = None,
     date_to: datetime.date | None = None,
 ) -> MealListResponse:
-
+    _validate_date_range(date_from, date_to)
     meals, total = await meal_svc.list_meals(
         db=db,
         user_id=current_user.id,
@@ -160,7 +186,9 @@ async def create_meal(
     idem_key = request.headers.get("idempotency-key") or request.headers.get("Idempotency-Key")
     idem_scope = "meals.create"
     if idem_key:
-        idem_result = await idem_svc.acquire_or_wait(redis, idem_key, idem_scope)
+        idem_result = await idem_svc.acquire_or_wait(
+            redis, idem_key, idem_scope, user_id=current_user.id
+        )
         record_idempotency_outcome(idem_scope, idem_result.outcome.value)
         if idem_result.outcome == IdempotencyOutcome.REPLAY and idem_result.payload is not None:
             return MealDataResponse.model_validate(idem_result.payload)
@@ -218,6 +246,7 @@ async def create_meal(
         # Handle image upload
         if image and image.filename:
             image_bytes, content_type, file_ext = await _read_validated_meal_image(image)
+            await assert_ai_worker_ready_for_meal_analysis()
             key = f"{current_user.id}/{uuid.uuid4()}.{file_ext}"
             image_url = upload_file(
                 bucket=settings.storage_bucket_meals,
@@ -227,6 +256,7 @@ async def create_meal(
             )
 
         # Create meal first
+        pre_job_id = str(uuid.uuid4()) if image_url else None
         meal = await meal_svc.create_meal(
             db=db,
             user_id=current_user.id,
@@ -234,50 +264,67 @@ async def create_meal(
             logged_at=logged_at,
             image_url=image_url,
             job_id=None,
-            nutrition_result=nutrition_result,
+            nutrition_result=multipart_notes if image_url else nutrition_result,
         )
 
-        # If image was uploaded, trigger async analysis after meal is created
+        # If image was uploaded, commit PENDING meal BEFORE enqueuing Celery so
+        # a fast worker can never read an uncommitted row (RT#9).
         if image_url:
-            await assert_ai_worker_ready_for_meal_analysis()
+            meal.status = MealStatusEnum.PENDING
+            meal.job_id = pre_job_id
+            await db.commit()
             try:
-                job = analyze_meal_image.delay(str(meal.id), image_url)
+                job = analyze_meal_image.apply_async(
+                    args=(str(meal.id), image_url),
+                    task_id=pre_job_id,
+                )
             except Exception as exc:
+                try:
+                    await db.execute(delete(Meal).where(Meal.id == meal.id))
+                    await db.commit()
+                except Exception:
+                    logger.warning("Failed to roll back committed PENDING meal %s after enqueue error", meal.id, exc_info=True)
+                _delete_meal_image_object(image_url)
                 raise _analysis_enqueue_error() from exc
 
-            update_values = {
-                "job_id": job.id,
-                "status": MealStatusEnum.PROCESSING,
-            }
-            if multipart_notes is not None:
-                update_values["nutrition_result"] = multipart_notes
-
+            enqueued_job_id = getattr(job, "id", None) or pre_job_id
             stmt = (
                 update(Meal)
-                .where(Meal.id == meal.id)
-                .values(**update_values)
+                .where(Meal.id == meal.id, Meal.status == MealStatusEnum.PENDING)
+                .values(job_id=enqueued_job_id, status=MealStatusEnum.PROCESSING)
             )
-            await db.execute(stmt)
-            meal.job_id = job.id
-            meal.status = MealStatusEnum.PROCESSING
-            if multipart_notes is not None:
-                meal.nutrition_result = multipart_notes
-
-        await db.commit()
-        committed = True
+            upd = await db.execute(stmt)
+            await db.commit()
+            if upd.rowcount:
+                meal.job_id = enqueued_job_id
+                meal.status = MealStatusEnum.PROCESSING
+            else:
+                refreshed = await meal_svc.get_meal_by_id(db, current_user.id, meal.id)
+                if refreshed is not None:
+                    meal = refreshed
+            committed = True
+        else:
+            await db.commit()
+            committed = True
 
         response = MealDataResponse(data=_to_meal_response(meal))
         if idem_key:
             # Cache the response envelope so subsequent retries with the same key
             # (within 24h, per api-conventions.md) collapse to this exact result.
-            await idem_svc.store(redis, idem_key, idem_scope, response.model_dump(mode="json"))
+            await idem_svc.store(
+                redis,
+                idem_key,
+                idem_scope,
+                response.model_dump(mode="json"),
+                user_id=current_user.id,
+            )
         return response
     except Exception:
         # Release the idempotency slot so the next retry isn't permanently
         # stuck waiting on a pending marker that will never become an envelope.
         if idem_key and not committed:
             try:
-                await idem_svc.release(redis, idem_key, idem_scope)
+                await idem_svc.release(redis, idem_key, idem_scope, user_id=current_user.id)
             except Exception:
                 pass
         raise
@@ -302,6 +349,8 @@ async def get_calories_summary(
 ) -> DataResponse[list[CalorieSummaryPoint]]:
     """Returns daily calorie totals for a date range."""
     from sqlalchemy import and_
+
+    _validate_date_range(date_from, date_to)
 
     start_dt = datetime.datetime.combine(date_from, datetime.time.min, tzinfo=datetime.timezone.utc)
     end_dt = datetime.datetime.combine(date_to, datetime.time.max, tzinfo=datetime.timezone.utc)
@@ -333,6 +382,50 @@ async def get_calories_summary(
             )
             for r in rows
         ]
+    )
+
+
+@router.get(
+    "/{meal_id}/image",
+    responses={
+        200: {"content": {"image/jpeg": {}, "image/png": {}, "image/webp": {}, "image/gif": {}}},
+        401: {"model": ErrorResponse},
+        404: {"model": ErrorResponse},
+        503: {"model": ErrorResponse},
+    },
+    summary="Stream an owned meal's stored image through the authenticated API",
+)
+async def get_meal_image(
+    meal_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> Response:
+    meal = await meal_svc.get_meal_by_id(db, current_user.id, meal_id)
+    if meal is None or not meal.image_url:
+        raise ApiException(status_code=status.HTTP_404_NOT_FOUND, code="NOT_FOUND", message="Meal image not found.")
+    parsed = parse_owned_meal_object(current_user.id, meal.image_url)
+    if parsed is None:
+        raise ApiException(status_code=status.HTTP_404_NOT_FOUND, code="NOT_FOUND", message="Meal image not found.")
+    bucket, key = parsed
+    try:
+        data, content_type = read_object_with_meta(bucket, key)
+    except FileNotFoundError as exc:
+        raise ApiException(status_code=status.HTTP_404_NOT_FOUND, code="NOT_FOUND", message="Meal image object not found.") from exc
+    except RuntimeError as exc:
+        raise ApiException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            code="STORAGE_UNAVAILABLE",
+            message="Meal image storage is temporarily unavailable.",
+        ) from exc
+
+    media_type = content_type if content_type in _ALLOWED_IMAGE_TYPES else "application/octet-stream"
+    return Response(
+        content=data,
+        media_type=media_type,
+        headers={
+            "Cache-Control": "private, max-age=86400",
+            "X-Content-Type-Options": "nosniff",
+        },
     )
 
 
@@ -463,6 +556,7 @@ async def analyze_meal_photo(
 
     meal_name = (name or "").strip() or "Photo meal"
     image_bytes, content_type, file_ext = await _read_validated_meal_image(image)
+    await assert_ai_worker_ready_for_meal_analysis()
     key = f"{current_user.id}/{uuid.uuid4()}.{file_ext}"
     image_url = upload_file(
         bucket=settings.storage_bucket_meals,
@@ -471,7 +565,8 @@ async def analyze_meal_photo(
         content_type=content_type,
     )
 
-    # Create meal record
+    # Create and commit PENDING meal BEFORE enqueuing Celery (RT#9)
+    pre_job_id = str(uuid.uuid4())
     meal = await meal_svc.create_meal(
         db=db,
         user_id=current_user.id,
@@ -479,26 +574,39 @@ async def analyze_meal_photo(
         logged_at=datetime.datetime.now(datetime.timezone.utc),
         image_url=image_url,
     )
-
-    # Trigger async analysis
-    await assert_ai_worker_ready_for_meal_analysis()
-    try:
-        job = analyze_meal_image.delay(str(meal.id), image_url)
-    except Exception as exc:
-        raise _analysis_enqueue_error() from exc
-
-    # Update meal with job_id
-    stmt = (
-        update(Meal)
-        .where(Meal.id == meal.id)
-        .values(job_id=job.id, status=MealStatusEnum.PROCESSING)
-    )
-    await db.execute(stmt)
-    meal.job_id = job.id
-    meal.status = MealStatusEnum.PROCESSING
+    meal.status = MealStatusEnum.PENDING
+    meal.job_id = pre_job_id
     await db.commit()
 
-    return AnalysisJobResponse(job_id=job.id, status="processing", meal_id=meal.id)
+    # Trigger async analysis
+    try:
+        job = analyze_meal_image.apply_async(
+            args=(str(meal.id), image_url),
+            task_id=pre_job_id,
+        )
+    except Exception as exc:
+        try:
+            await db.execute(delete(Meal).where(Meal.id == meal.id))
+            await db.commit()
+        except Exception:
+            logger.warning("Failed to roll back committed PENDING meal %s after enqueue error", meal.id, exc_info=True)
+        _delete_meal_image_object(image_url)
+        raise _analysis_enqueue_error() from exc
+
+    enqueued_job_id = getattr(job, "id", None) or pre_job_id
+    # Guard status transition so a fast worker's ANALYZED write is never clobbered
+    stmt = (
+        update(Meal)
+        .where(Meal.id == meal.id, Meal.status == MealStatusEnum.PENDING)
+        .values(job_id=enqueued_job_id, status=MealStatusEnum.PROCESSING)
+    )
+    upd = await db.execute(stmt)
+    await db.commit()
+    if upd.rowcount:
+        meal.job_id = enqueued_job_id
+        meal.status = MealStatusEnum.PROCESSING
+
+    return AnalysisJobResponse(job_id=enqueued_job_id, status="processing", meal_id=meal.id)
 
 
 @router.get(

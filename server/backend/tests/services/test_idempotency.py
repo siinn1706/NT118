@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import uuid
 
 import pytest
 
@@ -37,20 +38,36 @@ class _FakeRedis:
 @pytest.mark.asyncio
 async def test_acquire_or_wait_returns_own_for_first_caller():
     redis = _FakeRedis()
-    result = await acquire_or_wait(redis, "key-1", "meals.create")
+    user_id = uuid.uuid4()
+    result = await acquire_or_wait(redis, "key-1", "meals.create", user_id=user_id)
     assert result.outcome is IdempotencyOutcome.OWN
     assert result.payload is None
-    assert redis.values["idem:meals.create:key-1"] == PENDING_SENTINEL
+    assert redis.values[f"idem:meals.create:{user_id}:key-1"] == PENDING_SENTINEL
 
 
 @pytest.mark.asyncio
 async def test_acquire_or_wait_returns_replay_when_envelope_already_stored():
     redis = _FakeRedis()
+    user_id = uuid.uuid4()
     envelope = {"data": {"id": "abc"}}
-    await store(redis, "key-1", "meals.create", envelope)
-    result = await acquire_or_wait(redis, "key-1", "meals.create")
+    await store(redis, "key-1", "meals.create", envelope, user_id=user_id)
+    result = await acquire_or_wait(redis, "key-1", "meals.create", user_id=user_id)
     assert result.outcome is IdempotencyOutcome.REPLAY
     assert result.payload == envelope
+
+
+@pytest.mark.asyncio
+async def test_acquire_or_wait_isolates_different_users_with_same_key():
+    redis = _FakeRedis()
+    user_a = uuid.uuid4()
+    user_b = uuid.uuid4()
+    await store(redis, "shared-key", "meals.create", {"data": {"owner": "a"}}, user_id=user_a)
+
+    result_b = await acquire_or_wait(redis, "shared-key", "meals.create", user_id=user_b)
+    assert result_b.outcome is IdempotencyOutcome.OWN
+    assert result_b.payload is None
+    assert f"idem:meals.create:{user_a}:shared-key" in redis.values
+    assert f"idem:meals.create:{user_b}:shared-key" in redis.values
 
 
 @pytest.mark.asyncio
@@ -59,20 +76,21 @@ async def test_acquire_or_wait_two_concurrent_callers_one_owns_other_replays():
     With `acquire_or_wait`, only the OWN caller does the work; the second
     caller waits and gets the cached envelope back."""
     redis = _FakeRedis()
+    user_id = uuid.uuid4()
     envelope = {"data": {"id": "deadbeef"}}
 
     async def worker_a():
-        result = await acquire_or_wait(redis, "race-key", "meals.create")
+        result = await acquire_or_wait(redis, "race-key", "meals.create", user_id=user_id)
         if result.outcome is IdempotencyOutcome.OWN:
             # Simulate doing the work then storing the envelope.
             await asyncio.sleep(0.05)
-            await store(redis, "race-key", "meals.create", envelope)
+            await store(redis, "race-key", "meals.create", envelope, user_id=user_id)
         return result.outcome
 
     async def worker_b():
         # Slight delay so worker_a wins the SETNX; then b polls for the result.
         await asyncio.sleep(0.01)
-        result = await acquire_or_wait(redis, "race-key", "meals.create")
+        result = await acquire_or_wait(redis, "race-key", "meals.create", user_id=user_id)
         return result
 
     a_outcome, b_result = await asyncio.gather(worker_a(), worker_b())
@@ -87,12 +105,14 @@ async def test_acquire_or_wait_returns_conflict_when_peer_never_completes():
     After `wait_s`, we surface CONFLICT so the caller can return 409 instead
     of hanging the user's request indefinitely."""
     redis = _FakeRedis()
+    user_id = uuid.uuid4()
     # Pre-set the slot to pending — simulates a peer that already won SETNX.
-    await try_acquire(redis, "stuck-key", "meals.create")
+    await try_acquire(redis, "stuck-key", "meals.create", user_id=user_id)
     result = await acquire_or_wait(
         redis,
         "stuck-key",
         "meals.create",
+        user_id=user_id,
         wait_s=0.1,
         poll_interval_s=0.02,
     )
@@ -103,8 +123,9 @@ async def test_acquire_or_wait_returns_conflict_when_peer_never_completes():
 async def test_replay_skips_pending_sentinel():
     """`replay` must not return the in-flight sentinel as a real envelope."""
     redis = _FakeRedis()
-    await try_acquire(redis, "k", "scope")
-    assert await replay(redis, "k", "scope") is None
+    user_id = uuid.uuid4()
+    await try_acquire(redis, "k", "scope", user_id=user_id)
+    assert await replay(redis, "k", "scope", user_id=user_id) is None
 
 
 # ── fix 7: scoped ingest idempotency key ────────────────────────────

@@ -22,6 +22,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.adapters.storage import serialize_avatar_url
 from app.exceptions import ApiException
 from app.models.core import (
     Conversation,
@@ -102,7 +103,7 @@ def _user_dto(user: User, presence: dict[str, bool] | None = None) -> FriendUser
         id=user.id,
         username=user.username,
         display_name=user.display_name,
-        avatar_url=profile.avatar_url if profile else None,
+        avatar_url=serialize_avatar_url(user.id, profile.avatar_url) if profile else None,
         is_online=bool((presence or {}).get(str(user.id), False)),
     )
 
@@ -338,7 +339,7 @@ async def search_users(
                 id=user.id,
                 username=user.username,
                 display_name=user.display_name,
-                avatar_url=profile.avatar_url if profile else None,
+                avatar_url=serialize_avatar_url(user.id, profile.avatar_url) if profile else None,
                 friendship_status=rel_status,
                 request_id=request_id,
             )

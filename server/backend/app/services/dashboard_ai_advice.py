@@ -5,7 +5,9 @@ import datetime
 import hashlib
 import json
 import logging
+import re
 import time
+import unicodedata
 import uuid
 from typing import Any
 
@@ -14,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters import redis_client
 from app.core.config import settings
+from app.core.rate_limit import _INCR_WITH_WINDOW_TTL_LUA
 from app.models.core import MetricTypeEnum, User
 from app.schemas.dashboard import (
     DashboardAiAdviceActionDTO,
@@ -56,6 +59,46 @@ _UNSAFE_TEXT_MARKERS = (
     "tăng liều",
     "giảm liều",
 )
+
+_DIAGNOSIS_DISCLAIMER_RE = re.compile(
+    r"\b(?:khong|not|cannot|can't)\s+(?:(?:the|phai|a)\s+)?(?:chan\s+doan|diagnos\w*)\b",
+    re.I,
+)
+
+_UNSAFE_MEDICAL_RE = re.compile(
+    r"(?:"
+    r"\bdiagnos\w*"
+    r"|\bprescri\w*"
+    r"|\b(?:start|stop|change)\s+medication\b"
+    r"|\b(?:increase|decrease)\s+dose\b"
+    r"|\bchan\s+doan\b"
+    r"|\bke\s+(?:don|toa)\b"
+    r"|\bbat\s+dau\s+thuoc\b"
+    r"|\bbo\s+thuoc\b"
+    r"|\bngung\s+(?:(?:uong|dung)\s+)?thuoc\b"
+    r"|\b(?:doi|tang|giam)\s+lieu\b"
+    r"|\b\d+(?:[.,]\d+)?\s*(?:mg|mcg|vien|pill|tablet)s?\b"
+    r")",
+    re.I,
+)
+
+
+def normalize_safety_text(value: str) -> str:
+    """Lower-case, strip diacritics and map đ→d so 'ngung thuoc' matches 'ngừng thuốc'."""
+    decomposed = unicodedata.normalize("NFKD", value.replace("đ", "d").replace("Đ", "D"))
+    stripped = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+    return " ".join(stripped.lower().split())
+
+
+def contains_unsafe_medical_text(text: str) -> bool:
+    """Detect medical diagnosis, prescription, medication-change, or dosage claims.
+
+    Negation disclaimers (e.g. 'không chẩn đoán', 'not a diagnosis', 'cannot diagnose')
+    are stripped before matching so safe disclaimers are not falsely flagged.
+    """
+    normalized = normalize_safety_text(text)
+    cleaned = _DIAGNOSIS_DISCLAIMER_RE.sub(" ", normalized)
+    return bool(_UNSAFE_MEDICAL_RE.search(cleaned))
 
 
 def _utc_now() -> datetime.datetime:
@@ -539,18 +582,16 @@ async def _throttle_allows_live_ai(user_id: uuid.UUID) -> bool:
     try:
         redis = await redis_client.get_redis()
         key = _throttle_key(user_id)
-        count = await redis.incr(key)
-        if int(count) == 1:
-            await redis.expire(key, _THROTTLE_WINDOW_SECONDS)
-        return int(count) <= _THROTTLE_MAX_CALLS
+        count = int(await redis.eval(_INCR_WITH_WINDOW_TTL_LUA, 1, key, str(_THROTTLE_WINDOW_SECONDS)))
+        return count <= _THROTTLE_MAX_CALLS
     except Exception as exc:  # noqa: BLE001
         _LOGGER.debug("dashboard_ai_advice_throttle_failed reason=%s", exc)
         return True
 
 
 def _has_unsafe_text(advice: DashboardAiAdviceDTO) -> bool:
-    text = " ".join([advice.title, advice.body, *(action.label for action in advice.actions)]).lower()
-    return any(marker in text for marker in _UNSAFE_TEXT_MARKERS)
+    text = " ".join([advice.title, advice.body, *(action.label for action in advice.actions)])
+    return contains_unsafe_medical_text(text)
 
 
 def _normalize_ai_actions(raw_actions: Any, locale: str) -> list[dict[str, Any]]:

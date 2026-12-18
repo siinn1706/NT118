@@ -6,9 +6,10 @@ import json
 import logging
 import time
 import uuid
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
-from sqlalchemy import and_, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -34,11 +35,23 @@ def _utc_now() -> datetime.datetime:
     return datetime.datetime.now(datetime.timezone.utc)
 
 
-def _today_window() -> tuple[datetime.datetime, datetime.datetime]:
-    now = _utc_now()
-    start = datetime.datetime.combine(now.date(), datetime.time.min, tzinfo=datetime.timezone.utc)
-    end = datetime.datetime.combine(now.date(), datetime.time.max, tzinfo=datetime.timezone.utc)
-    return start, end
+def _resolve_tz(tzid: str | None) -> datetime.tzinfo:
+    if tzid:
+        candidate = tzid.strip()
+        if candidate:
+            try:
+                return ZoneInfo(candidate)
+            except ZoneInfoNotFoundError:
+                pass
+    return datetime.timezone.utc
+
+
+def _today_window(tzid: str | None = None) -> tuple[datetime.datetime, datetime.datetime]:
+    tz = _resolve_tz(tzid)
+    now_local = _utc_now().astimezone(tz)
+    start_local = datetime.datetime.combine(now_local.date(), datetime.time.min, tzinfo=tz)
+    end_local = start_local + datetime.timedelta(days=1)
+    return start_local.astimezone(datetime.timezone.utc), end_local.astimezone(datetime.timezone.utc)
 
 
 def _safe_display_name(user: User) -> str:
@@ -85,20 +98,49 @@ async def _latest_metrics(
     return list(rows)
 
 
-async def _today_meals(db: AsyncSession, user_id: uuid.UUID) -> list[Meal]:
-    start, end = _today_window()
+async def _today_meals(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    *,
+    tzid: str | None = None,
+) -> list[Meal]:
+    start, end = _today_window(tzid)
     rows = (
         await db.execute(
             select(Meal).where(
                 and_(
                     Meal.user_id == user_id,
                     Meal.logged_at >= start,
-                    Meal.logged_at <= end,
+                    Meal.logged_at < end,
                 )
             )
         )
     ).scalars().all()
     return list(rows)
+
+
+async def _today_hydration_ml(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    *,
+    tzid: str | None = None,
+) -> float | None:
+    start, end = _today_window(tzid)
+    total = (
+        await db.execute(
+            select(func.coalesce(func.sum(HealthMetric.value), 0.0)).where(
+                and_(
+                    HealthMetric.user_id == user_id,
+                    HealthMetric.metric_type == MetricTypeEnum.HYDRATION_ML,
+                    HealthMetric.is_deleted.is_(False),
+                    HealthMetric.recorded_at >= start,
+                    HealthMetric.recorded_at < end,
+                )
+            )
+        )
+    ).scalar_one()
+    value = float(total or 0.0)
+    return value if value > 0 else None
 
 
 def _sum_nutrition_value(meals: list[Meal], key: str) -> float:
@@ -114,9 +156,12 @@ def _sum_nutrition_value(meals: list[Meal], key: str) -> float:
 async def get_dashboard_summary(
     db: AsyncSession,
     user: User,
+    *,
+    tzid: str | None = None,
 ) -> DashboardSummaryDTO:
     metrics = await _latest_metrics(db, user.id)
-    meals = await _today_meals(db, user.id)
+    meals = await _today_meals(db, user.id, tzid=tzid)
+    water_ml = await _today_hydration_ml(db, user.id, tzid=tzid)
 
     heart_rate = _latest_metric_value(metrics, MetricTypeEnum.HEART_RATE)
     steps = _latest_metric_value(metrics, MetricTypeEnum.STEPS)
@@ -200,7 +245,7 @@ async def get_dashboard_summary(
             DashboardGoal(
                 id="goal-water",
                 key="water",
-                current=None,
+                current=water_ml,
                 target=2000,
                 unit="ml",
             ),
