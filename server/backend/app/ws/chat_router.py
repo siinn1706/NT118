@@ -442,23 +442,45 @@ async def handle_ws_event(
             await ack_error("INVALID_PAYLOAD", "conv:sync requires valid conversation_id.")
             return
 
-        # Determine cursor: fetch messages after this timestamp
-        before_ts = None
+        try:
+            await chat_svc.assert_member(db, conv_id, user_id)
+        except ValueError as exc:
+            await ack_error("CHAT_FORBIDDEN", str(exc))
+            return
+
+        # Determine cursor strictly scoped to this conversation so callers
+        # cannot probe timestamps of messages in other conversations.
+        after_ts = None
         if after_msg_id_str:
             try:
                 after_msg_id = uuid.UUID(after_msg_id_str)
-                from sqlalchemy import select
-                from app.models.core import Message
-                ts_result = await db.execute(
-                    select(Message.created_at).where(Message.id == after_msg_id)
+            except (ValueError, AttributeError):
+                await ack_error("INVALID_PAYLOAD", "conv:sync after_message_id must be a valid UUID.")
+                return
+            from sqlalchemy import select
+            from app.models.core import Message
+            ts_result = await db.execute(
+                select(Message.created_at).where(
+                    Message.id == after_msg_id,
+                    Message.conversation_id == conv_id,
                 )
-                before_ts = ts_result.scalar_one_or_none()
-            except Exception:
-                pass
+            )
+            after_ts = ts_result.scalar_one_or_none()
+            if after_ts is None:
+                await manager.send_to_ws(ws, {
+                    "event": "conv:sync:result",
+                    "payload": {
+                        "conversation_id": conv_id_str,
+                        "messages": [],
+                        "has_more": False,
+                    },
+                    "timestamp": ts_now(),
+                })
+                return
 
         try:
             msgs, has_more = await chat_svc.get_messages(
-                db, conv_id, user_id, before=before_ts, limit=limit
+                db, conv_id, user_id, after=after_ts, limit=limit
             )
         except ValueError as exc:
             await ack_error("CHAT_FORBIDDEN", str(exc))

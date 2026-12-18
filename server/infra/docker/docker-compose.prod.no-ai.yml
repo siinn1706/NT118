@@ -20,5 +20,8 @@
 # leave this override OFF — meal analysis is part of the core product.
 services:
   ai-worker:
+    build:
+      target: base
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8001"]
     environment:
       AI_FOOD_ANALYSIS_ENABLED: "false"

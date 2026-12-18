@@ -15,6 +15,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.adapters.storage import serialize_avatar_url
 from app.core.config import get_settings
 from app.models.core import (
     Conversation,
@@ -170,7 +171,7 @@ def _build_message_dto(
         sender_id=msg.sender_id,
         sender_display_name=msg.sender.display_name if msg.sender else None,
         sender_avatar_url=(
-            msg.sender.profile.avatar_url
+            serialize_avatar_url(msg.sender_id, msg.sender.profile.avatar_url)
             if msg.sender and msg.sender.profile
             else None
         ),
@@ -278,7 +279,9 @@ async def _build_conversation_dto(
                 ParticipantDTO(
                     id=m.user_id,
                     display_name=m.user.display_name,
-                    avatar_url=m.user.profile.avatar_url if m.user.profile else None,
+                    avatar_url=serialize_avatar_url(m.user_id, m.user.profile.avatar_url)
+                    if m.user.profile
+                    else None,
                     is_online=is_online,
                     role=m.role or "member",
                     is_system=bool(getattr(m.user, "is_system", False)),
@@ -760,6 +763,13 @@ async def reject_conversation(
     member = result.scalar_one_or_none()
     if not member:
         raise ValueError("Conversation membership not found.")
+    conv = (
+        await db.execute(select(Conversation).where(Conversation.id == conversation_id))
+    ).scalar_one_or_none()
+    if conv is None:
+        raise ValueError("Conversation not found.")
+    if member.is_accepted or conv.type != ConversationTypeEnum.DIRECT:
+        raise PermissionError("Only pending direct message requests can be rejected.")
     if delete_history:
         await db.execute(
             delete(Message).where(Message.conversation_id == conversation_id)
@@ -1121,14 +1131,16 @@ async def get_messages(
     user_id: uuid.UUID,
     before: datetime.datetime | None = None,
     limit: int = 50,
+    after: datetime.datetime | None = None,
 ) -> tuple[list[MessageDTO], bool]:
     """
-    Return messages in reverse-chronological order (newest first when no cursor).
-    Caller reverses to display oldest-at-top.
+    Return messages in reverse-chronological order (newest first when no cursor),
+    or ascending chronological order when `after` is supplied for delta sync.
     Returns (messages, has_more).
     """
     await assert_member(db, conversation_id, user_id)
 
+    order_clause = Message.created_at.asc() if after is not None else Message.created_at.desc()
     query = (
         select(Message)
         .options(
@@ -1142,10 +1154,12 @@ async def get_messages(
                 Message.deleted_at.is_(None),
             )
         )
-        .order_by(Message.created_at.desc())
+        .order_by(order_clause)
         .limit(limit + 1)
     )
-    if before:
+    if after is not None:
+        query = query.where(Message.created_at > after)
+    elif before:
         query = query.where(Message.created_at < before)
 
     result = await db.execute(query)
@@ -1612,7 +1626,7 @@ async def lookup_users(
             id=u.id,
             display_name=u.display_name,
             email=u.email if (u.email or "").lower() == exact_email else None,
-            avatar_url=u.profile.avatar_url if u.profile else None,
+            avatar_url=serialize_avatar_url(u.id, u.profile.avatar_url) if u.profile else None,
         )
         for u in users
     ]

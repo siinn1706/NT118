@@ -83,8 +83,14 @@ class _FakeVerifyDb:
 
 
 class _FakeDeleteDb:
-    def __init__(self):
+    def __init__(self, otp_record=None):
         self.commits = 0
+        self._otp_record = otp_record
+
+    async def execute(self, _stmt):
+        if self._otp_record is not None and self._otp_record.attempts_left > 0:
+            return _UserResult(self._otp_record.attempts_left - 1)
+        return _UserResult(None)
 
     async def flush(self):
         pass
@@ -95,6 +101,7 @@ class _FakeDeleteDb:
 
 class _FakeOtpRecord:
     def __init__(self, code: str = "123456"):
+        self.id = uuid.uuid4()
         self.code_hash = hash_otp_code(code)
         self.attempts_left = 5
         self.consumed_at = None
@@ -371,9 +378,9 @@ async def test_delete_account_consumes_verified_marker(monkeypatch):
 @pytest.mark.asyncio
 async def test_delete_account_inline_wrong_otp_persists_attempt_decrement(monkeypatch):
     user = _delete_user()
-    db = _FakeDeleteDb()
-    redis = _FakeRedis()
     otp_record = _FakeOtpRecord()
+    db = _FakeDeleteDb(otp_record)
+    redis = _FakeRedis()
 
     async def _audit_record(*_args, **_kwargs):
         return otp_record

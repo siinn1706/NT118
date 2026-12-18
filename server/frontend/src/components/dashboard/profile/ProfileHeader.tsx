@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import type { UserProfile } from "@/types/api";
 import { getLocaleTag } from "@/lib/format-utils";
+import { normalizeApiMediaUrl } from "@/lib/media-url";
 
 interface ProfileHeaderProps {
   profile: UserProfile;
@@ -66,7 +67,7 @@ export function ProfileHeader({
           <div className="relative">
             <Avatar className="size-20 ring-2 ring-primary/20">
               <AvatarImage
-                src={avatarPreview ?? profile.avatar_url ?? undefined}
+                src={avatarPreview ?? normalizeApiMediaUrl(profile.avatar_url)}
                 alt={profile.full_name}
               />
               <AvatarFallback className="bg-primary/10 text-primary text-xl font-semibold">

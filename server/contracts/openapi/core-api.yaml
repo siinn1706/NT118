@@ -1093,7 +1093,8 @@ components:
           - format: uuid
             type: string
           - type: 'null'
-          description: 'Required: the conversation the image is for, as this query parameter or the conversation_id form field (422 when neither is sent).'
+          description: 'Required: the conversation the image is for, as this query
+            parameter or the conversation_id form field (422 when neither is sent).'
           title: Conversation Id
         image:
           format: binary
@@ -2206,9 +2207,11 @@ components:
       title: DataResponse[list[CalorieSummaryPoint]]
       type: object
     DeleteAccountBody:
-      description: "Identity proof for account deletion.\n\n`confirmation_email` must equal the user's email exactly (case-insensitive).\n\
-        Identity verification is one of:\n  * `password` — required for users with `has_password=True`.\n  * `otp_code` —\
-        \ required for OAuth-only users; verified against the\n    most recent active OTP for `purpose='delete_account'`."
+      description: "Identity proof for account deletion.\n\n`confirmation_email` must\
+        \ equal the user's email exactly (case-insensitive).\nIdentity verification\
+        \ is one of:\n  * `password` — required for users with `has_password=True`.\n\
+        \  * `otp_code` — required for OAuth-only users; verified against the\n  \
+        \  most recent active OTP for `purpose='delete_account'`."
       properties:
         confirmation_email:
           format: email
@@ -2384,7 +2387,8 @@ components:
       title: EmergencyProfileOwnerResponse
       type: object
     EmergencyProfileOwnerView:
-      description: 'GET /v1/users/me/emergency-profile response — preview + manage data.
+      description: 'GET /v1/users/me/emergency-profile response — preview + manage
+        data.
 
 
         The `card` field contains the same DTO that the public route would emit
@@ -3788,7 +3792,8 @@ components:
       title: MedicalInfo
       type: object
     MedicationDoseDTO:
-      description: Today's-doses-panel payload — one row per scheduled occurrence today.
+      description: Today's-doses-panel payload — one row per scheduled occurrence
+        today.
       properties:
         medication_plan_id:
           format: uuid
@@ -4454,7 +4459,8 @@ components:
       title: MedicationPlanResponse
       type: object
     MedicationPlanUpdateBody:
-      description: 'Partial update. Schedule changes (`dose_times`, `repeat`, etc.) require
+      description: 'Partial update. Schedule changes (`dose_times`, `repeat`, etc.)
+        require
 
         rebuilding child reminders — handled in the service layer.'
       properties:
@@ -6536,7 +6542,8 @@ components:
       title: ReminderSkipBody
       type: object
     ReminderSnoozeBody:
-      description: Either `until` (ISO 8601 absolute) OR `minutes` (relative). Mutually exclusive.
+      description: Either `until` (ISO 8601 absolute) OR `minutes` (relative). Mutually
+        exclusive.
       properties:
         minutes:
           anyOf:
@@ -8007,6 +8014,10 @@ components:
           anyOf:
           - $ref: '#/components/schemas/AppearanceUpdate'
           - type: 'null'
+        clear_sleep_schedule:
+          default: false
+          title: Clear Sleep Schedule
+          type: boolean
         leaderboard_visibility:
           anyOf:
           - enum:
@@ -8599,7 +8610,8 @@ info:
     **Versioning:** `info.version` follows semver; bump on breaking changes only.
 
 
-    **Device endpoints:** paths under `/v1/devices`, `/v1/wearables`, `/v1/sync` are frozen this pass (see plan `260522-1900-openapi-contract-alignment`).'
+    **Device endpoints:** paths under `/v1/devices`, `/v1/wearables`, `/v1/sync` are
+    frozen this pass (see plan `260522-1900-openapi-contract-alignment`).'
   title: HealthOS Core API
   version: 1.0.0
 openapi: 3.1.0
@@ -10618,7 +10630,8 @@ paths:
   /v1/auth/check-password-breach:
     post:
       deprecated: true
-      description: Removed — use ``GET /auth/check-password-breach/range/{prefix}`` instead.
+      description: Removed — use ``GET /auth/check-password-breach/range/{prefix}``
+        instead.
       operationId: check_password_breach_endpoint_v1_auth_check_password_breach_post
       responses:
         '200':
@@ -10831,7 +10844,8 @@ paths:
       - Auth
   /v1/auth/login:
     post:
-      description: 'Authenticate with email or username + password and return a JWT access token.
+      description: 'Authenticate with email or username + password and return a JWT
+        access token.
 
 
         The identifier can be an email address or username.
@@ -11335,7 +11349,8 @@ paths:
           description: Internal server error
       security:
       - bearerAuth: []
-      summary: Attach an OAuth provider to a user (BFF-internal; called from settings link flow)
+      summary: Attach an OAuth provider to a user (BFF-internal; called from settings
+        link flow)
       tags:
       - Auth
   /v1/auth/oauth/links/{link_id}:
@@ -11469,9 +11484,11 @@ paths:
 
         - For **reset_password**: email must belong to an existing account.
 
-        - For **login**: checks user existence; returns generic success if not found (prevents enumeration).
+        - For **login**: checks user existence; returns generic success if not found
+        (prevents enumeration).
 
-        - For **signup**: email must not already be registered; password is HIBP-checked and hashed before Redis storage.
+        - For **signup**: email must not already be registered; password is HIBP-checked
+        and hashed before Redis storage.
 
         - Stores OTP in Redis with a 5-minute TTL.
 
@@ -11622,11 +11639,14 @@ paths:
       - Auth
   /v1/auth/token:
     post:
-      description: "Exchange an OAuth profile (from BFF) for a Core BE JWT.\n\nFlow:\n  1. BFF calls this endpoint after OAuth\
-        \ login succeeds.\n  2. Core BE finds or creates a User.\n  3. Core BE returns a JWT access token bound to the user.id.\n\
-        \nProduction/staging require the BFF to sign a short-lived exchange envelope.\nCore validates issuer, audience, expiry,\
-        \ nonce replay, and the profile\nfields before minting Core tokens. Provider JWKS verification can replace\nthis interim\
-        \ trust boundary later without changing the user-facing flow."
+      description: "Exchange an OAuth profile (from BFF) for a Core BE JWT.\n\nFlow:\n\
+        \  1. BFF calls this endpoint after OAuth login succeeds.\n  2. Core BE finds\
+        \ or creates a User.\n  3. Core BE returns a JWT access token bound to the\
+        \ user.id.\n\nProduction/staging require the BFF to sign a short-lived exchange\
+        \ envelope.\nCore validates issuer, audience, expiry, nonce replay, and the\
+        \ profile\nfields before minting Core tokens. Provider JWKS verification can\
+        \ replace\nthis interim trust boundary later without changing the user-facing\
+        \ flow."
       operationId: exchange_oauth_profile_for_token_v1_auth_token_post
       requestBody:
         content:
@@ -11690,9 +11710,11 @@ paths:
       - Auth
   /v1/auth/verify-otp:
     post:
-      description: "Verify an email OTP code.\n\n- **signup**: creates (or retrieves) the user and returns a JWT access token.\n\
-        - **reset_password**: verifies the code, stores a short-lived \"verified\" marker\n  in Redis, and returns ``{ data:\
-        \ { email, next_step: \"reset_password\" } }``.\n  The caller must then call POST /auth/reset-password within 5 minutes."
+      description: "Verify an email OTP code.\n\n- **signup**: creates (or retrieves)\
+        \ the user and returns a JWT access token.\n- **reset_password**: verifies\
+        \ the code, stores a short-lived \"verified\" marker\n  in Redis, and returns\
+        \ ``{ data: { email, next_step: \"reset_password\" } }``.\n  The caller must\
+        \ then call POST /auth/reset-password within 5 minutes."
       operationId: verify_email_otp_v1_auth_verify_otp_post
       requestBody:
         content:
@@ -13231,7 +13253,8 @@ paths:
     post:
       operationId: upload_chat_image_v1_conversations_uploads_image_post
       parameters:
-      - description: 'Required: the conversation the image is for, as this query parameter or the conversation_id form field (422 when neither is sent).'
+      - description: 'Required: the conversation the image is for, as this query parameter
+          or the conversation_id form field (422 when neither is sent).'
         in: query
         name: conversation_id
         required: false
@@ -13240,7 +13263,8 @@ paths:
           - format: uuid
             type: string
           - type: 'null'
-          description: 'Required: the conversation the image is for, as this query parameter or the conversation_id form field (422 when neither is sent).'
+          description: 'Required: the conversation the image is for, as this query
+            parameter or the conversation_id form field (422 when neither is sent).'
           title: Conversation Id
       requestBody:
         content:
@@ -13312,57 +13336,6 @@ paths:
       security:
       - bearerAuth: []
       summary: Upload a chat image attachment
-      tags:
-      - Chat
-  /v1/conversations/{conversation_id}/attachments/{attachment_id}:
-    get:
-      operationId: get_chat_attachment_v1_conversations__conversation_id__attachments__attachment_id__get
-      parameters:
-      - in: path
-        name: conversation_id
-        required: true
-        schema:
-          format: uuid
-          title: Conversation Id
-          type: string
-      - in: path
-        name: attachment_id
-        required: true
-        schema:
-          title: Attachment Id
-          type: string
-      responses:
-        '200':
-          content:
-            image/*: {}
-          description: The image bytes.
-        '401':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-          description: Unauthorized
-        '403':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-          description: Forbidden
-        '404':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-          description: Not Found
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      security:
-      - bearerAuth: []
-      summary: Download a chat image attachment for a conversation member
       tags:
       - Chat
   /v1/conversations/{conversation_id}:
@@ -13559,6 +13532,57 @@ paths:
       security:
       - bearerAuth: []
       summary: Accept a pending conversation request
+      tags:
+      - Chat
+  /v1/conversations/{conversation_id}/attachments/{attachment_id}:
+    get:
+      operationId: get_chat_attachment_v1_conversations__conversation_id__attachments__attachment_id__get
+      parameters:
+      - in: path
+        name: conversation_id
+        required: true
+        schema:
+          format: uuid
+          title: Conversation Id
+          type: string
+      - in: path
+        name: attachment_id
+        required: true
+        schema:
+          title: Attachment Id
+          type: string
+      responses:
+        '200':
+          content:
+            image/*: {}
+          description: The image bytes.
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - bearerAuth: []
+      summary: Download a chat image attachment for a conversation member
       tags:
       - Chat
   /v1/conversations/{conversation_id}/leave:
@@ -14617,32 +14641,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
           description: Forbidden
-        '409':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-          description: Conflict
         '422':
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
-        '429':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-          description: Rate limit exceeded
-        '500':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-          description: Internal server error
       security:
-      - bearerAuth: []
+      - HTTPBearer: []
       summary: Reject a pending conversation request
       tags:
       - Chat
@@ -14908,6 +14914,16 @@ paths:
   /v1/dashboard/summary:
     get:
       operationId: get_dashboard_summary_v1_dashboard_summary_get
+      parameters:
+      - in: query
+        name: tzid
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 64
+            type: string
+          - type: 'null'
+          title: Tzid
       responses:
         '200':
           content:
@@ -14921,32 +14937,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
           description: Unauthorized
-        '403':
+        '422':
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-          description: Forbidden
-        '404':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-          description: Not found
-        '429':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-          description: Rate limit exceeded
-        '500':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-          description: Internal server error
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
       security:
-      - bearerAuth: []
+      - HTTPBearer: []
       summary: Get dashboard summary
       tags:
       - Dashboard
@@ -14959,6 +14957,8 @@ paths:
         required: false
         schema:
           default: 30
+          maximum: 366
+          minimum: 1
           title: Days
           type: integer
       responses:
@@ -14974,44 +14974,21 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
           description: Unauthorized
-        '403':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-          description: Forbidden
-        '404':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-          description: Not found
         '422':
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
-        '429':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-          description: Rate limit exceeded
-        '500':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-          description: Internal server error
       security:
-      - bearerAuth: []
+      - HTTPBearer: []
       summary: Get extended vitals timeseries (HR, BP, steps, sleep, weight)
       tags:
       - Dashboard
   /v1/devices:
     get:
-      description: '**FROZEN — Device scope.** See plan `260522-1900-openapi-contract-alignment` for device-endpoint handling.'
+      description: '**FROZEN — Device scope.** See plan `260522-1900-openapi-contract-alignment`
+        for device-endpoint handling.'
       operationId: list_devices_v1_devices_get
       responses:
         '200':
@@ -15056,7 +15033,8 @@ paths:
       tags:
       - Devices
     post:
-      description: '**FROZEN — Device scope.** See plan `260522-1900-openapi-contract-alignment` for device-endpoint handling.'
+      description: '**FROZEN — Device scope.** See plan `260522-1900-openapi-contract-alignment`
+        for device-endpoint handling.'
       operationId: connect_device_v1_devices_post
       requestBody:
         content:
@@ -15120,7 +15098,8 @@ paths:
       - Devices
   /v1/devices/{device_id}:
     delete:
-      description: '**FROZEN — Device scope.** See plan `260522-1900-openapi-contract-alignment` for device-endpoint handling.'
+      description: '**FROZEN — Device scope.** See plan `260522-1900-openapi-contract-alignment`
+        for device-endpoint handling.'
       operationId: disconnect_device_v1_devices__device_id__delete
       parameters:
       - in: path
@@ -15176,7 +15155,8 @@ paths:
       - Devices
   /v1/devices/{device_id}/ingest:
     post:
-      description: '**FROZEN — Device scope.** See plan `260522-1900-openapi-contract-alignment` for device-endpoint handling.
+      description: '**FROZEN — Device scope.** See plan `260522-1900-openapi-contract-alignment`
+        for device-endpoint handling.
 
 
         Mobile orchestrator posts a batch of HC records (with the new
@@ -15266,7 +15246,8 @@ paths:
       - Devices
   /v1/devices/{device_id}/permissions:
     patch:
-      description: '**FROZEN — Device scope.** See plan `260522-1900-openapi-contract-alignment` for device-endpoint handling.
+      description: '**FROZEN — Device scope.** See plan `260522-1900-openapi-contract-alignment`
+        for device-endpoint handling.
 
 
         Mobile app pushes the currently-granted Health Connect scopes here
@@ -15353,7 +15334,8 @@ paths:
       - Devices
   /v1/devices/{device_id}/sync:
     post:
-      description: '**FROZEN — Device scope.** See plan `260522-1900-openapi-contract-alignment` for device-endpoint handling.'
+      description: '**FROZEN — Device scope.** See plan `260522-1900-openapi-contract-alignment`
+        for device-endpoint handling.'
       operationId: sync_device_v1_devices__device_id__sync_post
       parameters:
       - in: path
@@ -15425,7 +15407,8 @@ paths:
       - Devices
   /v1/devices/{device_id}/sync-state:
     get:
-      description: '**FROZEN — Device scope.** See plan `260522-1900-openapi-contract-alignment` for device-endpoint handling.
+      description: '**FROZEN — Device scope.** See plan `260522-1900-openapi-contract-alignment`
+        for device-endpoint handling.
 
 
         Returns the opaque changesToken per record type. Tokens are
@@ -15493,7 +15476,8 @@ paths:
       tags:
       - Devices
     put:
-      description: '**FROZEN — Device scope.** See plan `260522-1900-openapi-contract-alignment` for device-endpoint handling.
+      description: '**FROZEN — Device scope.** See plan `260522-1900-openapi-contract-alignment`
+        for device-endpoint handling.
 
 
         Standalone token PUT — used after a permission re-grant where
@@ -15957,8 +15941,8 @@ paths:
         name: q
         required: true
         schema:
-          description: Username or prefix; fewer than 3 characters after trimming returns
-            an empty list
+          description: Username or prefix; fewer than 3 characters after trimming
+            returns an empty list
           maxLength: 50
           minLength: 1
           title: Q
@@ -17634,7 +17618,8 @@ paths:
             application/json:
               schema:
                 additionalProperties: true
-                title: Response Get Meal Analysis Status V1 Meals  Meal Id  Analysis Status Get
+                title: Response Get Meal Analysis Status V1 Meals  Meal Id  Analysis
+                  Status Get
                 type: object
           description: Successful Response
         '401':
@@ -17676,6 +17661,56 @@ paths:
       security:
       - bearerAuth: []
       summary: Get analysis status for a meal
+      tags:
+      - Meals
+  /v1/meals/{meal_id}/image:
+    get:
+      operationId: get_meal_image_v1_meals__meal_id__image_get
+      parameters:
+      - in: path
+        name: meal_id
+        required: true
+        schema:
+          format: uuid
+          title: Meal Id
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+            image/gif: {}
+            image/jpeg: {}
+            image/png: {}
+            image/webp: {}
+          description: Successful Response
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+      security:
+      - HTTPBearer: []
+      summary: Stream an owned meal's stored image through the authenticated API
       tags:
       - Meals
   /v1/meals/{meal_id}/ingredients:
@@ -18628,7 +18663,8 @@ paths:
       - MFA
   /v1/mfa/regenerate-recovery-codes:
     post:
-      description: Generate new recovery codes. Requires a valid TOTP code. Invalidates all existing codes.
+      description: Generate new recovery codes. Requires a valid TOTP code. Invalidates
+        all existing codes.
       operationId: regenerate_recovery_codes_v1_mfa_regenerate_recovery_codes_post
       requestBody:
         content:
@@ -21007,6 +21043,60 @@ paths:
       summary: Mint a fresh 5-minute signed URL for a completed PDF export.
       tags:
       - Reports
+  /v1/reports/export-pdf/{request_id}/file:
+    get:
+      operationId: get_report_pdf_file_v1_reports_export_pdf__request_id__file_get
+      parameters:
+      - in: path
+        name: request_id
+        required: true
+        schema:
+          format: uuid
+          title: Request Id
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+            application/pdf: {}
+          description: Successful Response
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        '410':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Gone
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+      security:
+      - HTTPBearer: []
+      summary: Stream a completed PDF health report directly through the authenticated
+        API.
+      tags:
+      - Reports
   /v1/reports/share:
     post:
       operationId: share_report_endpoint_v1_reports_share_post
@@ -21384,14 +21474,14 @@ paths:
     get:
       operationId: lookup_users_v1_users_lookup_get
       parameters:
-      - description: Search query; fewer than 3 characters after trimming returns an
-          empty list
+      - description: Search query; fewer than 3 characters after trimming returns
+          an empty list
         in: query
         name: q
         required: true
         schema:
-          description: Search query; fewer than 3 characters after trimming returns an
-            empty list
+          description: Search query; fewer than 3 characters after trimming returns
+            an empty list
           maxLength: 100
           minLength: 1
           title: Q
@@ -21741,7 +21831,8 @@ paths:
           description: Internal server error
       security:
       - bearerAuth: []
-      summary: Get the owner's emergency-card preview, overrides, tokens, and completeness nudges.
+      summary: Get the owner's emergency-card preview, overrides, tokens, and completeness
+        nudges.
       tags:
       - Emergency Card
     patch:
@@ -21928,11 +22019,14 @@ paths:
       tags:
       - Emergency Card
     post:
-      description: "Mint a new QR share token. Plaintext + QR + wallet PDF returned ONCE.\n\nH5 atomicity — the rendering\
-        \ pipeline runs BEFORE any DB write so a\nrender failure cannot leave an orphan token row in the database.\nOrder:\n\
-        \  1. Preflight (cheap DB read of profile + completeness gate values).\n  2. Generate plaintext + hash + share URL\
-        \ (in-memory).\n  3. Render QR (raises on failure → no token written).\n  4. Render wallet PDF (returns None on failure\
-        \ → continue without).\n  5. Insert token row + flush.\n  6. Audit (commits the transaction).\n  7. Compose response."
+      description: "Mint a new QR share token. Plaintext + QR + wallet PDF returned\
+        \ ONCE.\n\nH5 atomicity — the rendering pipeline runs BEFORE any DB write\
+        \ so a\nrender failure cannot leave an orphan token row in the database.\n\
+        Order:\n  1. Preflight (cheap DB read of profile + completeness gate values).\n\
+        \  2. Generate plaintext + hash + share URL (in-memory).\n  3. Render QR (raises\
+        \ on failure → no token written).\n  4. Render wallet PDF (returns None on\
+        \ failure → continue without).\n  5. Insert token row + flush.\n  6. Audit\
+        \ (commits the transaction).\n  7. Compose response."
       operationId: mint_emergency_token_v1_users_me_emergency_profile_tokens_post
       requestBody:
         content:
@@ -21991,7 +22085,8 @@ paths:
           description: Internal server error
       security:
       - bearerAuth: []
-      summary: Mint a new QR share token. Plaintext token + QR data URL are returned ONCE.
+      summary: Mint a new QR share token. Plaintext token + QR data URL are returned
+        ONCE.
       tags:
       - Emergency Card
   /v1/users/me/emergency-profile/tokens/revoke-all:
@@ -22164,7 +22259,8 @@ paths:
           description: Internal server error
       security:
       - bearerAuth: []
-      summary: Request a downloadable archive of your account data (rate-limited 1 / 24h).
+      summary: Request a downloadable archive of your account data (rate-limited 1
+        / 24h).
       tags:
       - Users
   /v1/users/me/export/{request_id}:
@@ -22513,6 +22609,57 @@ paths:
       security:
       - bearerAuth: []
       summary: Cancel a pending deletion (restore the account).
+      tags:
+      - Users
+  /v1/users/{user_id}/avatar:
+    get:
+      description: Serve an uploaded MinIO avatar for self, admins, or discoverable
+        active users.
+      operationId: get_user_avatar_v1_users__user_id__avatar_get
+      parameters:
+      - in: path
+        name: user_id
+        required: true
+        schema:
+          format: uuid
+          title: User Id
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+            image/jpeg: {}
+            image/png: {}
+            image/webp: {}
+          description: Successful Response
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+      security:
+      - HTTPBearer: []
+      summary: Stream a user's stored avatar image through the authenticated API.
       tags:
       - Users
   /v1/visit-briefs:
@@ -23728,13 +23875,17 @@ paths:
       - Vitals
   /v1/wearables/google/callback:
     get:
-      description: "**FROZEN — Device scope.** See plan `260522-1900-openapi-contract-alignment` for device-endpoint handling.\n\
-        \nExchange the authorization ``code`` for tokens, persist a\n``ConnectedDevice`` row, enqueue an initial backfill,\
-        \ and return\nthe device DTO (same shape as ``POST /v1/devices``).\n\nThe route deliberately keeps the response 200\
-        \ (not a redirect): the\nBFF route handler decides whether to redirect the browser back to\n``/dashboard/health``\
-        \ — the Core BE just delivers the data.\n\nFailure modes:\n  * Bad state / replay   → 400 (CSRF, expired link, or\
-        \ second use).\n  * Bad code             → 400 (Google rejected the exchange).\n  * Token-encrypt fails  → 503 (operator\
-        \ forgot ``FERNET_KEY``).\n  * Unique-violation     → handled by ``device_svc`` upsert pattern."
+      description: "**FROZEN — Device scope.** See plan `260522-1900-openapi-contract-alignment`\
+        \ for device-endpoint handling.\n\nExchange the authorization ``code`` for\
+        \ tokens, persist a\n``ConnectedDevice`` row, enqueue an initial backfill,\
+        \ and return\nthe device DTO (same shape as ``POST /v1/devices``).\n\nThe\
+        \ route deliberately keeps the response 200 (not a redirect): the\nBFF route\
+        \ handler decides whether to redirect the browser back to\n``/dashboard/health``\
+        \ — the Core BE just delivers the data.\n\nFailure modes:\n  * Bad state /\
+        \ replay   → 400 (CSRF, expired link, or second use).\n  * Bad code      \
+        \       → 400 (Google rejected the exchange).\n  * Token-encrypt fails  →\
+        \ 503 (operator forgot ``FERNET_KEY``).\n  * Unique-violation     → handled\
+        \ by ``device_svc`` upsert pattern."
       operationId: google_callback_v1_wearables_google_callback_get
       parameters:
       - in: query
@@ -23821,7 +23972,8 @@ paths:
       - Wearables
   /v1/wearables/google/connect:
     post:
-      description: '**FROZEN — Device scope.** See plan `260522-1900-openapi-contract-alignment` for device-endpoint handling.
+      description: '**FROZEN — Device scope.** See plan `260522-1900-openapi-contract-alignment`
+        for device-endpoint handling.
 
 
         Return a fresh Google OAuth consent URL bound to ``current_user``.
@@ -23899,7 +24051,8 @@ paths:
       - Wearables
   /v1/wearables/google/webhook:
     post:
-      description: '**FROZEN — Device scope.** See plan `260522-1900-openapi-contract-alignment` for device-endpoint handling.
+      description: '**FROZEN — Device scope.** See plan `260522-1900-openapi-contract-alignment`
+        for device-endpoint handling.
 
 
         Receive a push from Google Health and enqueue an on-demand sync.

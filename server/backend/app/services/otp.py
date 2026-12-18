@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 
 from redis.asyncio import Redis
 from redis.exceptions import ResponseError
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -74,9 +74,17 @@ async def create_otp_audit_record(
 
 
 async def decrement_attempts(db: AsyncSession, record: EmailOtp) -> int:
-    if record.attempts_left > 0:
-        record.attempts_left -= 1
-    await db.flush()
+    result = await db.execute(
+        update(EmailOtp)
+        .where(EmailOtp.id == record.id, EmailOtp.attempts_left > 0)
+        .values(attempts_left=EmailOtp.attempts_left - 1)
+        .returning(EmailOtp.attempts_left)
+    )
+    remaining = result.scalar_one_or_none()
+    if remaining is None:
+        record.attempts_left = 0
+        return 0
+    record.attempts_left = int(remaining)
     return record.attempts_left
 
 

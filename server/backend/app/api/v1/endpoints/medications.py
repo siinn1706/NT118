@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.database import get_db
 from app.adapters.redis_client import get_redis
+from app.core.rate_limit import _INCR_WITH_WINDOW_TTL_LUA
 from app.core.security import get_current_user
 from app.exceptions import ApiException
 from app.models.audit import AuditEventTypeEnum
@@ -73,16 +74,14 @@ async def _enforce_rate_limit(
     in `endpoints/reports.py` so the canonical 429 envelope (with
     `retry_after_s`) is consistent across the app."""
     key = key_template.format(user_id=user_id)
-    current = await redis.incr(key)
-    if current == 1:
-        await redis.expire(key, window_s)
+    current = int(await redis.eval(_INCR_WITH_WINDOW_TTL_LUA, 1, key, str(window_s)))
     if current > limit:
         ttl = await redis.ttl(key)
         raise ApiException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             code="RATE_LIMITED",
             message=f"You can perform this action at most {limit} times per hour.",
-            details={"retry_after_s": max(60, int(ttl) if ttl else window_s)},
+            details={"retry_after_s": max(60, int(ttl) if ttl and ttl > 0 else window_s)},
         )
 
 

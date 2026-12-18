@@ -359,10 +359,14 @@ async def test_photo_create_still_persists_job_id(
     authed_client: AsyncClient,
     monkeypatch: pytest.MonkeyPatch,
 ):
+    async def _ready():
+        return None
+
+    monkeypatch.setattr(meals_endpoint, "assert_ai_worker_ready_for_meal_analysis", _ready)
     monkeypatch.setattr(meals_endpoint, "upload_file", lambda **kwargs: "meals/test-photo.png")
     monkeypatch.setattr(
         meals_endpoint.analyze_meal_image,
-        "delay",
+        "apply_async",
         MagicMock(return_value=SimpleNamespace(id="job-photo-1")),
     )
 
@@ -376,6 +380,7 @@ async def test_photo_create_still_persists_job_id(
     assert res.status_code == 201
     assert res.json()["data"]["status"] == "processing"
     meal_id = uuid.UUID(res.json()["data"]["id"])
+    assert res.json()["data"]["image_url"] == f"/v1/meals/{meal_id}/image"
     row = await _load_meal(meal_id)
     assert row is not None
     assert row.image_url == "meals/test-photo.png"
@@ -416,10 +421,14 @@ async def test_analyze_photo_persists_processing_status(
     authed_client: AsyncClient,
     monkeypatch: pytest.MonkeyPatch,
 ):
+    async def _ready():
+        return None
+
+    monkeypatch.setattr(meals_endpoint, "assert_ai_worker_ready_for_meal_analysis", _ready)
     monkeypatch.setattr(meals_endpoint, "upload_file", lambda **kwargs: "meals/analyze-photo.png")
     monkeypatch.setattr(
         meals_endpoint.analyze_meal_image,
-        "delay",
+        "apply_async",
         MagicMock(return_value=SimpleNamespace(id="job-analyze-1")),
     )
 
@@ -446,10 +455,14 @@ async def test_analyze_photo_accepts_image_without_preanalysis_name(
     authed_client: AsyncClient,
     monkeypatch: pytest.MonkeyPatch,
 ):
+    async def _ready():
+        return None
+
+    monkeypatch.setattr(meals_endpoint, "assert_ai_worker_ready_for_meal_analysis", _ready)
     monkeypatch.setattr(meals_endpoint, "upload_file", lambda **kwargs: "meals/analyze-photo.png")
     monkeypatch.setattr(
         meals_endpoint.analyze_meal_image,
-        "delay",
+        "apply_async",
         MagicMock(return_value=SimpleNamespace(id="job-analyze-no-name")),
     )
 
@@ -474,10 +487,14 @@ async def test_photo_create_enqueue_failure_does_not_commit_pending_row(
     meal_api_state,
     monkeypatch: pytest.MonkeyPatch,
 ):
+    async def _ready():
+        return None
+
+    monkeypatch.setattr(meals_endpoint, "assert_ai_worker_ready_for_meal_analysis", _ready)
     monkeypatch.setattr(meals_endpoint, "upload_file", lambda **kwargs: "meals/enqueue-failed.png")
     monkeypatch.setattr(
         meals_endpoint.analyze_meal_image,
-        "delay",
+        "apply_async",
         MagicMock(side_effect=RuntimeError("broker unavailable")),
     )
 

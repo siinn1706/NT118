@@ -48,6 +48,7 @@ const TARGETS = {
           "BFF_EXCHANGE_MAX_AGE_SECONDS",
           "METRICS_TOKEN",
           "METRICS_ALLOW_LOCAL",
+          "NOTIFICATION_INTERNAL_TOKEN",
         ],
       ],
       ["Service URLs", ["AI_WORKER_URL"]],
@@ -182,6 +183,7 @@ const TARGETS = {
     sections: [
       ["App", ["DEBUG", "LOG_LEVEL"]],
       ["Service URLs", ["CORE_API_URL"]],
+      ["Security", ["NOTIFICATION_INTERNAL_TOKEN"]],
       ["Email", ["SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASSWORD", "SMTP_FROM", "SMTP_USE_TLS"]],
       ["Firebase", ["FIREBASE_PROJECT_ID", "FIREBASE_PRIVATE_KEY", "FIREBASE_CLIENT_EMAIL"]],
     ],
@@ -200,6 +202,7 @@ const TARGETS = {
           "MINIO_ROOT_PASSWORD",
           "NEXTAUTH_SECRET",
           "BFF_SHARED_SECRET",
+          "NOTIFICATION_INTERNAL_TOKEN",
         ],
       ],
     ],
@@ -228,6 +231,7 @@ const TARGETS = {
           "DEV_BYPASS_CREDENTIALS",
           "BFF_SHARED_SECRET",
           "METRICS_TOKEN",
+          "NOTIFICATION_INTERNAL_TOKEN",
         ],
       ],
     ],
@@ -296,6 +300,7 @@ const BACKWARD_COMPATIBLE_DEFAULTS = {
   AI_VISION_ENABLED: "true",
   SOS_DAILY_ALERT_CAP: "10",
   SOS_GLOBAL_HOURLY_ALERT_CAP: "50",
+  NOTIFICATION_INTERNAL_TOKEN: "",
 };
 
 export function applyEnvDefaults(env) {
@@ -326,7 +331,12 @@ export function applyEnvDefaults(env) {
 
 // Signing secrets whose example value is public. Anyone who reaches a stack running with them, for example through
 // the dev tunnel, can mint its sessions, so a placeholder or empty value is replaced with a random one.
-export const GENERATED_SECRET_KEYS = ["SECRET_KEY", "BFF_SHARED_SECRET"];
+export const GENERATED_SECRET_KEYS = [
+  "SECRET_KEY",
+  "BFF_SHARED_SECRET",
+  "METRICS_TOKEN",
+  "NOTIFICATION_INTERNAL_TOKEN",
+];
 
 function randomSecret() {
   return randomBytes(32).toString("base64url");
@@ -448,6 +458,7 @@ export function validateEnv(env, targetNames, options = {}) {
     "GITHUB_CLIENT_SECRET",
     "FERNET_KEY",
     "METRICS_TOKEN",
+    "NOTIFICATION_INTERNAL_TOKEN",
     "NEXTAUTH_URL",
     "NEXTAUTH_SECRET",
     "BFF_TRUSTED_ORIGINS",
@@ -489,6 +500,7 @@ export function validateEnv(env, targetNames, options = {}) {
   assertMinLength(effectiveEnv, "SECRET_KEY", 32);
   assertMinLength(effectiveEnv, "BFF_SHARED_SECRET", 32);
   assertMinLength(effectiveEnv, "METRICS_TOKEN", 16);
+  assertMinLength(effectiveEnv, "NOTIFICATION_INTERNAL_TOKEN", 16);
   assertMinLength(effectiveEnv, "NEXTAUTH_SECRET", 32);
   assertNoLocalhost(effectiveEnv, "DATABASE_URL");
   assertNoLocalhost(effectiveEnv, "REDIS_URL");

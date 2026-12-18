@@ -28,6 +28,7 @@ from sqlalchemy import func, literal, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.adapters.storage import serialize_avatar_url
 from app.models.core import HealthMetric, MetricTypeEnum, User, UserPreference
 from app.schemas.leaderboard import (
     LeaderboardDTO,
@@ -105,7 +106,7 @@ def _entry(rank: int, row: _Row, viewer_id: uuid.UUID) -> LeaderboardEntryDTO:
         user_id=row.user.id,
         username=row.user.username,
         display_name=row.user.display_name,
-        avatar_url=profile.avatar_url if profile else None,
+        avatar_url=serialize_avatar_url(row.user.id, profile.avatar_url) if profile else None,
         steps=row.steps,
         is_me=row.user.id == viewer_id,
     )

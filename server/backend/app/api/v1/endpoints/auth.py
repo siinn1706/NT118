@@ -19,8 +19,10 @@ from redis.asyncio import Redis
 from app.adapters.database import get_db
 from app.adapters.email_client import send_otp_email
 from app.adapters.redis_client import get_redis
+from app.adapters.storage import serialize_avatar_url
 from app.core.security import create_ws_ticket, get_current_user, http_bearer, revoke_token
 from app.core.rate_limit import (
+    client_ip,
     rate_limit_availability,
     rate_limit_login,
     rate_limit_mfa,
@@ -199,7 +201,7 @@ async def _issue_auth_token(
     refresh_token = await issue_refresh_token(
         db,
         user_id=user.id,
-        ip_address=request.client.host if request and request.client else None,
+        ip_address=client_ip(request) if request else None,
         user_agent=request.headers.get("user-agent") if request else None,
     )
     roles, permissions = await _rbac_snapshot(db, user.id)
@@ -210,11 +212,36 @@ async def _issue_auth_token(
         email=user.email,
         username=user.username,
         display_name=user.display_name,
-        avatar_url=user.profile.avatar_url if user.profile is not None else None,
+        avatar_url=serialize_avatar_url(user.id, user.profile.avatar_url) if user.profile is not None else None,
         onboarding_status=user.onboarding_status,
         roles=roles,
         permissions=permissions,
     )
+
+
+_MFA_DECREMENT_ATTEMPTS_LUA = """
+local raw = redis.call('GET', KEYS[1])
+if not raw then
+  return -1
+end
+local ok, data = pcall(cjson.decode, raw)
+if not ok or type(data) ~= 'table' then
+  redis.call('DEL', KEYS[1])
+  return -1
+end
+local attempts = tonumber(data['attempts_left'] or 0) - 1
+if attempts <= 0 then
+  redis.call('DEL', KEYS[1])
+  return 0
+end
+data['attempts_left'] = attempts
+local ttl = redis.call('TTL', KEYS[1])
+if ttl <= 0 then
+  ttl = tonumber(ARGV[1])
+end
+redis.call('SETEX', KEYS[1], ttl, cjson.encode(data))
+return attempts
+"""
 
 
 async def _mfa_challenge_or_token(
@@ -303,7 +330,7 @@ async def login_with_password(
         from app.core.security import verify_password as _vp, DUMMY_HASH as _DH
         _vp(body.password, _DH)
         log_event("auth", "login_password", "invalid_credentials",
-                  email_hash=hash_email(body.identifier), ip=request.client.host if request.client else None)
+                  email_hash=hash_email(body.identifier), ip=client_ip(request))
         raise UnauthorizedException(
             message="Invalid username or password.",
             code="INVALID_CREDENTIALS",
@@ -320,12 +347,12 @@ async def login_with_password(
             db,
             AuditEventTypeEnum.ACCOUNT_LOCKED,
             user_id=user.id,
-            ip_address=request.client.host if request.client else None,
+            ip_address=client_ip(request),
             user_agent=request.headers.get("user-agent"),
             details={"locked_minutes": locked_minutes},
         )
         log_event("auth", "login_password", "locked",
-                  user_id=str(user.id), ip=request.client.host if request.client else None)
+                  user_id=str(user.id), ip=client_ip(request))
         raise UnauthorizedException(
             code="ACCOUNT_LOCKED",
             message=f"Account temporarily locked. Please try again in {locked_minutes} minutes.",
@@ -337,12 +364,12 @@ async def login_with_password(
             db,
             AuditEventTypeEnum.LOGIN_FAILED,
             user_id=user.id,
-            ip_address=request.client.host if request.client else None,
+            ip_address=client_ip(request),
             user_agent=request.headers.get("user-agent"),
             details={"reason": "invalid_password"},
         )
         log_event("auth", "login_password", "invalid_credentials",
-                  user_id=str(user.id), ip=request.client.host if request.client else None)
+                  user_id=str(user.id), ip=client_ip(request))
         raise UnauthorizedException(
             message="Invalid username or password.",
             code="INVALID_CREDENTIALS",
@@ -377,11 +404,11 @@ async def login_with_password(
         db,
         AuditEventTypeEnum.LOGIN_SUCCESS,
         user_id=user.id,
-        ip_address=request.client.host if request.client else None,
+        ip_address=client_ip(request),
         user_agent=request.headers.get("user-agent"),
     )
     log_event("auth", "login_password", "ok",
-              user_id=str(user.id), ip=request.client.host if request.client else None)
+              user_id=str(user.id), ip=client_ip(request))
     resp = await _mfa_challenge_or_token(
         db=db,
         redis=redis,
@@ -461,34 +488,31 @@ async def login_with_mfa(
         method = "totp"
 
     if method is None:
-        remaining_attempts = attempts_left - 1
-        if remaining_attempts <= 0:
-            await redis.delete(challenge_key)
-        else:
-            ttl = await redis.ttl(challenge_key)
-            ttl_seconds = int(ttl) if isinstance(ttl, int) and ttl > 0 else MFA_LOGIN_CHALLENGE_TTL_SECONDS
-            updated_payload = {
-                **payload,
-                "user_id": str(user.id),
-                "attempts_left": remaining_attempts,
-            }
-            await redis.setex(
-                challenge_key,
-                ttl_seconds,
-                json.dumps(updated_payload),
-            )
+        await redis.eval(
+            _MFA_DECREMENT_ATTEMPTS_LUA,
+            1,
+            challenge_key,
+            str(MFA_LOGIN_CHALLENGE_TTL_SECONDS),
+        )
         await record_failed_login(db, user)
         await log_security_event(
             db,
             AuditEventTypeEnum.MFA_FAILED,
             user_id=user.id,
-            ip_address=request.client.host if request.client else None,
+            ip_address=client_ip(request),
             user_agent=request.headers.get("user-agent"),
             details={"reason": "invalid_login_mfa_code"},
         )
         raise UnauthorizedException(
             code="INVALID_TOTP_CODE",
             message="Invalid verification code.",
+        )
+
+    consumed_challenge = await redis_getdel_compat(redis, challenge_key)
+    if not consumed_challenge:
+        raise UnauthorizedException(
+            code="MFA_CHALLENGE_INVALID",
+            message="MFA challenge is invalid or expired.",
         )
 
     pending_password_hash = payload.get("pending_password_hash")
@@ -502,7 +526,7 @@ async def login_with_mfa(
         db,
         AuditEventTypeEnum.MFA_VERIFIED,
         user_id=user.id,
-        ip_address=request.client.host if request.client else None,
+        ip_address=client_ip(request),
         user_agent=request.headers.get("user-agent"),
         details={"method": method, "context": "password_reset" if pending_password_hash else "login"},
     )
@@ -510,13 +534,12 @@ async def login_with_mfa(
         db,
         AuditEventTypeEnum.LOGIN_SUCCESS,
         user_id=user.id,
-        ip_address=request.client.host if request.client else None,
+        ip_address=client_ip(request),
         user_agent=request.headers.get("user-agent"),
         details={"mfa_method": method},
     )
     token = await _issue_auth_token(db=db, user=user, request=request)
     await db.commit()
-    await redis.delete(challenge_key)
     return AuthTokenResponse(data=token)
 
 
@@ -1595,7 +1618,7 @@ async def get_me(
             email=current_user.email,
             username=current_user.username,
             display_name=current_user.display_name,
-            avatar_url=current_user.profile.avatar_url
+            avatar_url=serialize_avatar_url(current_user.id, current_user.profile.avatar_url)
             if current_user.profile is not None
             else None,
             onboarding_status=current_user.onboarding_status,
@@ -1625,7 +1648,7 @@ async def refresh_access_token(
         user, next_refresh_token = await rotate_refresh_token(
             db,
             refresh_token=body.refresh_token,
-            ip_address=request.client.host if request.client else None,
+            ip_address=client_ip(request),
             user_agent=request.headers.get("user-agent"),
         )
     except RefreshTokenUserBannedError as exc:
@@ -1652,7 +1675,7 @@ async def refresh_access_token(
         email=user.email,
         username=user.username,
         display_name=user.display_name,
-        avatar_url=user.profile.avatar_url if user.profile is not None else None,
+        avatar_url=serialize_avatar_url(user.id, user.profile.avatar_url) if user.profile is not None else None,
         onboarding_status=user.onboarding_status,
         roles=roles,
         permissions=permissions,

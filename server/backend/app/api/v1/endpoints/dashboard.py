@@ -4,7 +4,7 @@ import logging
 import time
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.database import get_db
@@ -42,11 +42,14 @@ def _log_endpoint_duration(endpoint: str, started_at: float) -> None:
     summary="Get dashboard summary",
 )
 async def get_dashboard_summary(
+    request: Request,
     current_user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
+    tzid: str | None = Query(default=None, max_length=64),
 ) -> DashboardSummaryResponse:
     started_at = time.perf_counter()
-    data = await dashboard_svc.get_dashboard_summary(db, current_user)
+    resolved_tzid = tzid or request.headers.get("x-timezone")
+    data = await dashboard_svc.get_dashboard_summary(db, current_user, tzid=resolved_tzid)
     _log_endpoint_duration("summary", started_at)
     return DashboardSummaryResponse(data=data)
 
@@ -83,7 +86,7 @@ async def get_dashboard_ai_advice(
 async def get_vitals_extended(
     current_user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
-    days: int = 30,
+    days: int = Query(default=30, ge=1, le=366),
 ) -> ExtendedVitalsTimeseriesResponse:
     started_at = time.perf_counter()
     data = await dashboard_svc.get_extended_vitals_timeseries(db=db, user_id=current_user.id, days=days)
