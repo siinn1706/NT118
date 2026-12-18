@@ -50,6 +50,7 @@ data class CalendarEventSignal(
     val kind: EventKind,
     val startsInMin: Int,
     val durationMin: Int,
+    val beginMs: Long? = null,
 )
 
 /** Everything the selector needs, read locally with no network call. */

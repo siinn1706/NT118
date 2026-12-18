@@ -87,6 +87,7 @@
     <string name="widget_coach_neutral_body">%1$s bước · %2$s ml nước</string>
     <string name="widget_coach_action_water">+250 ml</string>
     <string name="widget_coach_action_meal">Ghi bữa ăn</string>
+    <string name="widget_coach_action_breathing">Thở 1 phút</string>
     <string name="widget_coach_action_chat">Hỏi AI</string>
     <string name="widget_coach_action_open">Mở app</string>
     <string name="widget_coach_refresh_cd">Làm mới gợi ý</string>

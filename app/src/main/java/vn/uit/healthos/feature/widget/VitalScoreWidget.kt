@@ -152,11 +152,13 @@ private fun MetricBars(metrics: TodayMetrics) {
 
 @Composable
 private fun MetricBar(label: String, value: String, progress: Float, color: ColorProvider) {
-    Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        CaptionText(label)
-        Spacer(GlanceModifier.defaultWeight())
-        CaptionText(value, color = WidgetColors.onPanel)
+    Column(modifier = GlanceModifier.fillMaxWidth()) {
+        Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            CaptionText(label)
+            Spacer(GlanceModifier.defaultWeight())
+            CaptionText(value, color = WidgetColors.onPanel)
+        }
+        Spacer(GlanceModifier.height(3.dp))
+        ProgressBar(progress, color)
     }
-    Spacer(GlanceModifier.height(3.dp))
-    ProgressBar(progress, color)
 }

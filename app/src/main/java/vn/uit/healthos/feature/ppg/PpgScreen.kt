@@ -5,12 +5,14 @@ import vn.uit.healthos.core.designsystem.component.GlassBanner
 import vn.uit.healthos.core.designsystem.component.GlassBannerTone
 import android.Manifest
 import android.content.pm.PackageManager
+import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CaptureRequest
 import android.util.Range
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
 import androidx.camera.camera2.interop.Camera2CameraControl
+import androidx.camera.camera2.interop.Camera2CameraInfo
 import androidx.camera.camera2.interop.Camera2Interop
 import androidx.camera.camera2.interop.CaptureRequestOptions
 import androidx.camera.camera2.interop.ExperimentalCamera2Interop
@@ -32,6 +34,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Air
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Fingerprint
@@ -45,6 +48,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,11 +57,15 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.delay
 import vn.uit.healthos.R
@@ -66,11 +74,14 @@ import vn.uit.healthos.core.designsystem.component.DetailScaffold
 import vn.uit.healthos.core.designsystem.component.PrimaryButton
 import vn.uit.healthos.core.designsystem.component.SecondaryButton
 import vn.uit.healthos.core.designsystem.component.VitalOrb
+import vn.uit.healthos.core.designsystem.component.VitalOrbDefaults
 import vn.uit.healthos.core.designsystem.theme.LocalVitalColors
 import vn.uit.healthos.core.designsystem.theme.tabular
 import java.util.concurrent.Executors
 import kotlin.math.roundToInt
 import vn.uit.healthos.core.ui.asString
+import vn.uit.healthos.feature.coach.breathing.BreathingMode
+import vn.uit.healthos.feature.coach.breathing.BreathingSheet
 
 @Composable
 fun PpgScreen(
@@ -89,12 +100,49 @@ fun PpgScreen(
             ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED,
         )
     }
+    var showBreathingSheet by rememberSaveable { mutableStateOf(false) }
 
     val permLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
         cameraGranted = granted
         if (granted) onStart()
+    }
+
+    if (showBreathingSheet) {
+        BreathingSheet(
+            initialMode = BreathingMode.BOX_4444,
+            onDismiss = { showBreathingSheet = false },
+            completionActionLabel = stringResource(R.string.breathing_remeasure_hr),
+            onCompletionAction = {
+                showBreathingSheet = false
+                if (cameraGranted) {
+                    onStart()
+                } else {
+                    permLauncher.launch(Manifest.permission.CAMERA)
+                }
+            },
+        )
+    }
+
+    val view = LocalView.current
+    DisposableEffect(state.phase == PpgPhase.MEASURING) {
+        val keepOn = state.phase == PpgPhase.MEASURING
+        view.keepScreenOn = keepOn
+        onDispose { view.keepScreenOn = false }
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val currentPhase by rememberUpdatedState(state.phase)
+    val currentOnCancel by rememberUpdatedState(onCancel)
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP && currentPhase == PpgPhase.MEASURING) {
+                currentOnCancel()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     if (state.phase == PpgPhase.MEASURING && cameraGranted) {
@@ -122,13 +170,17 @@ fun PpgScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+            val vitalColors = LocalVitalColors.current
             when (state.phase) {
                 PpgPhase.GUIDE -> {
-                    VitalOrb(score = 0.85f, size = 148.dp) {
+                    val guideScore = 0.85f
+                    val guideInk = VitalOrbDefaults.contentColorFor(guideScore, isDark, vitalColors)
+                    VitalOrb(score = guideScore, size = 148.dp) {
                         Icon(
                             Icons.Rounded.Fingerprint,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimary,
+                            tint = guideInk,
                             modifier = Modifier.size(52.dp),
                         )
                     }
@@ -175,12 +227,14 @@ fun PpgScreen(
                         PpgQuality.GOOD -> stringResource(R.string.ppg_status_good)
                     }
 
+                    val measuringScore = when (state.quality) {
+                        PpgQuality.GOOD -> 0.85f
+                        PpgQuality.COLLECTING -> 0.6f
+                        else -> 0.25f
+                    }
+                    val measuringInk = VitalOrbDefaults.contentColorFor(measuringScore, isDark, vitalColors)
                     VitalOrb(
-                        score = when (state.quality) {
-                            PpgQuality.GOOD -> 0.85f
-                            PpgQuality.COLLECTING -> 0.6f
-                            else -> 0.25f
-                        },
+                        score = measuringScore,
                         size = 164.dp,
                         breathsPerMinute = (state.liveBpm?.div(4f) ?: 15f).coerceIn(6f, 28f),
                     ) {
@@ -192,12 +246,12 @@ fun PpgScreen(
                                     "—"
                                 },
                                 style = MaterialTheme.typography.displayMedium.tabular(),
-                                color = MaterialTheme.colorScheme.onPrimary,
+                                color = measuringInk,
                             )
                             Text(
                                 text = stringResource(R.string.unit_bpm),
                                 style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onPrimary,
+                                color = measuringInk,
                             )
                         }
                     }
@@ -241,17 +295,19 @@ fun PpgScreen(
                     val bpm = state.finalBpm ?: 0
                     val confidencePct = (state.confidence * 100f).roundToInt()
 
-                    VitalOrb(score = 0.85f, size = 164.dp) {
+                    val resultScore = 0.85f
+                    val resultInk = VitalOrbDefaults.contentColorFor(resultScore, isDark, vitalColors)
+                    VitalOrb(score = resultScore, size = 164.dp) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
                                 text = "$bpm",
                                 style = MaterialTheme.typography.displayMedium.tabular(),
-                                color = MaterialTheme.colorScheme.onPrimary,
+                                color = resultInk,
                             )
                             Text(
                                 text = stringResource(R.string.unit_bpm),
                                 style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onPrimary,
+                                color = resultInk,
                             )
                         }
                     }
@@ -281,6 +337,15 @@ fun PpgScreen(
                             text = stringResource(R.string.ppg_save_action),
                             onClick = onSave,
                             loading = state.saving,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+
+                    if (bpm >= HIGH_HR_BREATHING_THRESHOLD_BPM) {
+                        SecondaryButton(
+                            text = stringResource(R.string.ppg_high_hr_breathing_action),
+                            onClick = { showBreathingSheet = true },
+                            leadingIcon = Icons.Rounded.Air,
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
@@ -355,6 +420,7 @@ private fun PpgCameraBinding(
     val currentOnSample by rememberUpdatedState(onSample)
     val currentOnError by rememberUpdatedState(onError)
     val cameraErrorText = stringResource(R.string.ppg_camera_error)
+    val noFlashErrorText = stringResource(R.string.ppg_no_flash_error)
     var camera by remember { mutableStateOf<Camera?>(null) }
 
     DisposableEffect(lifecycleOwner) {
@@ -366,11 +432,27 @@ private fun PpgCameraBinding(
             if (disposed) return@Runnable
             runCatching {
                 val provider = future.get()
+                val backCameraInfo = CameraSelector.DEFAULT_BACK_CAMERA
+                    .filter(provider.availableCameraInfos)
+                    .firstOrNull()
+                if (backCameraInfo != null && !backCameraInfo.hasFlashUnit()) {
+                    currentOnError(noFlashErrorText)
+                    return@Runnable
+                }
+                val availableFpsRanges = backCameraInfo?.let { info ->
+                    runCatching {
+                        Camera2CameraInfo.from(info)
+                            .getCameraCharacteristic(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)
+                    }.getOrNull()
+                }
+                val supportsFixed30Fps = availableFpsRanges?.any { it.lower == 30 && it.upper == 30 } == true
+
                 val builder = ImageAnalysis.Builder()
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                Camera2Interop.Extender(builder)
-                    .setCaptureRequestOption(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, Range(30, 30))
-                    .setCaptureRequestOption(CaptureRequest.CONTROL_AWB_LOCK, true)
+                if (supportsFixed30Fps) {
+                    Camera2Interop.Extender(builder)
+                        .setCaptureRequestOption(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, Range(30, 30))
+                }
                 val useCase = builder.build().apply {
                     setAnalyzer(executor, PpgAnalyzer { sample -> currentOnSample(sample) })
                 }
@@ -380,6 +462,12 @@ private fun PpgCameraBinding(
                     CameraSelector.DEFAULT_BACK_CAMERA,
                     useCase,
                 )
+                if (!bound.cameraInfo.hasFlashUnit()) {
+                    useCase.clearAnalyzer()
+                    provider.unbind(useCase)
+                    currentOnError(noFlashErrorText)
+                    return@Runnable
+                }
                 bound.cameraControl.enableTorch(true)
                 analysis = useCase
                 camera = bound
@@ -408,6 +496,7 @@ private fun PpgCameraBinding(
             Camera2CameraControl.from(bound.cameraControl).setCaptureRequestOptions(
                 CaptureRequestOptions.Builder()
                     .setCaptureRequestOption(CaptureRequest.CONTROL_AE_LOCK, fingerDetected)
+                    .setCaptureRequestOption(CaptureRequest.CONTROL_AWB_LOCK, fingerDetected)
                     .build(),
             )
         }
@@ -415,3 +504,4 @@ private fun PpgCameraBinding(
 }
 
 private const val AE_SETTLE_MS = 1_000L
+private const val HIGH_HR_BREATHING_THRESHOLD_BPM = 90

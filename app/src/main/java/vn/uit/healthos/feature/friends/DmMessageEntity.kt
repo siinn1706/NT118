@@ -76,10 +76,40 @@ abstract class DmMessageDao {
     )
     abstract suspend fun trim(conversationId: String, keep: Int)
 
+    @Query("SELECT EXISTS(SELECT 1 FROM dm_messages WHERE conversation_id = :conversationId AND status = 'sent' AND id IN (:ids))")
+    protected abstract suspend fun hasAnySentId(conversationId: String, ids: List<String>): Boolean
+
+    @Query("DELETE FROM dm_messages WHERE conversation_id = :conversationId AND status = 'sent'")
+    protected abstract suspend fun deleteSentForConversation(conversationId: String)
+
     /** Stores server copies; an own message replaces its local placeholder (matched by client message id). */
     @Transaction
     open suspend fun putServerMessages(rows: List<DmMessageEntity>) {
         rows.forEach { row -> row.clientMessageId?.let { deleteOtherCopies(it, row.id) } }
         upsert(rows)
+    }
+
+    /**
+     * Atomically stores the newest page. When [trimCache] is true and the new page does not overlap with any cached
+     * sent message, stale sent rows are cleared first so a long offline interval never leaves an invisible gap.
+     * Pending/failed local rows are always preserved.
+     */
+    @Transaction
+    open suspend fun putLatestPage(
+        conversationId: String,
+        rows: List<DmMessageEntity>,
+        trimCache: Boolean,
+        keep: Int,
+    ) {
+        if (trimCache) {
+            val overlaps = rows.isNotEmpty() && hasAnySentId(conversationId, rows.map { it.id })
+            if (!overlaps) {
+                deleteSentForConversation(conversationId)
+            }
+        }
+        putServerMessages(rows)
+        if (trimCache) {
+            trim(conversationId, keep)
+        }
     }
 }

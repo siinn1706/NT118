@@ -163,6 +163,22 @@ class AppPreferencesRepository @Inject constructor(
         }
     }
 
+    /**
+     * Resets account-owned UI, step-goal, and app-lock preferences to defaults when a different account signs in,
+     * so the previous user's appearance, step target, or biometric lock never carries over.
+     */
+    suspend fun resetForAccountSwitch() {
+        dataStore.edit { prefs ->
+            prefs.remove(KEY_APP_LOCK_ENABLED)
+            prefs.remove(KEY_THEME_MODE)
+            prefs.remove(KEY_ACCENT_PRESET)
+            prefs.remove(KEY_BACKGROUND_STYLE)
+            prefs.remove(KEY_DYNAMIC_COLOR)
+            prefs.remove(KEY_REDUCED_TRANSPARENCY)
+            prefs.remove(KEY_STEP_GOAL)
+        }
+    }
+
     /** User id that the on-device data (caches, outbox, targets, alarms) belongs to. */
     suspend fun localDataOwner(): String? = dataStore.data.first()[KEY_LOCAL_DATA_OWNER]
 

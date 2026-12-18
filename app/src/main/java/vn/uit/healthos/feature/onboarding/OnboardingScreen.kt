@@ -100,9 +100,11 @@ fun OnboardingScreen(
                 height = 8.dp,
             )
 
+            val inputsEnabled = !state.loading
             when (state.step) {
                 OnboardingSteps.BODY -> BodyStep(
                     state = state,
+                    enabled = inputsEnabled,
                     onFullNameChange = onFullNameChange,
                     onDateOfBirthChange = onDateOfBirthChange,
                     onSexChange = onSexChange,
@@ -112,15 +114,18 @@ fun OnboardingScreen(
                 )
                 OnboardingSteps.ACTIVITY -> ActivityStep(
                     selected = state.activityLevel,
+                    enabled = inputsEnabled,
                     onSelect = onActivityChange,
                 )
                 OnboardingSteps.GOAL -> GoalTdeeStep(
                     state = state,
+                    enabled = inputsEnabled,
                     onGoalDirectionChange = onGoalDirectionChange,
                     onTargetWeightChange = onTargetWeightChange,
                 )
                 OnboardingSteps.CONTACTS -> EmergencyContactsStep(
                     contacts = state.contacts,
+                    enabled = inputsEnabled,
                     onContactChange = onContactChange,
                     onAddContact = onAddContact,
                     onRemoveContact = onRemoveContact,
@@ -128,6 +133,7 @@ fun OnboardingScreen(
                 else -> AppearanceStep(
                     selected = state.accentPreset,
                     dynamicColor = state.dynamicColor,
+                    enabled = inputsEnabled,
                     onSelect = onAccentChange,
                 )
             }
@@ -195,6 +201,7 @@ fun OnboardingScreen(
 @Composable
 private fun BodyStep(
     state: OnboardingUiState,
+    enabled: Boolean,
     onFullNameChange: (String) -> Unit,
     onDateOfBirthChange: (String) -> Unit,
     onSexChange: (BiologicalSex) -> Unit,
@@ -214,6 +221,7 @@ private fun BodyStep(
                 value = state.fullName,
                 onValueChange = onFullNameChange,
                 label = stringResource(R.string.onboarding_full_name),
+                enabled = enabled,
                 modifier = Modifier.fillMaxWidth(),
             )
             GlassTextField(
@@ -221,6 +229,7 @@ private fun BodyStep(
                 onValueChange = onDateOfBirthChange,
                 label = stringResource(R.string.onboarding_dob_label),
                 supportingText = stringResource(R.string.onboarding_dob_hint),
+                enabled = enabled,
                 modifier = Modifier.fillMaxWidth(),
             )
             Text(stringResource(R.string.onboarding_gender_label), style = MaterialTheme.typography.labelLarge)
@@ -228,6 +237,7 @@ private fun BodyStep(
                 options = BiologicalSex.entries.map { sexLabel(it) },
                 selectedIndex = BiologicalSex.entries.indexOf(state.sex).coerceAtLeast(0),
                 onSelect = { onSexChange(BiologicalSex.entries[it]) },
+                enabled = enabled,
                 modifier = Modifier.fillMaxWidth(),
             )
             // Side by side only while both fields fit their half; otherwise one under the other.
@@ -236,12 +246,14 @@ private fun BodyStep(
                     value = state.heightCm,
                     onValueChange = onHeightChange,
                     label = stringResource(R.string.onboarding_height_cm),
+                    enabled = enabled,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 )
                 GlassTextField(
                     value = state.weightKg,
                     onValueChange = onWeightChange,
                     label = stringResource(R.string.onboarding_weight_kg),
+                    enabled = enabled,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 )
             }
@@ -250,6 +262,7 @@ private fun BodyStep(
                 onValueChange = onBloodTypeChange,
                 label = stringResource(R.string.onboarding_blood_type_optional),
                 placeholder = "O+, A-, AB+...",
+                enabled = enabled,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -259,6 +272,7 @@ private fun BodyStep(
 @Composable
 private fun ActivityStep(
     selected: ActivityLevel,
+    enabled: Boolean,
     onSelect: (ActivityLevel) -> Unit,
 ) {
     Text(stringResource(R.string.onboarding_activity_title), style = MaterialTheme.typography.headlineSmall)
@@ -270,7 +284,7 @@ private fun ActivityStep(
     ActivityLevel.entries.forEach { level ->
         val isSelected = level == selected
         BentoCard(
-            onClick = { onSelect(level) },
+            onClick = if (enabled) ({ onSelect(level) }) else null,
             containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else Color.Unspecified,
             modifier = Modifier
                 .fillMaxWidth()
@@ -306,6 +320,7 @@ private fun ActivityStep(
 @Composable
 private fun GoalTdeeStep(
     state: OnboardingUiState,
+    enabled: Boolean,
     onGoalDirectionChange: (GoalDirection) -> Unit,
     onTargetWeightChange: (String) -> Unit,
 ) {
@@ -320,6 +335,7 @@ private fun GoalTdeeStep(
         options = GoalDirection.entries.map { goalLabel(it) },
         selectedIndex = GoalDirection.entries.indexOf(state.goalDirection).coerceAtLeast(0),
         onSelect = { onGoalDirectionChange(GoalDirection.entries[it]) },
+        enabled = enabled,
         modifier = Modifier.fillMaxWidth(),
     )
 
@@ -327,6 +343,7 @@ private fun GoalTdeeStep(
         value = state.targetWeightKg,
         onValueChange = onTargetWeightChange,
         label = stringResource(R.string.onboarding_target_weight_kg),
+        enabled = enabled,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
         modifier = Modifier.fillMaxWidth(),
     )
@@ -378,6 +395,7 @@ private fun FormulaRow(label: String, value: String) {
 @Composable
 private fun EmergencyContactsStep(
     contacts: List<EmergencyContactForm>,
+    enabled: Boolean,
     onContactChange: (Int, EmergencyContactForm) -> Unit,
     onAddContact: () -> Unit,
     onRemoveContact: (Int) -> Unit,
@@ -405,6 +423,7 @@ private fun EmergencyContactsStep(
                         GlassIconButton(
                             onClick = { onRemoveContact(index) },
                             contentDescription = stringResource(R.string.action_delete),
+                            enabled = enabled,
                         ) {
                             Icon(
                                 Icons.Rounded.DeleteOutline,
@@ -418,18 +437,21 @@ private fun EmergencyContactsStep(
                     value = contact.name,
                     onValueChange = { onContactChange(index, contact.copy(name = it)) },
                     label = stringResource(R.string.onboarding_contact_name),
+                    enabled = enabled,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 GlassTextField(
                     value = contact.relationship,
                     onValueChange = { onContactChange(index, contact.copy(relationship = it)) },
                     label = stringResource(R.string.onboarding_contact_relationship),
+                    enabled = enabled,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 GlassTextField(
                     value = contact.phone,
                     onValueChange = { onContactChange(index, contact.copy(phone = it)) },
                     label = stringResource(R.string.onboarding_contact_phone),
+                    enabled = enabled,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -437,6 +459,7 @@ private fun EmergencyContactsStep(
                     value = contact.email,
                     onValueChange = { onContactChange(index, contact.copy(email = it)) },
                     label = stringResource(R.string.onboarding_contact_email_optional),
+                    enabled = enabled,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -448,6 +471,7 @@ private fun EmergencyContactsStep(
         SecondaryButton(
             text = stringResource(R.string.onboarding_add_contact),
             onClick = onAddContact,
+            enabled = enabled,
             leadingIcon = Icons.Rounded.Add,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -458,6 +482,7 @@ private fun EmergencyContactsStep(
 private fun AppearanceStep(
     selected: AccentPreset,
     dynamicColor: Boolean,
+    enabled: Boolean,
     onSelect: (AccentPreset) -> Unit,
 ) {
     Text(
@@ -473,7 +498,7 @@ private fun AppearanceStep(
     BentoCard(modifier = Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(stringResource(R.string.settings_accent_label), style = MaterialTheme.typography.titleSmall)
-            AccentPicker(selected = selected, onSelect = onSelect, enabled = !dynamicColor)
+            AccentPicker(selected = selected, onSelect = onSelect, enabled = enabled && !dynamicColor)
             if (dynamicColor) {
                 Text(
                     text = stringResource(R.string.settings_accent_dynamic_hint),
@@ -524,6 +549,8 @@ private fun onboardingErrorText(code: String): String = when (code) {
     "HEIGHT_INVALID" -> stringResource(R.string.onboarding_err_height)
     "WEIGHT_INVALID" -> stringResource(R.string.onboarding_err_weight)
     "TARGET_WEIGHT_INVALID" -> stringResource(R.string.onboarding_err_target_weight)
+    "TARGET_WEIGHT_MUST_BE_LOWER" -> stringResource(R.string.onboarding_err_target_weight_lose)
+    "TARGET_WEIGHT_MUST_BE_HIGHER" -> stringResource(R.string.onboarding_err_target_weight_gain)
     "CONTACT_INCOMPLETE" -> stringResource(R.string.onboarding_err_contact)
     else -> code
 }

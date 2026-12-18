@@ -14,6 +14,9 @@ class StepSession @Inject constructor(
     /** A different account signed in: start its count from zero (see [StepCounterRepository.resetForNewAccount]). */
     suspend fun onAccountChanged() = repository.resetForNewAccount()
 
-    /** Nobody is signed in, so the phone stops counting until the next sign-in opens Home again. */
-    fun onSignedOut() = StepSensorService.stop(context)
+    /** Nobody is signed in: stop counting and invalidate the sensor baseline so signed-out steps are never credited. */
+    suspend fun onSignedOut() {
+        StepSensorService.stop(context)
+        repository.markReanchorOnNextReading()
+    }
 }

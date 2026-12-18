@@ -10,7 +10,7 @@ import java.time.ZoneId
 
 class DoseAlarmSchedulerTest {
 
-    private val zone = ZoneId.of(DEFAULT_MED_TZID)
+    private val zone = ZoneId.of("Asia/Ho_Chi_Minh")
 
     private fun localMs(dateTime: String): Long =
         LocalDateTime.parse(dateTime).atZone(zone).toInstant().toEpochMilli()

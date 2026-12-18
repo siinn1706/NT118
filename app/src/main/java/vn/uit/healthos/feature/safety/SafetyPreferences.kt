@@ -30,6 +30,7 @@ data class SafetyLocalState(
     val testModeEnabled: Boolean = false,
     val showCardOnLockScreen: Boolean = false,
     val shareUrl: String? = null,
+    val shareUrlExpiresAtMs: Long? = null,
     val cardFullName: String = "",
     val cardBloodType: String = "",
     val cardAllergies: String = "",
@@ -57,6 +58,9 @@ class SafetyPreferences @Inject constructor(
     private val json: Json,
 ) : SafetyStore {
     private val contactsSerializer = ListSerializer(EmergencyContactDto.serializer())
+    private val syncPrefs by lazy(LazyThreadSafetyMode.NONE) {
+        context.getSharedPreferences(SYNC_PREFS_NAME, Context.MODE_PRIVATE)
+    }
 
     /** An unreadable store must never block an SOS: it reads as empty. */
     private val prefs: Flow<Preferences> = context.safetyDataStore.data.catch { e ->
@@ -69,11 +73,15 @@ class SafetyPreferences @Inject constructor(
     }
 
     override val state: Flow<SafetyLocalState> = prefs.map { values ->
+        val showOnLock = values[KEY_SHOW_CARD_ON_LOCK_SCREEN] ?: false
+        mirrorShowCardOnLockScreen(showOnLock)
+        val expiresAtMs = values[KEY_QR_EXPIRES_AT]
         SafetyLocalState(
             fallDetectionEnabled = values[KEY_FALL_ENABLED] ?: false,
             testModeEnabled = values[KEY_TEST_MODE] ?: false,
-            showCardOnLockScreen = values[KEY_SHOW_CARD_ON_LOCK_SCREEN] ?: false,
-            shareUrl = values[KEY_SHARE_URL],
+            showCardOnLockScreen = showOnLock,
+            shareUrl = activeShareUrl(values[KEY_SHARE_URL], expiresAtMs),
+            shareUrlExpiresAtMs = expiresAtMs,
             cardFullName = values[KEY_CARD_NAME].orEmpty(),
             cardBloodType = values[KEY_CARD_BLOOD].orEmpty(),
             cardAllergies = values[KEY_CARD_ALLERGIES].orEmpty(),
@@ -81,6 +89,25 @@ class SafetyPreferences @Inject constructor(
             cardPrimaryContactName = values[KEY_CARD_ICE_NAME].orEmpty(),
             cardPrimaryContactPhone = values[KEY_CARD_ICE_PHONE].orEmpty(),
         )
+    }
+
+    /**
+     * Synchronous read of the lock-screen opt-in for [android.app.Activity.onCreate], where WindowManager requires
+     * `setShowWhenLocked` / `setTurnScreenOn` before the first window attachment on a cold lock-screen start.
+     */
+    fun showCardOnLockScreenSync(fallback: Boolean = false): Boolean =
+        if (syncPrefs.contains(SYNC_KEY_SHOW_CARD_ON_LOCK_SCREEN)) {
+            syncPrefs.getBoolean(SYNC_KEY_SHOW_CARD_ON_LOCK_SCREEN, false)
+        } else {
+            fallback
+        }
+
+    private fun mirrorShowCardOnLockScreen(enabled: Boolean) {
+        if (!syncPrefs.contains(SYNC_KEY_SHOW_CARD_ON_LOCK_SCREEN) ||
+            syncPrefs.getBoolean(SYNC_KEY_SHOW_CARD_ON_LOCK_SCREEN, false) != enabled
+        ) {
+            syncPrefs.edit().putBoolean(SYNC_KEY_SHOW_CARD_ON_LOCK_SCREEN, enabled).apply()
+        }
     }
 
     suspend fun current(): SafetyLocalState = state.first()
@@ -118,6 +145,7 @@ class SafetyPreferences @Inject constructor(
     }
 
     override suspend fun setShowCardOnLockScreen(enabled: Boolean) {
+        syncPrefs.edit().putBoolean(SYNC_KEY_SHOW_CARD_ON_LOCK_SCREEN, enabled).apply()
         context.safetyDataStore.edit { it[KEY_SHOW_CARD_ON_LOCK_SCREEN] = enabled }
     }
 
@@ -174,11 +202,14 @@ class SafetyPreferences @Inject constructor(
 
     /** Drops every per-user value (settings, card, contact cache). */
     suspend fun clearUserData() {
+        syncPrefs.edit().clear().apply()
         context.safetyDataStore.edit { it.clear() }
     }
 
     private companion object {
         const val TAG = "SafetyPreferences"
+        const val SYNC_PREFS_NAME = "healthos_safety_sync"
+        const val SYNC_KEY_SHOW_CARD_ON_LOCK_SCREEN = "show_card_on_lock_screen"
         val KEY_FALL_ENABLED = booleanPreferencesKey("fall_enabled")
         val KEY_TEST_MODE = booleanPreferencesKey("test_mode")
         val KEY_SHOW_CARD_ON_LOCK_SCREEN = booleanPreferencesKey("show_card_on_lock_screen")
@@ -194,4 +225,15 @@ class SafetyPreferences @Inject constructor(
         val KEY_CONTACTS = stringPreferencesKey("sos_contacts_json")
         val KEY_USER_NAME = stringPreferencesKey("sos_user_name")
     }
+}
+
+/** Hides a locally cached QR share URL as soon as its expiry timestamp passes, even when offline. */
+internal fun activeShareUrl(
+    shareUrl: String?,
+    expiresAtMs: Long?,
+    nowMs: Long = System.currentTimeMillis(),
+): String? {
+    if (shareUrl.isNullOrBlank()) return null
+    if (expiresAtMs != null && expiresAtMs <= nowMs) return null
+    return shareUrl
 }

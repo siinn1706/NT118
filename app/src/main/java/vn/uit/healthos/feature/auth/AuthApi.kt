@@ -84,16 +84,6 @@ data class AvailabilityDto(
     val available: Boolean,
 )
 
-@Serializable
-data class AuthMeDto(
-    val id: String,
-    val email: String,
-    val username: String? = null,
-    @SerialName("display_name") val displayName: String,
-    @SerialName("avatar_url") val avatarUrl: String? = null,
-    @SerialName("onboarding_status") val onboardingStatus: String = "pending",
-)
-
 /** Short-lived ticket that authenticates the realtime socket's first frame. */
 @Serializable
 data class WsTicketDto(
@@ -125,9 +115,6 @@ interface AuthApi {
 
     @GET("v1/auth/check-username")
     suspend fun checkUsername(@Query("username") username: String): AvailabilityDto
-
-    @GET("v1/auth/me")
-    suspend fun me(): DataEnvelope<AuthMeDto>
 
     @GET("v1/auth/ws-ticket")
     suspend fun wsTicket(): DataEnvelope<WsTicketDto>

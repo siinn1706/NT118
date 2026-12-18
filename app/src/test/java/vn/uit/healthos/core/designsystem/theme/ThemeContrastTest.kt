@@ -1,8 +1,10 @@
 package vn.uit.healthos.core.designsystem.theme
 
 import androidx.compose.ui.graphics.Color
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import vn.uit.healthos.core.designsystem.component.VitalOrbDefaults
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -34,6 +36,34 @@ class ThemeContrastTest {
         assertAa("dark error/onError", DarkColors.error, DarkColors.onError)
         assertAa("dark errorContainer/onErrorContainer", DarkColors.errorContainer, DarkColors.onErrorContainer)
         assertAa("dark tertiary/onTertiary", DarkColors.tertiary, DarkColors.onTertiary)
+    }
+
+    @Test
+    fun vitalOrbContentColorMeetsWcagAaAcrossAllScoresInLightAndDarkModes() {
+        val scores = (0..20).map { it / 20f }
+        for (isDark in listOf(false, true)) {
+            val palette = if (isDark) DarkVitalColors else LightVitalColors
+            val mode = if (isDark) "dark" else "light"
+            for (score in scores) {
+                val fg = VitalOrbDefaults.contentColorFor(score = score, isDark = isDark, colors = palette)
+                val baseBg = vitalColorFor(score, palette)
+                val centerBg = VitalOrbDefaults.centerColorFor(score, palette)
+                assertAa("VitalOrb $mode score=$score base", baseBg, fg)
+                assertAa("VitalOrb $mode score=$score center", centerBg, fg)
+            }
+        }
+        // Bright Light Mode good/watch orb centres must pick dark ink (#04201C), never white.
+        assertEquals(VitalOrbDefaults.DarkInk, VitalOrbDefaults.contentColorFor(score = 0.85f, isDark = false))
+        assertEquals(VitalOrbDefaults.DarkInk, VitalOrbDefaults.contentColorFor(score = 0.55f, isDark = false))
+        // Dark orb backgrounds pick light ink.
+        val darkCustom = VitalColors(
+            good = Color(0xFF053B36),
+            watch = Color(0xFF5C3A00),
+            alert = Color(0xFF5C0A1F),
+            energy = Color(0xFFB45309),
+            cardSurface = Color(0xFF1C1C1E),
+        )
+        assertEquals(VitalOrbDefaults.LightInk, VitalOrbDefaults.contentColorFor(score = 0.85f, isDark = true, colors = darkCustom))
     }
 
     private fun assertAa(label: String, bg: Color, fg: Color) {

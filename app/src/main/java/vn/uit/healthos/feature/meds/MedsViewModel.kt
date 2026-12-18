@@ -1,9 +1,13 @@
 package vn.uit.healthos.feature.meds
 
+import android.content.Context
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -14,12 +18,17 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import vn.uit.healthos.R
 import vn.uit.healthos.core.network.ApiResult
 import vn.uit.healthos.core.network.toUiText
 import vn.uit.healthos.core.ui.CacheFirstLoader
 import vn.uit.healthos.core.ui.CacheFirstState
+import vn.uit.healthos.core.ui.IncomingSharedImage
 import vn.uit.healthos.core.ui.UiText
+import vn.uit.healthos.feature.meds.ocr.MedLabelScanResult
+import vn.uit.healthos.feature.meds.ocr.MedLabelScanner
+import java.io.File
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -50,6 +59,9 @@ data class MedsUiState(
     val plans: List<PlanRowUi> = emptyList(),
     val selectedPlan: MedicationPlanDetailDto? = null,
     val selectedAdherence: AdherenceDto? = null,
+    val detailLoading: Boolean = false,
+    val detailLoadError: UiText? = null,
+    val detailActionError: UiText? = null,
     val form: MedPlanFormState = MedPlanFormState(),
     /** First ever load with no plans cached: placeholders instead of "no plans". */
     val showSkeleton: Boolean = false,
@@ -60,6 +72,10 @@ data class MedsUiState(
     val loadError: UiText? = null,
     /** Validation or save failure for the plan form. */
     val errorMessage: UiText? = null,
+    val showScanSheet: Boolean = false,
+    val scanningLabel: Boolean = false,
+    val scanReviewBannerVisible: Boolean = false,
+    val scanError: UiText? = null,
 )
 
 sealed interface MedsNavEvent {
@@ -69,6 +85,7 @@ sealed interface MedsNavEvent {
 @HiltViewModel
 class MedsViewModel @Inject constructor(
     private val repository: MedsRepository,
+    private val medLabelScanner: MedLabelScanner,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(MedsUiState())
@@ -78,6 +95,9 @@ class MedsViewModel @Inject constructor(
     val events: Flow<MedsNavEvent> = _events.receiveAsFlow()
 
     private val loader = CacheFirstLoader(viewModelScope, repository.cachedPlans, fetch = repository::refreshPlans)
+    private var detailJob: Job? = null
+    private var scanJob: Job? = null
+    private val zone: ZoneId get() = ZoneId.systemDefault()
 
     init {
         viewModelScope.launch {
@@ -106,9 +126,10 @@ class MedsViewModel @Inject constructor(
 
     private fun buildList(doses: List<DoseCacheEntity>, load: CacheFirstState<MedsPlansCache>): MedsLists {
         val nowMs = System.currentTimeMillis()
+        val currentZone = zone
         val cache = load.data
         val doseRows = doses.map { dose ->
-            DoseRowUi(dose, TIME_FORMAT.format(Instant.ofEpochMilli(dose.snoozedUntilMs ?: dose.scheduledAtMs).atZone(ZONE)))
+            DoseRowUi(dose, TIME_FORMAT.format(Instant.ofEpochMilli(dose.snoozedUntilMs ?: dose.scheduledAtMs).atZone(currentZone)))
         }
         val planRows = cache?.plans.orEmpty().map { plan ->
             PlanRowUi(
@@ -151,59 +172,204 @@ class MedsViewModel @Inject constructor(
     }
 
     fun loadPlanDetail(planId: String) {
-        viewModelScope.launch {
-            _state.update { it.copy(errorMessage = null) }
-            val detail = (repository.getPlanDetail(planId) as? ApiResult.Success)?.data
-            val adh = (repository.getAdherence(planId) as? ApiResult.Success)?.data
-            _state.update { it.copy(selectedPlan = detail, selectedAdherence = adh) }
+        detailJob?.cancel()
+        detailJob = viewModelScope.launch {
+            val cachedSummary = _state.value.plans.firstOrNull { it.plan.id == planId }?.plan
+            _state.update { current ->
+                val switchingPlans = current.selectedPlan?.id != planId
+                current.copy(
+                    selectedPlan = if (switchingPlans) cachedSummary?.toDetailStub() else current.selectedPlan,
+                    selectedAdherence = if (switchingPlans) null else current.selectedAdherence,
+                    detailLoading = true,
+                    detailLoadError = null,
+                    detailActionError = null,
+                )
+            }
+            when (val detailRes = repository.getPlanDetail(planId)) {
+                is ApiResult.Success -> {
+                    val adh = (repository.getAdherence(planId) as? ApiResult.Success)?.data
+                    _state.update {
+                        it.copy(
+                            selectedPlan = detailRes.data,
+                            selectedAdherence = adh ?: it.selectedAdherence,
+                            detailLoading = false,
+                            detailLoadError = null,
+                        )
+                    }
+                }
+                is ApiResult.Failure -> {
+                    _state.update {
+                        it.copy(
+                            detailLoading = false,
+                            detailLoadError = detailRes.error.toUiText(),
+                        )
+                    }
+                }
+            }
         }
     }
 
     fun togglePauseSelected() {
         val plan = _state.value.selectedPlan ?: return
+        if (_state.value.saving) return
         viewModelScope.launch {
-            _state.update { it.copy(saving = true) }
+            _state.update { it.copy(saving = true, detailActionError = null) }
             val res = if (plan.status == "paused") {
                 repository.resumePlan(plan.id)
             } else {
                 repository.pausePlan(plan.id, plan.doses.map { it.reminderId })
             }
-            if (res is ApiResult.Success) {
-                loadPlanDetail(plan.id)
-                loader.refresh(userRequested = false)
+            when (res) {
+                is ApiResult.Success -> {
+                    _state.update { it.copy(saving = false) }
+                    loadPlanDetail(plan.id)
+                    loader.refresh(userRequested = false)
+                }
+                is ApiResult.Failure -> {
+                    _state.update { it.copy(saving = false, detailActionError = res.error.toUiText()) }
+                }
             }
-            _state.update { it.copy(saving = false) }
         }
     }
 
     fun refillSelected(units: Int) {
         val plan = _state.value.selectedPlan ?: return
+        if (_state.value.saving) return
         viewModelScope.launch {
-            _state.update { it.copy(saving = true) }
-            if (repository.refillPlan(plan.id, units) is ApiResult.Success) {
-                loadPlanDetail(plan.id)
-                loader.refresh(userRequested = false)
+            _state.update { it.copy(saving = true, detailActionError = null) }
+            when (val res = repository.refillPlan(plan.id, units)) {
+                is ApiResult.Success -> {
+                    _state.update { it.copy(saving = false) }
+                    loadPlanDetail(plan.id)
+                    loader.refresh(userRequested = false)
+                }
+                is ApiResult.Failure -> {
+                    _state.update { it.copy(saving = false, detailActionError = res.error.toUiText()) }
+                }
             }
-            _state.update { it.copy(saving = false) }
         }
     }
 
     fun deleteSelected() {
         val plan = _state.value.selectedPlan ?: return
+        if (_state.value.saving) return
         viewModelScope.launch {
-            _state.update { it.copy(saving = true) }
-            if (repository.deletePlan(plan.id, plan.doses.map { it.reminderId }) is ApiResult.Success) {
-                _state.update { it.copy(saving = false, selectedPlan = null) }
-                loader.refresh(userRequested = false)
-                _events.send(MedsNavEvent.BackToList)
-            } else {
-                _state.update { it.copy(saving = false) }
+            _state.update { it.copy(saving = true, detailActionError = null) }
+            when (val res = repository.deletePlan(plan.id, plan.doses.map { it.reminderId })) {
+                is ApiResult.Success -> {
+                    _state.update { it.copy(saving = false, selectedPlan = null, detailActionError = null) }
+                    loader.refresh(userRequested = false)
+                    _events.send(MedsNavEvent.BackToList)
+                }
+                is ApiResult.Failure -> {
+                    _state.update { it.copy(saving = false, detailActionError = res.error.toUiText()) }
+                }
             }
         }
     }
 
     fun updateForm(transform: (MedPlanFormState) -> MedPlanFormState) {
         _state.update { it.copy(form = transform(it.form), errorMessage = null) }
+    }
+
+    fun openScanSheet() {
+        _state.update { it.copy(showScanSheet = true, scanError = null) }
+    }
+
+    fun dismissScanSheet() {
+        scanJob?.cancel()
+        _state.update { it.copy(showScanSheet = false, scanningLabel = false, scanError = null) }
+    }
+
+    fun dismissScanReviewBanner() {
+        _state.update { it.copy(scanReviewBannerVisible = false) }
+    }
+
+    /**
+     * Scans a medication box, blister pack or prescription photo offline via ML Kit and pre-fills [MedPlanFormState].
+     * Never auto-submits the form so the user always reviews extracted values before scheduling exact alarms.
+     */
+    fun scanUri(uri: Uri) {
+        scanUriInternal(uri = uri, cacheDir = null, managedShareFile = null)
+    }
+
+    /**
+     * Scans a validated shared image (`cacheDir/shared/shared_<uuid>.img`) offline via [MedLabelScanner], pre-filling
+     * the plan form without auto-submitting and deleting the isolated temp file in `finally`.
+     */
+    fun scanSharedImage(context: Context, imagePath: String) {
+        val file = IncomingSharedImage.resolveExistingManagedShareFile(context.cacheDir, imagePath)
+        if (file == null) {
+            _state.update {
+                it.copy(
+                    scanningLabel = false,
+                    scanError = UiText.Res(R.string.meds_ocr_image_unreadable),
+                )
+            }
+            return
+        }
+        scanUriInternal(uri = Uri.fromFile(file), cacheDir = context.cacheDir, managedShareFile = file)
+    }
+
+    private fun scanUriInternal(uri: Uri, cacheDir: File?, managedShareFile: File?) {
+        scanJob?.cancel()
+        scanJob = viewModelScope.launch {
+            _state.update { it.copy(scanningLabel = true, scanError = null, errorMessage = null) }
+            val result = try {
+                medLabelScanner.scanUri(uri)
+            } finally {
+                if (cacheDir != null && managedShareFile != null) {
+                    withContext(NonCancellable + Dispatchers.IO) {
+                        IncomingSharedImage.deleteTempFile(cacheDir, managedShareFile)
+                    }
+                }
+            }
+            when (result) {
+                is MedLabelScanResult.Success -> {
+                    val parsed = result.label
+                    _state.update { s ->
+                        s.copy(
+                            form = s.form.copy(
+                                name = parsed.name.ifBlank { s.form.name },
+                                strength = parsed.strength.ifBlank { s.form.strength },
+                                form = parsed.form,
+                                instructions = parsed.instructions.ifBlank { s.form.instructions },
+                                doseTimes = parsed.doseTimes.ifEmpty { s.form.doseTimes },
+                            ),
+                            showScanSheet = false,
+                            scanningLabel = false,
+                            scanReviewBannerVisible = true,
+                            scanError = null,
+                            errorMessage = null,
+                        )
+                    }
+                }
+                MedLabelScanResult.NoTextFound -> {
+                    _state.update {
+                        it.copy(
+                            scanningLabel = false,
+                            scanError = UiText.Res(R.string.meds_ocr_no_text),
+                        )
+                    }
+                }
+                MedLabelScanResult.ImageUnreadable -> {
+                    _state.update {
+                        it.copy(
+                            scanningLabel = false,
+                            scanError = UiText.Res(R.string.meds_ocr_image_unreadable),
+                        )
+                    }
+                }
+                MedLabelScanResult.Failed -> {
+                    _state.update {
+                        it.copy(
+                            scanningLabel = false,
+                            scanError = UiText.Res(R.string.meds_ocr_failed),
+                        )
+                    }
+                }
+            }
+        }
     }
 
     fun addDoseTime() {
@@ -250,7 +416,7 @@ class MedsViewModel @Inject constructor(
                 instructions = f.instructions.trim().ifBlank { null },
                 startDate = f.startDate.trim().ifBlank { null },
                 endDate = f.endDate.trim().ifBlank { null },
-                tzid = DEFAULT_MED_TZID,
+                tzid = zone.id,
                 doseTimes = f.doseTimes,
                 repeat = "daily",
                 refillSupplyUnits = f.refillSupplyText.toIntOrNull(),
@@ -258,7 +424,16 @@ class MedsViewModel @Inject constructor(
             )
             when (val res = repository.createPlan(body)) {
                 is ApiResult.Success -> {
-                    _state.update { it.copy(saving = false, form = MedPlanFormState()) }
+                    _state.update {
+                        it.copy(
+                            saving = false,
+                            form = MedPlanFormState(),
+                            showScanSheet = false,
+                            scanningLabel = false,
+                            scanReviewBannerVisible = false,
+                            scanError = null,
+                        )
+                    }
                     loader.refresh(userRequested = false)
                     _events.send(MedsNavEvent.BackToList)
                 }
@@ -269,9 +444,25 @@ class MedsViewModel @Inject constructor(
         }
     }
 
+    private fun MedicationPlanDto.toDetailStub(): MedicationPlanDetailDto = MedicationPlanDetailDto(
+        id = id,
+        name = name,
+        strength = strength,
+        form = form,
+        instructions = instructions,
+        startDate = startDate,
+        endDate = endDate,
+        status = status,
+        tzid = tzid,
+        refillSupplyUnits = refillSupplyUnits,
+        refillCadenceDays = refillCadenceDays,
+        nextRefillEstimatedAt = nextRefillEstimatedAt,
+        notes = notes,
+        doseCount = doseCount,
+    )
+
     private companion object {
         val TIME_REGEX = Regex("^([01]\\d|2[0-3]):[0-5]\\d$")
-        val ZONE: ZoneId = ZoneId.of(DEFAULT_MED_TZID)
         val TIME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
     }
 }

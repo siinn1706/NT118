@@ -23,14 +23,19 @@ class TokenAuthenticator(
     private val lock = Any()
 
     override fun authenticate(route: Route?, response: Response): Request? {
-        if (response.priorResponse != null) return null
-        val failedToken = response.request.header(AuthInterceptor.AUTHORIZATION)
-            ?.removePrefix("Bearer ")
-            ?: return null
+        if (authResponseCount(response) >= 2) return null
+        val authHeader = response.request.header(AuthInterceptor.AUTHORIZATION) ?: return null
+        if (!authHeader.startsWith("Bearer ")) return null
+        val failedToken = authHeader.removePrefix("Bearer ")
+        val requestTag = response.request.tag(SessionUserTag::class.java) ?: return null
 
         synchronized(lock) {
             val current = tokenStore.current() ?: return null
-            if (current.accessToken != failedToken) return response.request.withBearer(current.accessToken)
+            // Never re-sign an in-flight request from Account A with Account B's token.
+            if (requestTag.userId != current.userId) return null
+            if (current.accessToken != failedToken) {
+                return response.request.withBearer(current.accessToken, current.userId)
+            }
 
             val refreshToken = current.refreshToken ?: return expire(null)
             // A network failure during refresh keeps the session; only an explicit rejection signs out.
@@ -45,9 +50,10 @@ class TokenAuthenticator(
                 refreshToken = refreshed.refreshToken ?: refreshToken,
                 userId = refreshed.userId,
             )
+            if (next.userId != requestTag.userId) return null
             val replaced = runBlocking { tokenStore.replaceIfCurrent(refreshToken, next) }
             if (!replaced) return null
-            return response.request.withBearer(next.accessToken)
+            return response.request.withBearer(next.accessToken, next.userId)
         }
     }
 
@@ -58,6 +64,20 @@ class TokenAuthenticator(
         return null
     }
 
-    private fun Request.withBearer(token: String): Request =
-        newBuilder().header(AuthInterceptor.AUTHORIZATION, "Bearer $token").build()
+    private fun Request.withBearer(token: String, userId: String): Request =
+        newBuilder()
+            .header(AuthInterceptor.AUTHORIZATION, "Bearer $token")
+            .tag(SessionUserTag::class.java, SessionUserTag(userId))
+            .build()
+}
+
+/** Counts 401 responses in [response]'s priorResponse chain so redirects (307/308 -> 401) still allow one refresh. */
+internal fun authResponseCount(response: Response): Int {
+    var count = 0
+    var current: Response? = response
+    while (current != null) {
+        if (current.code == 401) count++
+        current = current.priorResponse
+    }
+    return count
 }

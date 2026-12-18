@@ -26,14 +26,22 @@ internal object CalendarEventPicker {
 
     fun pick(rows: List<RawCalendarEvent>, nowMs: Long): CalendarEventSignal? {
         val next = rows
+            .asSequence()
             .filter { !it.allDay && !it.declined && it.beginMs >= nowMs && it.beginMs - nowMs <= LOOKAHEAD_MS }
-            .minByOrNull { it.beginMs }
+            .map { row ->
+                row to CalendarEventSignal(
+                    kind = EventKindClassifier.classify(row.title),
+                    startsInMin = ((row.beginMs - nowMs) / 60_000L).toInt(),
+                    durationMin = ((row.endMs - row.beginMs) / 60_000L).toInt().coerceAtLeast(0),
+                    beginMs = row.beginMs,
+                )
+            }
+            .filter { (_, signal) ->
+                signal.kind != EventKind.OTHER && signal.startsInMin >= CoachMomentSelector.PRE_EVENT_MIN_START
+            }
+            .minByOrNull { (row, _) -> row.beginMs }
             ?: return null
-        return CalendarEventSignal(
-            kind = EventKindClassifier.classify(next.title),
-            startsInMin = ((next.beginMs - nowMs) / 60_000L).toInt(),
-            durationMin = ((next.endMs - next.beginMs) / 60_000L).toInt().coerceAtLeast(0),
-        )
+        return next.second
     }
 }
 

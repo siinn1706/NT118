@@ -1,10 +1,7 @@
 package vn.uit.healthos.core.designsystem.component
 
-import kotlinx.coroutines.launch
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
@@ -12,8 +9,13 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -22,24 +24,79 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+import vn.uit.healthos.core.designsystem.theme.DarkVitalColors
+import vn.uit.healthos.core.designsystem.theme.LightVitalColors
+import vn.uit.healthos.core.designsystem.theme.LocalReducedMotion
 import vn.uit.healthos.core.designsystem.theme.LocalVitalColors
-import vn.uit.healthos.core.designsystem.theme.rememberReducedMotion
+import vn.uit.healthos.core.designsystem.theme.VbMotion
+import vn.uit.healthos.core.designsystem.theme.VitalColors
 import vn.uit.healthos.core.designsystem.theme.vitalColorFor
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.sin
 
 private const val ORB_POINTS = 8
 private const val BreathCycles = 2
 private const val TWO_PI = (2 * PI).toFloat()
 
+/** Accessible defaults for content rendered on top of [VitalOrb]. */
+object VitalOrbDefaults {
+    /** Deep teal-black ink for bright orb centres (WCAG AA >= 4.5:1 across all VitalColors bands). */
+    val DarkInk = Color(0xFF04201C)
+
+    /** Pure white ink for dark orb regions. */
+    val LightInk = Color(0xFFFFFFFF)
+
+    /** Effective orb-centre colour under the top-left radial highlight (`lerp(base, White, 0.21f)`). */
+    internal fun centerColorFor(score: Float, colors: VitalColors): Color =
+        lerp(vitalColorFor(score, colors), Color.White, ORB_CENTER_HIGHLIGHT_FRACTION)
+
+    /**
+     * Returns an accessible foreground colour (`>= 4.5:1` WCAG AA) for text/icons centred on [VitalOrb]
+     * at [score] in light (`isDark = false`) or dark (`isDark = true`) mode.
+     */
+    fun contentColorFor(
+        score: Float,
+        isDark: Boolean,
+        colors: VitalColors = if (isDark) DarkVitalColors else LightVitalColors,
+    ): Color {
+        val base = vitalColorFor(score, colors)
+        val center = centerColorFor(score, colors)
+        val darkMin = minOf(contrastRatio(base, DarkInk), contrastRatio(center, DarkInk))
+        val lightMin = minOf(contrastRatio(base, LightInk), contrastRatio(center, LightInk))
+        return if (darkMin >= lightMin) DarkInk else LightInk
+    }
+
+    private fun contrastRatio(a: Color, b: Color): Double {
+        val la = relativeLuminance(a)
+        val lb = relativeLuminance(b)
+        return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+    }
+
+    private fun relativeLuminance(c: Color): Double {
+        fun linear(channel: Float): Double {
+            val v = channel.toDouble()
+            return if (v <= 0.03928) v / 12.92 else ((v + 0.055) / 1.055).pow(2.4)
+        }
+        return 0.2126 * linear(c.red) + 0.7152 * linear(c.green) + 0.0722 * linear(c.blue)
+    }
+
+    private const val ORB_CENTER_HIGHLIGHT_FRACTION = 0.21f
+}
+
 /**
  * Soft, breathing blob whose colour follows a 0..1 health [score] (teal = good, amber = watch, coral = alert).
- * Breathing speed follows [breathsPerMinute]; motion stops when the system disables animations.
+ * Breathing speed follows [breathsPerMinute]; motion stops when [LocalReducedMotion] is enabled.
+ * Provides an accessible [LocalContentColor] via [VitalOrbDefaults.contentColorFor] for its overlay [content].
  */
 @Composable
 fun VitalOrb(
@@ -51,21 +108,25 @@ fun VitalOrb(
     content: @Composable BoxScope.() -> Unit = {},
 ) {
     val vitalColors = LocalVitalColors.current
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val reducedMotion = LocalReducedMotion.current
     val color by animateColorAsState(
         targetValue = vitalColorFor(score, vitalColors),
-        animationSpec = tween(durationMillis = 600),
+        animationSpec = VbMotion.orSnap(reducedMotion, tween(durationMillis = 600)),
         label = "orbColor",
     )
-    val motion = if (rememberReducedMotion()) 0f else 1f
+    val contentColor = VitalOrbDefaults.contentColorFor(score = score, isDark = isDark, colors = vitalColors)
+    val motion = if (reducedMotion) 0f else 1f
     val breathMs = (60_000f / breathsPerMinute.coerceIn(2f, 30f) / 2f).toInt()
     // The orb breathes a couple of times when it appears and when the health band changes, then rests: an endless
     // idle animation made every frame redraw the whole screen and the glass sampling it.
     val breathAnim = remember { Animatable(1f) }
     val phaseAnim = remember { Animatable(0f) }
     val band = vitalBand(score)
-    LaunchedEffect(band, breathMs, motion) {
-        if (motion == 0f) {
+    LaunchedEffect(band, breathMs, reducedMotion) {
+        if (reducedMotion) {
             breathAnim.snapTo(1f)
+            phaseAnim.snapTo(0f)
             return@LaunchedEffect
         }
         launch {
@@ -132,7 +193,9 @@ fun VitalOrb(
                 size = Size(base, base * 0.56f),
             )
         }
-        content()
+        CompositionLocalProvider(LocalContentColor provides contentColor) {
+            content()
+        }
     }
 }
 

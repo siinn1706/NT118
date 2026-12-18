@@ -7,8 +7,11 @@ import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import vn.uit.healthos.core.data.outbox.OutboxRepository
 import vn.uit.healthos.core.data.session.AppLockManager
+import vn.uit.healthos.core.data.session.SessionCleaner
+import vn.uit.healthos.core.data.session.SessionEvents
 import vn.uit.healthos.feature.coach.CoachRepository
 import vn.uit.healthos.feature.widget.WidgetAppStateWatcher
 import vn.uit.healthos.feature.widget.WidgetUpdater
@@ -40,11 +43,25 @@ class HealthOsApp : Application(), Configuration.Provider {
     @Inject
     lateinit var realtimeSocket: RealtimeSocket
 
+    @Inject
+    lateinit var sessionEvents: SessionEvents
+
+    @Inject
+    lateinit var sessionCleaner: SessionCleaner
+
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder().setWorkerFactory(workerFactory).build()
 
     override fun onCreate() {
         super.onCreate()
+        // Always clean up expired sessions even when the app is in the background or behind AppLockOverlay.
+        appScope.launch {
+            sessionEvents.expired.collect {
+                sessionCleaner.onSessionExpired()
+            }
+        }
         realtimeSocket.start()
         appLockManager.register()
         // Drain anything left in the outbox from a previous session once the network is available.
@@ -52,6 +69,6 @@ class HealthOsApp : Application(), Configuration.Provider {
         // Widgets use updatePeriodMillis=0; this keeps them current across midnight and server refreshes.
         widgetUpdater.schedulePeriodicRefresh()
         widgetAppStateWatcher.start()
-        coachRepository.start(CoroutineScope(SupervisorJob() + Dispatchers.Default))
+        coachRepository.start(appScope)
     }
 }

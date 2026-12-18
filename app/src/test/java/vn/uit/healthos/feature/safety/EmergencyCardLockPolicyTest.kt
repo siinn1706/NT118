@@ -1,6 +1,9 @@
 package vn.uit.healthos.feature.safety
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import vn.uit.healthos.feature.safety.card.EmergencyCardLockAction
 import vn.uit.healthos.feature.safety.card.EmergencyCardLockPolicy
@@ -40,5 +43,55 @@ class EmergencyCardLockPolicyTest {
             EmergencyCardLockAction.SHOW,
             EmergencyCardLockPolicy.decide(showWhenLockedEnabled = true, isKeyguardLocked = false),
         )
+    }
+
+    @Test
+    fun `unlocked keyguard with app lock enabled and lock-screen display off requires app lock and FLAG_SECURE`() {
+        assertEquals(
+            EmergencyCardLockAction.REQUIRE_APP_LOCK,
+            EmergencyCardLockPolicy.decide(
+                showWhenLockedEnabled = false,
+                isKeyguardLocked = false,
+                appLockEnabled = true,
+            ),
+        )
+        assertTrue(EmergencyCardLockPolicy.shouldUseFlagSecure(showWhenLockedEnabled = false, appLockEnabled = true))
+    }
+
+    @Test
+    fun `showWhenLocked opt-in bypasses app lock and FLAG_SECURE`() {
+        assertEquals(
+            EmergencyCardLockAction.SHOW,
+            EmergencyCardLockPolicy.decide(
+                showWhenLockedEnabled = true,
+                isKeyguardLocked = false,
+                appLockEnabled = true,
+            ),
+        )
+        assertEquals(
+            EmergencyCardLockAction.SHOW,
+            EmergencyCardLockPolicy.decide(
+                showWhenLockedEnabled = true,
+                isKeyguardLocked = true,
+                appLockEnabled = true,
+            ),
+        )
+        assertFalse(EmergencyCardLockPolicy.shouldUseFlagSecure(showWhenLockedEnabled = true, appLockEnabled = true))
+    }
+
+    @Test
+    fun `offline QR shareUrl is hidden once expiresAt passes`() {
+        val now = 1_700_000_000_000L
+        assertNull(activeShareUrl("https://healthos.app/e/abc", expiresAtMs = now, nowMs = now))
+        assertNull(activeShareUrl("https://healthos.app/e/abc", expiresAtMs = now - 1L, nowMs = now))
+        assertEquals(
+            "https://healthos.app/e/abc",
+            activeShareUrl("https://healthos.app/e/abc", expiresAtMs = now + 60_000L, nowMs = now),
+        )
+        assertEquals(
+            "https://healthos.app/e/abc",
+            activeShareUrl("https://healthos.app/e/abc", expiresAtMs = null, nowMs = now),
+        )
+        assertNull(activeShareUrl("   ", expiresAtMs = now + 60_000L, nowMs = now))
     }
 }

@@ -51,6 +51,8 @@ class LeaderboardViewModel @Inject constructor(
     val state: StateFlow<LeaderboardUiState> = _state.asStateFlow()
 
     private var loadJob: Job? = null
+    /** Runs step sync + visibility independently of [loadJob] so quick period/scope switches never cancel them. */
+    private var syncJob: Job? = null
 
     init {
         load(syncSteps = true, pullToRefresh = false)
@@ -85,10 +87,22 @@ class LeaderboardViewModel @Inject constructor(
         }
     }
 
+    private fun startSyncAndVisibility(): Job {
+        val current = syncJob
+        if (current != null && current.isActive) return current
+        return viewModelScope.launch {
+            repository.syncTodaySteps()
+            (repository.visibility() as? ApiResult.Success)?.let { res ->
+                _state.update { it.copy(visibility = res.data) }
+            }
+        }.also { syncJob = it }
+    }
+
     private fun load(syncSteps: Boolean, pullToRefresh: Boolean) {
         loadJob?.cancel()
         val period = _state.value.period
         val scope = _state.value.scope
+        val pendingSync = if (syncSteps) startSyncAndVisibility() else syncJob?.takeIf { it.isActive }
         loadJob = viewModelScope.launch {
             val cached = repository.cached(period, scope)
             _state.update {
@@ -101,10 +115,7 @@ class LeaderboardViewModel @Inject constructor(
                     error = null,
                 )
             }
-            if (syncSteps) {
-                repository.syncTodaySteps()
-                (repository.visibility() as? ApiResult.Success)?.let { res -> _state.update { it.copy(visibility = res.data) } }
-            }
+            pendingSync?.join()
             when (val result = repository.fetch(period, scope)) {
                 is ApiResult.Success -> _state.update {
                     it.copy(

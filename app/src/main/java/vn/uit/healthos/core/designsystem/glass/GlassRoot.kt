@@ -23,6 +23,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
@@ -76,6 +77,7 @@ fun GlassRoot(
             LocalGlassBackdrops provides backdrops,
             LocalGlassLight provides light,
             LocalGlassOverlayHost provides host,
+            LocalOverlaysSuppressed provides overlaysSuppressed,
         ) {
             Box(
                 Modifier
@@ -164,6 +166,12 @@ private val AuroraLayout = listOf(
 
 /** Overlays (dialogs) drawn inside the nearest [GlassRoot], above its content, in the same window. */
 val LocalGlassOverlayHost = staticCompositionLocalOf<GlassOverlayHost?> { null }
+
+/**
+ * True while the enclosing [GlassRoot] is suppressing overlays (e.g. while `AppLockOverlay` is active).
+ * Separate-window sheets such as `ModalBottomSheet` observe this so they never draw or vibrate over the lock screen.
+ */
+val LocalOverlaysSuppressed = compositionLocalOf { false }
 
 /** Keeps the overlays shown by GlassDialog and GlassMorphPopover. One per [GlassRoot]. */
 @Stable

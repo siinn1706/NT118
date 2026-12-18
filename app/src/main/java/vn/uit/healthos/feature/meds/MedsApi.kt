@@ -15,6 +15,7 @@ import retrofit2.http.POST
 import retrofit2.http.Path
 import retrofit2.http.Query
 import vn.uit.healthos.core.network.DataEnvelope
+import java.time.ZoneId
 import javax.inject.Singleton
 
 @Serializable
@@ -37,7 +38,7 @@ data class MedicationPlanDto(
     @SerialName("start_date") val startDate: String,
     @SerialName("end_date") val endDate: String? = null,
     val status: String = "active",
-    val tzid: String = "Asia/Ho_Chi_Minh",
+    val tzid: String = ZoneId.systemDefault().id,
     @SerialName("refill_supply_units") val refillSupplyUnits: Int? = null,
     @SerialName("refill_cadence_days") val refillCadenceDays: Int? = null,
     @SerialName("next_refill_estimated_at") val nextRefillEstimatedAt: String? = null,
@@ -56,7 +57,7 @@ data class MedicationPlanDetailDto(
     @SerialName("start_date") val startDate: String,
     @SerialName("end_date") val endDate: String? = null,
     val status: String = "active",
-    val tzid: String = "Asia/Ho_Chi_Minh",
+    val tzid: String = ZoneId.systemDefault().id,
     @SerialName("refill_supply_units") val refillSupplyUnits: Int? = null,
     @SerialName("refill_cadence_days") val refillCadenceDays: Int? = null,
     @SerialName("next_refill_estimated_at") val nextRefillEstimatedAt: String? = null,
@@ -73,7 +74,7 @@ data class MedicationPlanCreateBody(
     val instructions: String? = null,
     @SerialName("start_date") val startDate: String? = null,
     @SerialName("end_date") val endDate: String? = null,
-    val tzid: String = "Asia/Ho_Chi_Minh",
+    val tzid: String,
     @SerialName("dose_times") val doseTimes: List<String>,
     val repeat: String = "daily",
     @SerialName("refill_supply_units") val refillSupplyUnits: Int? = null,
@@ -148,7 +149,7 @@ interface MedsApi {
     suspend fun createPlan(@Body body: MedicationPlanCreateBody): DataEnvelope<MedicationPlanDetailDto>
 
     @GET("v1/medications/today")
-    suspend fun getTodayDoses(@Query("tzid") tzid: String = "Asia/Ho_Chi_Minh"): DataEnvelope<List<MedicationDoseDto>>
+    suspend fun getTodayDoses(@Query("tzid") tzid: String): DataEnvelope<List<MedicationDoseDto>>
 
     @GET("v1/medications/{planId}")
     suspend fun getPlanDetail(@Path("planId") planId: String): DataEnvelope<MedicationPlanDetailDto>
@@ -181,7 +182,7 @@ interface MedsApi {
     suspend fun listOccurrences(
         @Query("from") fromIso: String,
         @Query("to") toIso: String,
-        @Query("tzid") tzid: String = "Asia/Ho_Chi_Minh",
+        @Query("tzid") tzid: String,
     ): DataEnvelope<List<ReminderOccurrenceDto>>
 
     @POST("v1/reminders/{reminderId}/done")

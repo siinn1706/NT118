@@ -77,4 +77,17 @@ class ApiResultTest {
         assertEquals("RATE_LIMITED", stringDetail.error.code)
         assertEquals(JsonPrimitive("retry_after_s=60"), stringDetail.error.details)
     }
+
+    @Test
+    fun `json structure exceptions are mapped to parse errors`() = runTest {
+        val illegalArg = apiCall(json) {
+            throw IllegalArgumentException("Element JsonNull is not a JsonObject")
+        } as ApiResult.Failure
+        assertEquals(ApiError.PARSE, illegalArg.error.code)
+
+        val illegalState = apiCall(json) {
+            throw IllegalStateException("Unexpected payload")
+        } as ApiResult.Failure
+        assertEquals(ApiError.PARSE, illegalState.error.code)
+    }
 }

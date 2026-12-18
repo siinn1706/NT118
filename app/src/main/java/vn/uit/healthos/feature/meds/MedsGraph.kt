@@ -3,7 +3,11 @@ package vn.uit.healthos.feature.meds
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -15,7 +19,8 @@ import androidx.navigation.toRoute
 import kotlinx.serialization.Serializable
 import vn.uit.healthos.navigation.MedsRoute
 
-@Serializable private data object MedPlanFormDestination
+/** Medication plan form; public so Share Target can push it after placing [MedsRoute] on the back stack. */
+@Serializable data class MedPlanFormDestination(val sharedImagePath: String? = null)
 @Serializable private data class MedDetailDestination(val planId: String)
 
 fun NavGraphBuilder.medsGraph(navController: NavController) {
@@ -30,7 +35,7 @@ fun NavGraphBuilder.medsGraph(navController: NavController) {
         MedsScreen(
             state = state,
             onRefresh = viewModel::refresh,
-            onAddPlan = { navController.navigate(MedPlanFormDestination) },
+            onAddPlan = { navController.navigate(MedPlanFormDestination()) },
             onOpenPlan = { planId -> navController.navigate(MedDetailDestination(planId)) },
             onMarkDone = viewModel::markDoseDone,
             onSkipDose = viewModel::skipDose,
@@ -39,14 +44,28 @@ fun NavGraphBuilder.medsGraph(navController: NavController) {
     }
 
     composable<MedPlanFormDestination> { entry ->
+        val route = entry.toRoute<MedPlanFormDestination>()
         val viewModel = sharedMedsViewModel(navController, entry)
         val state by viewModel.state.collectAsStateWithLifecycle()
+        val context = LocalContext.current
         MedsEventEffect(viewModel, navController)
+        var lastHandledSharedPath by rememberSaveable(entry.id) { mutableStateOf<String?>(null) }
+        LaunchedEffect(route.sharedImagePath, lastHandledSharedPath) {
+            val path = route.sharedImagePath
+            if (!path.isNullOrBlank() && lastHandledSharedPath != path) {
+                lastHandledSharedPath = path
+                viewModel.scanSharedImage(context, path)
+            }
+        }
         MedPlanFormScreen(
             state = state,
             onUpdateForm = viewModel::updateForm,
             onAddDoseTime = viewModel::addDoseTime,
             onRemoveDoseTime = viewModel::removeDoseTime,
+            onOpenScanSheet = viewModel::openScanSheet,
+            onDismissScanSheet = viewModel::dismissScanSheet,
+            onScanImageUri = viewModel::scanUri,
+            onDismissScanBanner = viewModel::dismissScanReviewBanner,
             onSubmit = viewModel::submitNewPlan,
             onBack = { navController.popBackStack() },
         )
@@ -62,6 +81,7 @@ fun NavGraphBuilder.medsGraph(navController: NavController) {
         }
         MedDetailScreen(
             state = state,
+            onRetry = { viewModel.loadPlanDetail(route.planId) },
             onTogglePause = viewModel::togglePauseSelected,
             onRefill = viewModel::refillSelected,
             onDelete = viewModel::deleteSelected,

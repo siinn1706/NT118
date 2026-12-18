@@ -6,13 +6,19 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import vn.uit.healthos.core.data.outbox.OutboxRepository
 import vn.uit.healthos.feature.coach.CoachTrigger
+import vn.uit.healthos.feature.healthconnect.HealthConnectHub
 import vn.uit.healthos.feature.steps.MetricIngestPayload
 import vn.uit.healthos.feature.steps.OUTBOX_TYPE_METRIC_INGEST
+import vn.uit.healthos.feature.widget.ServerHydrationBaselineStore
 import vn.uit.healthos.feature.widget.WidgetKind
 import vn.uit.healthos.feature.widget.WidgetUpdater
 import java.time.Instant
@@ -30,10 +36,36 @@ data class HydrationLogEntity(
     val loggedAtMs: Long,
 )
 
+/** Combined local + server-baseline hydration view for today, preserving whether any drink was logged on this phone. */
+data class TodayHydrationState(
+    val localTotalMl: Int,
+    val serverBaselineMl: Int,
+    val lastLocalDrinkTodayMs: Long?,
+) {
+    val totalMl: Int get() = (serverBaselineMl + localTotalMl).coerceAtLeast(0)
+}
+
+data class DailyHydrationTotal(
+    val date: String,
+    val totalMl: Int,
+)
+
 @Dao
 interface HydrationDao {
     @Query("SELECT COALESCE(SUM(amountMl), 0) FROM hydration_logs WHERE date = :date")
     fun observeTotalForDate(date: String): Flow<Int>
+
+    @Query("SELECT COALESCE(SUM(amountMl), 0) FROM hydration_logs WHERE date = :date")
+    suspend fun totalForDate(date: String): Int
+
+    @Query(
+        "SELECT date, COALESCE(SUM(amountMl), 0) AS totalMl FROM hydration_logs " +
+            "WHERE date >= :fromDate AND date <= :toDate GROUP BY date ORDER BY date DESC",
+    )
+    suspend fun dailyTotalsInRange(fromDate: String, toDate: String): List<DailyHydrationTotal>
+
+    @Query("SELECT MAX(loggedAtMs) FROM hydration_logs WHERE date = :date")
+    fun observeLastLoggedAtForDate(date: String): Flow<Long?>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(entry: HydrationLogEntity)
@@ -47,13 +79,32 @@ interface HydrationDao {
 class HydrationRepository @Inject constructor(
     private val dao: HydrationDao,
     private val outboxRepository: OutboxRepository,
+    private val baselineStore: ServerHydrationBaselineStore,
     private val widgetUpdater: WidgetUpdater,
     private val coachTrigger: CoachTrigger,
+    private val healthConnectHub: HealthConnectHub,
 ) {
-    /** Today's total; switches to the new day's total at local midnight. */
+    /** Today's hydration state (local rows + server baseline); switches at local midnight. */
     @OptIn(ExperimentalCoroutinesApi::class)
+    fun observeTodayHydrationState(): Flow<TodayHydrationState> =
+        localDayTicker().flatMapLatest { day ->
+            val dateKey = day.toString()
+            combine(
+                dao.observeTotalForDate(dateKey),
+                baselineStore.observeBaselineFor(day),
+                dao.observeLastLoggedAtForDate(dateKey),
+            ) { localTotal, serverBaseline, lastLocalToday ->
+                TodayHydrationState(
+                    localTotalMl = localTotal,
+                    serverBaselineMl = serverBaseline,
+                    lastLocalDrinkTodayMs = lastLocalToday,
+                )
+            }
+        }.distinctUntilChanged()
+
+    /** Today's displayed total (`serverBaselineMl + localTotal`); switches to the new day's total at local midnight. */
     fun observeTodayMl(): Flow<Int> =
-        localDayTicker().flatMapLatest { day -> dao.observeTotalForDate(day.toString()) }
+        observeTodayHydrationState().map { it.totalMl }.distinctUntilChanged()
 
     suspend fun lastLoggedAtMs(): Long? = dao.lastLoggedAt()
 
@@ -75,5 +126,8 @@ class HydrationRepository @Inject constructor(
         )
         widgetUpdater.update(WidgetKind.HYDRATION_DEPENDENT)
         coachTrigger.poke()
+        // Best-effort non-blocking write-back to Health Connect when the active account opted in.
+        runCatching { healthConnectHub.writeHydration(amountMl, now) }
+            .onFailure { if (it is CancellationException) throw it }
     }
 }

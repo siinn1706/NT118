@@ -58,6 +58,7 @@ class SosController internal constructor(
         fun startAlarm()
         fun stopAlarm()
         fun postNotification(event: SosEvent?)
+        fun updateNotificationIfActive(event: SosEvent) = Unit
         fun acquireWakeLock()
         fun releaseWakeLock()
         fun stopFallDetection()
@@ -196,7 +197,11 @@ class SosController internal constructor(
     }
 
     fun recordSmsPart(eventId: String, phoneKey: String, part: Int, outcome: SmsPartOutcome) {
-        store.update { SosEvents.recordSmsPart(it, eventId, phoneKey, part, outcome) }
+        val before = store.event.value
+        val updated = store.update { SosEvents.recordSmsPart(it, eventId, phoneKey, part, outcome) }
+        if (updated != null && updated != before && updated.id == eventId && updated.phase == SosPhase.DONE) {
+            sideEffects.updateNotificationIfActive(updated)
+        }
     }
 
     /**
@@ -395,6 +400,10 @@ class SosController internal constructor(
 
         override fun postNotification(event: SosEvent?) {
             SosNotifications.post(context, event)
+        }
+
+        override fun updateNotificationIfActive(event: SosEvent) {
+            SosNotifications.updateIfActive(context, event)
         }
 
         override fun acquireWakeLock() {

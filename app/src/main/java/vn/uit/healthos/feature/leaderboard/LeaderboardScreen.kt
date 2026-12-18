@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -37,6 +38,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import vn.uit.healthos.R
 import vn.uit.healthos.core.designsystem.component.BentoCard
 import vn.uit.healthos.core.designsystem.component.DetailScaffold
@@ -47,6 +52,9 @@ import vn.uit.healthos.core.designsystem.glass.GlassStyle
 import vn.uit.healthos.core.designsystem.glass.GlassTintMode
 import vn.uit.healthos.core.designsystem.glass.GlassTokens
 import vn.uit.healthos.core.designsystem.glass.LocalBottomChromeInset
+import vn.uit.healthos.core.designsystem.glass.LocalGlassBackdrops
+import vn.uit.healthos.core.designsystem.glass.ScrollEdge
+import vn.uit.healthos.core.designsystem.glass.ScrollEdgeEffect
 import vn.uit.healthos.core.designsystem.glass.liquidGlass
 import vn.uit.healthos.core.designsystem.theme.tabular
 import vn.uit.healthos.core.ui.asString
@@ -71,6 +79,9 @@ fun LeaderboardScreen(
     val bottomInset = LocalBottomChromeInset.current
     DetailScaffold(title = stringResource(R.string.leaderboard_title), onBack = onBack, modifier = modifier) { padding ->
         val pullState = rememberPullToRefreshState()
+        val parentBackdrops = LocalGlassBackdrops.current
+        val listLayer = rememberLayerBackdrop()
+        val pinnedBackdrop: Backdrop? = parentBackdrops?.let { rememberCombinedBackdrop(it.background, listLayer) }
         Box(Modifier.fillMaxSize()) {
             PullToRefreshBox(
                 isRefreshing = state.refreshing,
@@ -82,7 +93,9 @@ fun LeaderboardScreen(
                 },
             ) {
                 LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(if (parentBackdrops != null) Modifier.layerBackdrop(listLayer) else Modifier),
                     contentPadding = PaddingValues(
                         start = 16.dp,
                         end = 16.dp,
@@ -119,8 +132,17 @@ fun LeaderboardScreen(
                 }
             }
             if (me != null) {
+                ScrollEdgeEffect(
+                    edge = ScrollEdge.Bottom,
+                    backdrop = pinnedBackdrop,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(PinnedRowSpace + bottomInset + PinnedEdgeFade),
+                )
                 PinnedMeRow(
                     entry = me,
+                    backdrop = pinnedBackdrop,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .padding(start = 16.dp, end = 16.dp, bottom = bottomInset + 12.dp),
@@ -243,15 +265,24 @@ private fun UpdatedLine(state: LeaderboardUiState, board: LeaderboardDto) {
     )
 }
 
-/** Top three as glass medals, second, first and third from left to right like a podium. */
+/** Orders podium slots: `[2nd, 1st, 3rd]` for 3+, balanced `[1st, 2nd]` for 2, and `[1st]` for 1. */
+internal fun podiumOrder(entries: List<LeaderboardEntryDto>): List<LeaderboardEntryDto> = when (entries.size) {
+    0 -> emptyList()
+    1 -> listOf(entries[0])
+    2 -> listOf(entries[0], entries[1])
+    else -> listOf(entries[1], entries[0], entries[2])
+}
+
+/** Top three as glass medals: `[2nd, 1st, 3rd]` for three entries, or balanced `[1st, 2nd]` for two. */
 @Composable
 private fun Podium(entries: List<LeaderboardEntryDto>) {
-    val order = listOfNotNull(entries.getOrNull(1), entries.getOrNull(0), entries.getOrNull(2))
+    val order = podiumOrder(entries)
+    val twoUp = order.size == 2
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            .padding(top = 8.dp, start = if (twoUp) 16.dp else 0.dp, end = if (twoUp) 16.dp else 0.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (twoUp) 16.dp else 8.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.Bottom,
     ) {
         order.forEach { entry -> PodiumPlace(entry, Modifier.weight(1f)) }
@@ -326,7 +357,7 @@ private fun RankRow(entry: LeaderboardEntryDto) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.widthIn(min = 36.dp),
         )
-        InitialAvatar(name = entry.displayName, size = 40.dp)
+        InitialAvatar(name = entry.displayName, size = 40.dp, avatarUrl = entry.avatarUrl)
         Text(
             text = name,
             style = MaterialTheme.typography.bodyLarge,
@@ -346,13 +377,17 @@ private fun RankRow(entry: LeaderboardEntryDto) {
 
 /** The user's own rank, pinned above the bottom edge on a Chrome glass bar so it stays visible while scrolling. */
 @Composable
-private fun PinnedMeRow(entry: LeaderboardEntryDto, modifier: Modifier = Modifier) {
+private fun PinnedMeRow(
+    entry: LeaderboardEntryDto,
+    backdrop: Backdrop?,
+    modifier: Modifier = Modifier,
+) {
     val steps = formatSteps(entry.steps)
     val spoken = stringResource(R.string.leaderboard_you_row, entry.rank, steps)
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .liquidGlass(shape = GlassTokens.CardShape, style = GlassStyle.Chrome)
+            .liquidGlass(shape = GlassTokens.CardShape, style = GlassStyle.Chrome, backdrop = backdrop)
             .heightIn(min = 64.dp)
             .clearAndSetSemantics { contentDescription = spoken }
             .padding(horizontal = 16.dp, vertical = 10.dp),
@@ -393,3 +428,4 @@ private val Bronze = Color(0xFFE0A46E)
 /** Dark ink on the light medal tints keeps the rank above 7:1 contrast in both themes. */
 private val MedalInk = Color(0xFF1C1B1F)
 private val PinnedRowSpace = 84.dp
+private val PinnedEdgeFade = 24.dp

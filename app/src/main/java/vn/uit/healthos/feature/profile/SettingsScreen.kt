@@ -67,11 +67,13 @@ import vn.uit.healthos.core.designsystem.theme.AccentPreset
 import vn.uit.healthos.core.designsystem.theme.BackgroundStyle
 import vn.uit.healthos.core.designsystem.theme.ThemeMode
 import vn.uit.healthos.feature.coach.CoachSettingsSection
+import vn.uit.healthos.feature.healthconnect.HealthConnectSettingsSection
 import vn.uit.healthos.feature.safety.card.EmergencyCardWidgetReceiver
 import vn.uit.healthos.feature.widget.AskAiWidgetReceiver
 import vn.uit.healthos.feature.widget.CaloriesWidgetReceiver
 import vn.uit.healthos.feature.widget.HydrationWidgetReceiver
 import vn.uit.healthos.feature.widget.NextDoseWidgetReceiver
+import vn.uit.healthos.feature.widget.SmartCoachWidgetReceiver
 import vn.uit.healthos.feature.widget.StepsWidgetReceiver
 import vn.uit.healthos.feature.widget.VitalScoreWidgetReceiver
 
@@ -190,6 +192,8 @@ fun SettingsScreen(
 
             CoachSettingsSection()
 
+            HealthConnectSettingsSection()
+
             SectionHeader(title = stringResource(R.string.settings_security_section))
             BentoCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = 4.dp)) {
                 SwitchRow(
@@ -200,9 +204,11 @@ fun SettingsScreen(
                         stringResource(R.string.settings_app_lock_unavailable)
                     },
                     icon = Icons.Rounded.Fingerprint,
-                    checked = prefs.appLockEnabled && canUseBiometrics,
-                    enabled = canUseBiometrics,
-                    onCheckedChange = onAppLockChange,
+                    checked = prefs.appLockEnabled,
+                    enabled = canUseBiometrics || prefs.appLockEnabled,
+                    onCheckedChange = { enabled ->
+                        if (!enabled || canUseBiometrics) onAppLockChange(enabled)
+                    },
                 )
             }
 
@@ -295,6 +301,7 @@ private data class PinnableWidget(
 )
 
 private val PinnableWidgets = listOf(
+    PinnableWidget(R.string.widget_coach_name, Icons.Rounded.AutoAwesome, SmartCoachWidgetReceiver::class.java),
     PinnableWidget(R.string.widget_vital_name, Icons.Rounded.Favorite, VitalScoreWidgetReceiver::class.java),
     PinnableWidget(R.string.widget_steps_name, Icons.AutoMirrored.Rounded.DirectionsWalk, StepsWidgetReceiver::class.java),
     PinnableWidget(R.string.widget_hydration_name, Icons.Rounded.WaterDrop, HydrationWidgetReceiver::class.java),

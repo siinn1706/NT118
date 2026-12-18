@@ -8,8 +8,13 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
+import vn.uit.healthos.core.data.outbox.OutboxRepository
 import vn.uit.healthos.core.network.ApiResult
 import vn.uit.healthos.core.network.apiCall
+import vn.uit.healthos.feature.hydration.HydrationDao
+import vn.uit.healthos.feature.steps.OUTBOX_TYPE_METRIC_INGEST
+import vn.uit.healthos.feature.widget.ServerHydrationBaselineStore
+import java.time.LocalDate
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -24,6 +29,9 @@ data class CachedDashboard(
 class HomeRepository @Inject constructor(
     private val api: DashboardApi,
     private val cacheDao: DashboardCacheDao,
+    private val hydrationDao: HydrationDao,
+    private val outboxRepository: OutboxRepository,
+    private val hydrationBaselineStore: ServerHydrationBaselineStore,
     private val json: Json,
 ) {
     fun observeCached(): Flow<CachedDashboard?> = cacheDao.observe().map { entity ->
@@ -48,6 +56,10 @@ class HomeRepository @Inject constructor(
     }.flowOn(Dispatchers.Default)
 
     suspend fun refresh(): ApiResult<Unit> = coroutineScope {
+        val today = LocalDate.now()
+        val hydrationOutboxToken = "hydration-$today-"
+        val pendingHydrationBefore = outboxRepository.hasPending(OUTBOX_TYPE_METRIC_INGEST, hydrationOutboxToken)
+
         val summaryDef = async { apiCall(json) { api.getSummary().data } }
         val exercisesDef = async { apiCall(json) { api.getExerciseSuggestions().data } }
         val vitalsDef = async { apiCall(json) { api.getVitalsExtended(days = 7).data } }
@@ -55,6 +67,15 @@ class HomeRepository @Inject constructor(
         val summaryRes = summaryDef.await()
         val exercisesRes = exercisesDef.await()
         val vitalsRes = vitalsDef.await()
+
+        if (summaryRes is ApiResult.Success && LocalDate.now() == today) {
+            val serverMl = summaryRes.data.toKpis().hydrationMl
+            val pendingHydrationAfter = outboxRepository.hasPending(OUTBOX_TYPE_METRIC_INGEST, hydrationOutboxToken)
+            if (serverMl != null && !pendingHydrationBefore && !pendingHydrationAfter) {
+                val localTotal = hydrationDao.totalForDate(today.toString())
+                hydrationBaselineStore.updateBaseline(today, serverMl, localTotal)
+            }
+        }
 
         val existing = cacheDao.get()
         val anySuccess = summaryRes is ApiResult.Success ||

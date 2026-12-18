@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
@@ -22,6 +23,8 @@ import vn.uit.healthos.core.network.ApiResult
 import vn.uit.healthos.core.network.apiCall
 import vn.uit.healthos.feature.meals.MealsRepository
 import vn.uit.healthos.feature.profile.PreferenceSyncStore
+import vn.uit.healthos.feature.widget.WidgetKind
+import vn.uit.healthos.feature.widget.WidgetUpdater
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -49,6 +52,7 @@ class CoachRepository @Inject constructor(
     private val tokenStore: TokenStore,
     private val preferencesRepository: AppPreferencesRepository,
     private val syncStore: PreferenceSyncStore,
+    private val widgetUpdater: WidgetUpdater,
     private val json: Json,
 ) {
     /** Every recompute, every write of a server reply and the sign-out wipe go through this lock. */
@@ -75,6 +79,15 @@ class CoachRepository @Inject constructor(
                     }
                 }
         }
+        scope.launch {
+            // Immediately clear any visible coach notifications as soon as App Lock is enabled.
+            preferencesRepository.appLockEnabled
+                .distinctUntilChanged()
+                .drop(1)
+                .collect { locked ->
+                    if (locked) notifier.cancelAll()
+                }
+        }
     }
 
     /** Emits once at start and whenever the account, the sleep source or the calendar switch changes. */
@@ -85,6 +98,11 @@ class CoachRepository @Inject constructor(
         tokenStore.tokens.map { it?.userId }.distinctUntilChanged(),
     ) { _, _, _ -> }
 
+    /** Resets any persisted notification timestamp that ended up in the future after a manual clock rollback. */
+    suspend fun onClockChanged(nowMs: Long = System.currentTimeMillis()) {
+        NotificationLogStore.resetFutureLastSent(store.dataStore, json, nowMs)
+    }
+
     suspend fun recomputeLocal(now: ZonedDateTime = ZonedDateTime.now()) = recompute(now, askAi = true)
 
     /**
@@ -92,19 +110,21 @@ class CoachRepository @Inject constructor(
      * running worker, which goes on to upgrade the new moment anyway.
      */
     private suspend fun recompute(now: ZonedDateTime, askAi: Boolean) {
-        state.forSignedInUser {
+        val written = state.forSignedInUser {
             val ctx = contextRepository.current(now)
             val pick = CoachMomentSelector.select(ctx)
             val nowMs = now.toInstant().toEpochMilli()
             val reduction = CoachNudgeReducer.reduce(read(), pick, userId, nowMs, ::localText)
             // The account may have changed while the signals were read; a late write must not revive its data.
-            if (!write(reduction.nudge)) return@forSignedInUser
+            if (!write(reduction.nudge)) return@forSignedInUser false
             tickScheduler.schedule(nextTick(ctx, pick, nowMs))
             notifier.maybeNotify(reduction.nudge, ctx.sleepWindow, now)
             if (askAi && reduction.momentChanged && CoachNudgeReducer.wantsAi(pick.moment)) {
                 CoachAiWorker.enqueue(WorkManager.getInstance(context))
             }
-        }
+            true
+        } == true
+        if (written) widgetUpdater.update(WidgetKind.COACH_DEPENDENT)
     }
 
     /**
@@ -126,12 +146,17 @@ class CoachRepository @Inject constructor(
         val request = buildRequest(nudge, now)
         return when (val res = apiCall(json) { api.nudge(request).data }) {
             is ApiResult.Success -> {
-                state.forSignedInUser {
+                val upgraded = state.forSignedInUser {
                     if (this.userId == userId) {
-                        CoachNudgeReducer.applyAi(read(), nudge.fingerprint, userId, res.data)?.let { write(it) }
+                        val applied = CoachNudgeReducer.applyAi(read(), nudge.fingerprint, userId, res.data)
+                            ?.let { write(it) } == true
                         markAsked(nudge.fingerprint)
+                        applied
+                    } else {
+                        false
                     }
-                }
+                } == true
+                if (upgraded) widgetUpdater.update(WidgetKind.COACH_DEPENDENT)
                 AiUpgradeOutcome.DONE
             }
             is ApiResult.Failure -> if (res.error.isRetryable) {

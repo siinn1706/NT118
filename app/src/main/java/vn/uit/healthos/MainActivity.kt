@@ -1,27 +1,46 @@
 package vn.uit.healthos
 
 import android.content.Intent
-import kotlinx.coroutines.flow.MutableStateFlow
+import androidx.activity.viewModels
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import vn.uit.healthos.core.ui.IncomingSharedImage
+import vn.uit.healthos.feature.coach.breathing.BreathingMode
 import vn.uit.healthos.feature.meals.SnapDestination
 import vn.uit.healthos.feature.widget.WidgetIntents
 import vn.uit.healthos.navigation.ChatRoute
 import vn.uit.healthos.navigation.HomeRoute
 import vn.uit.healthos.navigation.MedsRoute
+import vn.uit.healthos.navigation.PpgRoute
+import vn.uit.healthos.navigation.SafetyRoute
+import java.io.File
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Emergency
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -38,6 +57,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -46,17 +66,23 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.work.WorkManager
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import vn.uit.healthos.core.data.session.AppLockManager
 import vn.uit.healthos.core.data.session.AppPreferences
 import vn.uit.healthos.core.data.session.AppPreferencesRepository
-import vn.uit.healthos.core.data.session.SessionCleaner
 import vn.uit.healthos.core.data.session.SessionRepository
 import vn.uit.healthos.core.designsystem.component.BentoCard
+import vn.uit.healthos.core.designsystem.component.GlassBanner
+import vn.uit.healthos.core.designsystem.component.GlassBannerTone
 import vn.uit.healthos.core.designsystem.component.PlainButton
 import vn.uit.healthos.core.designsystem.component.PrimaryButton
 import vn.uit.healthos.core.designsystem.component.VitalOrb
@@ -68,7 +94,15 @@ import vn.uit.healthos.core.designsystem.theme.HealthOsTheme
 import vn.uit.healthos.core.designsystem.theme.ThemeMode
 import vn.uit.healthos.feature.auth.AuthRepository
 import vn.uit.healthos.feature.coach.SleepScheduleResolver
+import vn.uit.healthos.feature.healthconnect.HealthConnectHub
 import vn.uit.healthos.feature.profile.NutritionTargetRestorer
+import vn.uit.healthos.feature.profile.ProfileRepository
+import vn.uit.healthos.feature.safety.FallDetectionService
+import vn.uit.healthos.feature.safety.SafetyPreferences
+import vn.uit.healthos.feature.safety.SosController
+import vn.uit.healthos.feature.safety.SosCountdownActivity
+import vn.uit.healthos.feature.safety.SosNotifications
+import vn.uit.healthos.feature.safety.SosPhase
 import vn.uit.healthos.navigation.AppNavHost
 import javax.inject.Inject
 
@@ -85,34 +119,66 @@ class MainActivity : FragmentActivity() {
     lateinit var appLockManager: AppLockManager
 
     @Inject
-    lateinit var sessionCleaner: SessionCleaner
-
-    @Inject
     lateinit var authRepository: AuthRepository
 
     @Inject
     lateinit var nutritionTargetRestorer: NutritionTargetRestorer
 
     @Inject
+    lateinit var profileRepository: ProfileRepository
+
+    @Inject
     lateinit var sleepScheduleResolver: SleepScheduleResolver
+
+    @Inject
+    lateinit var healthConnectHub: HealthConnectHub
+
+    @Inject
+    lateinit var safetyPreferences: SafetyPreferences
+
+    @Inject
+    lateinit var sosController: SosController
+
+    @Inject
+    lateinit var workManager: WorkManager
 
     /** The splash screen stays up until the preferences and the lock state are known. */
     @Volatile
     private var contentReady = false
 
-    /** Screen a home-screen widget asked to open; handed to [AppNavHost], which navigates once the app is ready. */
-    private val pendingWidgetRoute = MutableStateFlow<Any?>(null)
+    /** Activity-scoped launch queue backed by [SavedStateHandle] so pending widget/shortcut/share actions survive rotation. */
+    private val launchViewModel: MainLaunchViewModel by viewModels()
 
     override fun onStart() {
         super.onStart()
-        // Health Connect can only be read in the foreground; the resolver keeps this to once a day.
+        // Health Connect can only be read in the foreground; sleep keeps to once a day and HC hub keeps to 5-min throttle
+        // strictly for the signed-in account that opted in.
         lifecycleScope.launch { runCatching { sleepScheduleResolver.refreshPhoneEstimate() } }
+        lifecycleScope.launch {
+            runCatching {
+                if (sessionRepository.isSignedIn.first()) {
+                    healthConnectHub.syncForegroundIfNeeded()
+                }
+            }
+        }
+        // Re-upgrade fall detection with while-in-use location permission after reboot or OEM process kills.
+        lifecycleScope.launch {
+            runCatching {
+                if (
+                    sessionRepository.isSignedIn.first() &&
+                    safetyPreferences.current().fallDetectionEnabled &&
+                    SosNotifications.canDeliverFallAlert(this@MainActivity)
+                ) {
+                    FallDetectionService.start(this@MainActivity, withLocation = true)
+                }
+            }
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) captureWidgetRoute(intent)
+        if (savedInstanceState == null) captureLaunchIntent(intent)
         enableEdgeToEdge()
         // Until the app lock setting is known, assume it is on: health data must never reach a screenshot, a screen
         // recording or the recents thumbnail during the first frames.
@@ -123,8 +189,18 @@ class MainActivity : FragmentActivity() {
             val signedInFlow = remember(sessionRepository) { sessionRepository.isSignedIn.map<Boolean, Boolean?> { it } }
             val signedIn by signedInFlow.collectAsStateWithLifecycle(initialValue = null)
             val isLocked by appLockManager.isLocked.collectAsStateWithLifecycle()
-            val pendingRoute by pendingWidgetRoute.collectAsStateWithLifecycle()
+            val launchState by launchViewModel.state.collectAsStateWithLifecycle()
+            val sosEvent by sosController.event.collectAsStateWithLifecycle()
             val loaded = prefs
+
+            // Auto-launch the full-screen countdown whenever an SOS is counting down so the 5 s cancel window is
+            // never missed while the user is in MainActivity.
+            LifecycleResumeEffect(sosEvent?.id, sosEvent?.phase) {
+                if (sosEvent?.phase == SosPhase.COUNTDOWN) {
+                    startActivity(SosCountdownActivity.openIntent(this@MainActivity))
+                }
+                onPauseOrDispose { }
+            }
             val gate = resolveLockGate(
                 prefsLoaded = loaded != null,
                 lockEnabled = loaded?.appLockEnabled == true,
@@ -163,7 +239,15 @@ class MainActivity : FragmentActivity() {
                                 activity = this@MainActivity,
                                 appLockManager = appLockManager,
                                 onUnlocked = { ColdStartLock.settled = true },
-                                onSignOut = { lifecycleScope.launch { authRepository.logout() } },
+                                onSignOut = {
+                                    launchViewModel.clearAll(cacheDir)
+                                    lifecycleScope.launch {
+                                        withContext(NonCancellable) {
+                                            authRepository.logout()
+                                            appLockManager.disableAndClear()
+                                        }
+                                    }
+                                },
                             )
                         }
                     },
@@ -189,15 +273,47 @@ class MainActivity : FragmentActivity() {
                                     },
                                 ),
                         ) {
-                            AppNavHost(
-                                sessionRepository = sessionRepository,
-                                preferencesRepository = preferencesRepository,
-                                appLockManager = appLockManager,
-                                sessionCleaner = sessionCleaner,
-                                nutritionTargetRestorer = nutritionTargetRestorer,
-                                pendingRoute = pendingRoute,
-                                onPendingRouteHandled = { pendingWidgetRoute.value = null },
-                            )
+                            val dispatchingSos = sosEvent?.phase == SosPhase.DISPATCHING
+                            Column(Modifier.fillMaxSize()) {
+                                if (dispatchingSos) {
+                                    ActiveSosDispatchBanner(
+                                        onClick = { startActivity(SosCountdownActivity.openIntent(this@MainActivity)) },
+                                    )
+                                }
+                                Box(
+                                    Modifier
+                                        .weight(1f)
+                                        .fillMaxWidth()
+                                        .then(
+                                            if (dispatchingSos) {
+                                                Modifier.consumeWindowInsets(WindowInsets.statusBars)
+                                            } else {
+                                                Modifier
+                                            },
+                                        ),
+                                ) {
+                                    // Strictly gate warm-start shortcuts, widgets, breathing cues and shared-image
+                                    // dialogs behind LockGate.Open so nothing navigates or vibrates behind AppLockOverlay.
+                                    val gatedPendingRoute = if (gate == LockGate.Open) launchState.pendingRoute else null
+                                    val gatedBreathingMode = if (gate == LockGate.Open) launchState.pendingBreathingMode else null
+                                    val gatedSharedImagePath = if (gate == LockGate.Open) launchState.pendingSharedImagePath else null
+                                    AppNavHost(
+                                        sessionRepository = sessionRepository,
+                                        preferencesRepository = preferencesRepository,
+                                        appLockManager = appLockManager,
+                                        nutritionTargetRestorer = nutritionTargetRestorer,
+                                        profileRepository = profileRepository,
+                                        workManager = workManager,
+                                        pendingRoute = gatedPendingRoute,
+                                        onPendingRouteHandled = launchViewModel::consumePendingWidgetRoute,
+                                        pendingBreathingMode = gatedBreathingMode,
+                                        onPendingBreathingHandled = launchViewModel::consumePendingBreathing,
+                                        pendingSharedImagePath = gatedSharedImagePath,
+                                        onConsumeSharedImage = launchViewModel::consumeSharedImagePath,
+                                        onDiscardSharedImage = { launchViewModel.discardSharedImage(cacheDir) },
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -208,19 +324,131 @@ class MainActivity : FragmentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        captureWidgetRoute(intent)
+        captureLaunchIntent(intent)
     }
 
-    /** Turns a widget intent into a route and clears its extras so a rotation or replay does not open it again. */
-    private fun captureWidgetRoute(intent: Intent?) {
-        val route: Any = when (WidgetIntents.destinationFrom(intent) ?: return) {
-            WidgetIntents.Destination.CHAT -> WidgetIntents.chatRouteFrom(intent) ?: ChatRoute()
-            WidgetIntents.Destination.MEDS -> MedsRoute
-            WidgetIntents.Destination.HOME, WidgetIntents.Destination.COACH -> HomeRoute
-            WidgetIntents.Destination.MEAL_SNAP -> SnapDestination
+    /**
+     * Captures widget/shortcut destinations and trampoline-validated shared images into [MainLaunchViewModel]
+     * (`SavedStateHandle`), then immediately strips intent extras so rotation or replays never re-fire them.
+     */
+    private fun captureLaunchIntent(intent: Intent?) {
+        val destination = WidgetIntents.destinationFrom(intent)
+        if (destination != null) {
+            val prompt = WidgetIntents.promptFrom(intent)
+            WidgetIntents.consume(intent)
+            launchViewModel.onWidgetIntent(destination, prompt)
         }
-        WidgetIntents.consume(intent)
-        pendingWidgetRoute.value = route
+        if (intent?.action == IncomingSharedImage.ACTION_HANDLE_SHARED_IMAGE) {
+            val sharedPath = intent.getStringExtra(IncomingSharedImage.EXTRA_SHARED_IMAGE_PATH)
+            IncomingSharedImage.stripShareExtras(intent)
+            if (!sharedPath.isNullOrBlank()) {
+                launchViewModel.onSharedImageCaptured(cacheDir, sharedPath)
+            }
+        } else if (intent?.action == Intent.ACTION_SEND || intent?.hasExtra(Intent.EXTRA_STREAM) == true) {
+            IncomingSharedImage.stripShareExtras(intent)
+        }
+    }
+}
+
+data class MainLaunchState(
+    val pendingRoute: Any? = null,
+    val pendingBreathingMode: BreathingMode? = null,
+    val pendingSharedImagePath: String? = null,
+)
+
+/**
+ * Maps a [WidgetIntents.Destination] to its navigation route.
+ *
+ * - [WidgetIntents.Destination.BREATHING] returns `null` because it triggers `pendingBreathingMode` on singleton
+ *   [HomeRoute] without changing `HomeRoute`'s type (`[RT#6]`).
+ * - [WidgetIntents.Destination.SAFETY] opens [SafetyRoute] safely and NEVER starts the 5-second SOS countdown.
+ */
+internal fun resolveWidgetRoute(
+    destination: WidgetIntents.Destination,
+    chatPrompt: String? = null,
+): Any? = when (destination) {
+    WidgetIntents.Destination.CHAT -> ChatRoute(prompt = chatPrompt)
+    WidgetIntents.Destination.MEDS -> MedsRoute
+    WidgetIntents.Destination.HOME, WidgetIntents.Destination.COACH -> HomeRoute
+    WidgetIntents.Destination.MEAL_SNAP -> SnapDestination()
+    WidgetIntents.Destination.PPG -> PpgRoute(source = null)
+    WidgetIntents.Destination.SAFETY -> SafetyRoute
+    WidgetIntents.Destination.BREATHING -> null
+}
+
+/**
+ * Activity-scoped launch queue backed by [SavedStateHandle] so pending shortcuts, widget targets, breathing sheets
+ * and validated share paths survive configuration changes and stay safely gated behind `LockGate.Open`.
+ */
+@HiltViewModel
+class MainLaunchViewModel @Inject constructor(
+    private val savedStateHandle: SavedStateHandle,
+) : ViewModel() {
+
+    val state: StateFlow<MainLaunchState> = combine(
+        savedStateHandle.getStateFlow<String?>(KEY_WIDGET_DESTINATION, null),
+        savedStateHandle.getStateFlow<String?>(KEY_CHAT_PROMPT, null),
+        savedStateHandle.getStateFlow<String?>(KEY_BREATHING_MODE, null),
+        savedStateHandle.getStateFlow<String?>(KEY_SHARED_IMAGE_PATH, null),
+    ) { destWire, chatPrompt, breathingWire, sharedPath ->
+        val dest = WidgetIntents.Destination.fromWire(destWire)
+        MainLaunchState(
+            pendingRoute = dest?.let { resolveWidgetRoute(it, chatPrompt) },
+            pendingBreathingMode = BreathingMode.fromWire(breathingWire),
+            pendingSharedImagePath = sharedPath,
+        )
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, MainLaunchState())
+
+    fun onWidgetIntent(destination: WidgetIntents.Destination, chatPrompt: String?) {
+        if (destination == WidgetIntents.Destination.BREATHING) {
+            savedStateHandle[KEY_BREATHING_MODE] = BreathingMode.CALM_478.wire
+        } else {
+            savedStateHandle[KEY_WIDGET_DESTINATION] = destination.wire
+            savedStateHandle[KEY_CHAT_PROMPT] = if (destination == WidgetIntents.Destination.CHAT) chatPrompt else null
+        }
+    }
+
+    fun onSharedImageCaptured(cacheDir: File, path: String) {
+        val valid = IncomingSharedImage.resolveExistingManagedShareFile(cacheDir, path) ?: return
+        val previous = savedStateHandle.get<String?>(KEY_SHARED_IMAGE_PATH)
+        if (!previous.isNullOrBlank() && previous != valid.absolutePath) {
+            IncomingSharedImage.deleteTempPath(cacheDir, previous)
+        }
+        savedStateHandle[KEY_SHARED_IMAGE_PATH] = valid.absolutePath
+    }
+
+    fun consumePendingWidgetRoute() {
+        savedStateHandle[KEY_WIDGET_DESTINATION] = null
+        savedStateHandle[KEY_CHAT_PROMPT] = null
+    }
+
+    fun consumePendingBreathing() {
+        savedStateHandle[KEY_BREATHING_MODE] = null
+    }
+
+    fun consumeSharedImagePath() {
+        savedStateHandle[KEY_SHARED_IMAGE_PATH] = null
+    }
+
+    fun discardSharedImage(cacheDir: File) {
+        val current = savedStateHandle.get<String?>(KEY_SHARED_IMAGE_PATH)
+        savedStateHandle[KEY_SHARED_IMAGE_PATH] = null
+        if (!current.isNullOrBlank()) {
+            IncomingSharedImage.deleteTempPath(cacheDir, current)
+        }
+    }
+
+    fun clearAll(cacheDir: File) {
+        discardSharedImage(cacheDir)
+        consumePendingWidgetRoute()
+        consumePendingBreathing()
+    }
+
+    private companion object {
+        const val KEY_WIDGET_DESTINATION = "pending_widget_destination"
+        const val KEY_CHAT_PROMPT = "pending_chat_prompt"
+        const val KEY_BREATHING_MODE = "pending_breathing_mode"
+        const val KEY_SHARED_IMAGE_PATH = "pending_shared_image_path"
     }
 }
 
@@ -275,11 +503,19 @@ private fun AppLockOverlay(
     onSignOut: () -> Unit,
 ) {
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var signingOut by remember { mutableStateOf(false) }
     val title = stringResource(R.string.lock_prompt_title)
     val subtitle = stringResource(R.string.lock_prompt_subtitle)
     val noCredentialMessage = stringResource(R.string.lock_no_device_credential)
-    // Re-checked on every composition so removing the screen lock in Settings is picked up on return.
-    val canAuthenticate = appLockManager.canAuthenticate(activity)
+    var canAuthenticate by remember(activity) { mutableStateOf(appLockManager.canAuthenticate(activity)) }
+    LifecycleResumeEffect(appLockManager, activity) {
+        val available = appLockManager.canAuthenticate(activity)
+        canAuthenticate = available
+        if (available && errorMessage == noCredentialMessage) {
+            errorMessage = null
+        }
+        onPauseOrDispose { }
+    }
 
     val triggerUnlock = {
         errorMessage = null
@@ -365,7 +601,38 @@ private fun AppLockOverlay(
                 )
             }
             // Without a device credential the prompt can never succeed; signing out is the way back in.
-            PlainButton(text = stringResource(R.string.lock_sign_out_action), onClick = onSignOut)
+            PlainButton(
+                text = stringResource(R.string.lock_sign_out_action),
+                enabled = !signingOut,
+                onClick = {
+                    if (!signingOut) {
+                        signingOut = true
+                        onSignOut()
+                    }
+                },
+            )
         }
+    }
+}
+
+@Composable
+private fun ActiveSosDispatchBanner(onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.statusBars)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+    ) {
+        GlassBanner(
+            title = stringResource(R.string.safety_sos_dispatching_banner_title),
+            message = stringResource(R.string.safety_sos_dispatching),
+            tone = GlassBannerTone.Error,
+            icon = Icons.Rounded.Emergency,
+            actionLabel = stringResource(R.string.safety_sos_dispatching_banner_action),
+            onAction = onClick,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(role = Role.Button, onClick = onClick),
+        )
     }
 }

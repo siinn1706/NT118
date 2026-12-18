@@ -22,12 +22,15 @@ import kotlinx.serialization.json.Json
 import retrofit2.Retrofit
 import retrofit2.http.Body
 import retrofit2.http.Header
+import retrofit2.http.PATCH
 import retrofit2.http.POST
 import retrofit2.http.Path
 import vn.uit.healthos.core.data.session.UserDataCleanup
 import vn.uit.healthos.core.network.ApiResult
 import vn.uit.healthos.core.network.DataEnvelope
 import vn.uit.healthos.core.network.apiCall
+import vn.uit.healthos.core.network.map
+import vn.uit.healthos.feature.healthconnect.HealthConnectMerger
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -77,9 +80,20 @@ data class HealthIngestResultDto(
     val skipped: Int = 0,
 )
 
+@Serializable
+data class DevicePermissionsBody(
+    val scopes: List<String>,
+)
+
 interface DevicesApi {
     @POST("v1/devices")
     suspend fun connectDevice(@Body body: DeviceConnectBody): DataEnvelope<ConnectedDeviceDto>
+
+    @PATCH("v1/devices/{deviceId}/permissions")
+    suspend fun updatePermissions(
+        @Path("deviceId") deviceId: String,
+        @Body body: DevicePermissionsBody,
+    ): DataEnvelope<ConnectedDeviceDto>
 
     @POST("v1/devices/{deviceId}/ingest")
     suspend fun ingest(
@@ -132,6 +146,32 @@ class DeviceRegistration @Inject constructor(
     }
 
     suspend fun cachedDeviceId(): String? = context.deviceDataStore.data.first()[KEY_DEVICE_ID]
+
+    /**
+     * Pushes the currently-granted Health Connect scopes (restricted to backend `_HC_RECORD_TYPES`, never "Hydration")
+     * via `PATCH /v1/devices/{deviceId}/permissions`, even when `KEY_DEVICE_ID` is already cached.
+     */
+    suspend fun syncPermissions(scopes: List<String>): ApiResult<Unit> {
+        val validScopes = HealthConnectMerger.sanitizeBackendScopes(scopes)
+        val firstDeviceId = when (val reg = getOrRegisterDeviceId()) {
+            is ApiResult.Success -> reg.data
+            is ApiResult.Failure -> return reg
+        }
+        val firstRes = apiCall(json) {
+            api.updatePermissions(firstDeviceId, DevicePermissionsBody(scopes = validScopes))
+        }.map { }
+        if (firstRes is ApiResult.Failure && firstRes.error.httpStatus == 404) {
+            invalidate(firstDeviceId)
+            val secondDeviceId = when (val reg = getOrRegisterDeviceId()) {
+                is ApiResult.Success -> reg.data
+                is ApiResult.Failure -> return reg
+            }
+            return apiCall(json) {
+                api.updatePermissions(secondDeviceId, DevicePermissionsBody(scopes = validScopes))
+            }.map { }
+        }
+        return firstRes
+    }
 
     /** Forgets [deviceId] if it is still the cached one, so the next call registers again. */
     suspend fun invalidate(deviceId: String) = mutex.withLock {

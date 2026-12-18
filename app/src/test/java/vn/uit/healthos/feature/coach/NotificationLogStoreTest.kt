@@ -79,4 +79,14 @@ class NotificationLogStoreTest {
         assertEquals(NudgeDecision.FOREGROUND, NotificationLogStore.claim(dataStore, json, inputs(at(10), foreground = true)))
         assertTrue(dataStore.data.first().asMap().isEmpty())
     }
+
+    @Test fun resetFutureLastSentClearsTimestampAfterClockRollback() = runBlocking {
+        assertEquals(NudgeDecision.SEND, NotificationLogStore.claim(dataStore, json, inputs(at(14, 30), CoachMoment.MEAL_LUNCH)))
+        // Roll clock back to 09:00 and trigger clock-change handler.
+        NotificationLogStore.resetFutureLastSent(dataStore, json, at(9, 0).toInstant().toEpochMilli())
+        assertEquals(
+            NudgeDecision.SEND,
+            NotificationLogStore.claim(dataStore, json, inputs(at(9, 10), CoachMoment.HYDRATION_GAP)),
+        )
+    }
 }

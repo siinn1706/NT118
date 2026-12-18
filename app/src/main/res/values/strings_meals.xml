@@ -10,4 +10,14 @@
     <string name="meals_macro_carbs">Tinh bột: %1$dg</string>
     <string name="meals_macro_fat">Chất béo: %1$dg</string>
     <string name="meals_add_menu">Ghi bữa ăn</string>
+    <string name="meals_status_pending">Đang chờ phân tích</string>
+    <string name="meals_status_processing">Đang phân tích…</string>
+    <string name="meals_status_analyzed">Đã phân tích</string>
+    <string name="meals_status_failed">Phân tích thất bại</string>
+    <string name="meals_status_unknown">Đã ghi nhận</string>
+    <string name="meals_delete_confirm_title">Xóa bữa ăn?</string>
+    <string name="meals_delete_confirm_body">Bạn có chắc muốn xóa «%1$s» khỏi nhật ký dinh dưỡng không?</string>
+    <string name="meals_grams_label">Khối lượng (g)</string>
+    <string name="meals_ring_cd">Calo hôm nay: %1$d trên mục tiêu %2$d kcal</string>
+    <string name="meals_weekly_chart_cd">Biểu đồ calo 7 ngày, mục tiêu %1$d kcal/ngày: %2$s</string>
 </resources>

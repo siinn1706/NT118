@@ -19,6 +19,7 @@ data class PpgUiState(
     val quality: PpgQuality = PpgQuality.NO_FINGER,
     val liveBpm: Int? = null,
     val finalBpm: Int? = null,
+    val measuredAtMs: Long? = null,
     val confidence: Float = 0f,
     val progress: Float = 0f,
     val elapsedSeconds: Float = 0f,
@@ -80,12 +81,14 @@ class PpgViewModel @Inject constructor(
 
             when {
                 goodBpm != null && (reachedTarget || reachedCap) -> {
+                    val measuredAtMs = System.currentTimeMillis()
                     resetSession()
                     _state.update {
                         it.copy(
                             phase = PpgPhase.RESULT,
                             quality = PpgQuality.GOOD,
                             finalBpm = goodBpm,
+                            measuredAtMs = measuredAtMs,
                             liveBpm = goodBpm,
                             confidence = snap.confidence,
                             progress = 1f,
@@ -126,11 +129,13 @@ class PpgViewModel @Inject constructor(
     }
 
     fun saveResult() {
-        val bpm = _state.value.finalBpm ?: return
-        if (_state.value.saving || _state.value.saved) return
+        val current = _state.value
+        val bpm = current.finalBpm ?: return
+        if (current.saving || current.saved) return
+        val measuredAtMs = current.measuredAtMs ?: System.currentTimeMillis()
         viewModelScope.launch {
             _state.update { it.copy(saving = true) }
-            repository.saveHeartRate(bpm)
+            repository.saveHeartRate(bpm, measuredAtMs)
             _state.update { it.copy(saving = false, saved = true) }
         }
     }
