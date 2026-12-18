@@ -558,17 +558,7 @@ class LocalClinicalPdfRenderer @Inject constructor(
         val conditionLayout = buildLayout(conditionText, valuePaint, innerWidth, maxLines = 2)
         val iceLayout = buildLayout(iceText, labelPaint, innerWidth, maxLines = 1)
 
-        val cardHeight = pad + 18f + 4f + demoLayout.height + 10f +
-            allergyLayout.height + 4f + conditionLayout.height + 4f + iceLayout.height + pad
-
-        val cardRect = RectF(MARGIN_H, startY, PAGE_WIDTH - MARGIN_H, startY + cardHeight)
-        canvas.drawRoundRect(cardRect, 8f, 8f, fillPaint(COLOR_SURFACE))
-        canvas.drawRoundRect(cardRect, 8f, 8f, strokePaint(COLOR_BORDER, 0.8f))
-
-        var cursorY = startY + pad
-        canvas.drawText(model.patientName, MARGIN_H + pad, cursorY + 13f, namePaint)
-
-        // Blood type pill at top-right of patient card
+        // Measure the blood type pill first so the patient name truncates cleanly before reaching it.
         val bloodLabel = "Nhóm máu: ${model.bloodType ?: "Chưa rõ"}"
         val bloodTextPaint = textPaint(
             fonts.bold,
@@ -576,6 +566,21 @@ class LocalClinicalPdfRenderer @Inject constructor(
             if (model.bloodType != null) COLOR_DANGER else COLOR_MUTED,
         )
         val bloodW = bloodTextPaint.measureText(bloodLabel) + 14f
+        val nameMaxWidth = computePatientNameMaxWidthPx(CONTENT_WIDTH, pad, bloodW)
+        val nameLayout = buildLayout(model.patientName, namePaint, nameMaxWidth, maxLines = 1)
+        val headerRowHeight = maxOf(18f, nameLayout.height.toFloat())
+
+        val cardHeight = pad + headerRowHeight + 4f + demoLayout.height + 10f +
+            allergyLayout.height + 4f + conditionLayout.height + 4f + iceLayout.height + pad
+
+        val cardRect = RectF(MARGIN_H, startY, PAGE_WIDTH - MARGIN_H, startY + cardHeight)
+        canvas.drawRoundRect(cardRect, 8f, 8f, fillPaint(COLOR_SURFACE))
+        canvas.drawRoundRect(cardRect, 8f, 8f, strokePaint(COLOR_BORDER, 0.8f))
+
+        var cursorY = startY + pad
+        drawLayout(canvas, nameLayout, MARGIN_H + pad, cursorY)
+
+        // Blood type pill at top-right of patient card
         val bloodRect = RectF(
             cardRect.right - pad - bloodW,
             cursorY,
@@ -590,7 +595,7 @@ class LocalClinicalPdfRenderer @Inject constructor(
         )
         canvas.drawText(bloodLabel, bloodRect.left + 7f, bloodRect.bottom - 4.5f, bloodTextPaint)
 
-        cursorY += 22f
+        cursorY += headerRowHeight + 4f
         drawLayout(canvas, demoLayout, MARGIN_H + pad, cursorY)
         cursorY += demoLayout.height + 6f
 
@@ -902,11 +907,19 @@ class LocalClinicalPdfRenderer @Inject constructor(
         /** ISO A4 at 72 dpi (`210 x 297 mm`). */
         const val PAGE_WIDTH = 595
         const val PAGE_HEIGHT = 842
+        internal const val PATIENT_NAME_BLOOD_GAP_PX = 10f
         private const val MARGIN_H = 36f
         private const val MARGIN_TOP = 30f
         private const val MARGIN_BOTTOM = 28f
-        private const val CONTENT_WIDTH = PAGE_WIDTH - MARGIN_H * 2
+        internal const val CONTENT_WIDTH = PAGE_WIDTH - MARGIN_H * 2
         private const val FOOTER_HEIGHT = 50f
+
+        internal fun computePatientNameMaxWidthPx(
+            contentWidth: Float,
+            pad: Float,
+            bloodPillWidth: Float,
+            gap: Float = PATIENT_NAME_BLOOD_GAP_PX,
+        ): Int = (contentWidth - pad * 2f - bloodPillWidth - gap).toInt().coerceAtLeast(1)
 
         private const val COLOR_INK = 0xFF0F172A.toInt()
         private const val COLOR_MUTED = 0xFF475569.toInt()

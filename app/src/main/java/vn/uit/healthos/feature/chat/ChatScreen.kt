@@ -89,8 +89,11 @@ import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.shapes.Capsule
+import dagger.hilt.android.EntryPointAccessors
 import vn.uit.healthos.BuildConfig
 import vn.uit.healthos.R
+import vn.uit.healthos.core.network.ApiImageLoaderEntryPoint
+import vn.uit.healthos.core.network.isChatAttachmentUrl
 import vn.uit.healthos.core.network.resolveApiImageUrl
 import vn.uit.healthos.core.designsystem.component.ErrorState
 import vn.uit.healthos.core.designsystem.component.GlassBanner
@@ -545,6 +548,15 @@ private fun Composer(
     onVoiceAccessibilityToggle: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    val apiImageLoader = remember(context) {
+        runCatching {
+            EntryPointAccessors.fromApplication(
+                context.applicationContext,
+                ApiImageLoaderEntryPoint::class.java,
+            ).apiImageLoader()
+        }.getOrNull()
+    }
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -589,14 +601,32 @@ private fun Composer(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                AsyncImage(
-                                    model = item.previewUri ?: resolveApiImageUrl(item.attachment.url, BuildConfig.HEALTHOS_BASE_URL),
-                                    contentDescription = stringResource(R.string.chat_attached_image_cd),
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(RoundedCornerShape(10.dp)),
+                                val resolvedUrl = resolveApiImageUrl(item.attachment.url, BuildConfig.HEALTHOS_BASE_URL)
+                                val useAuthenticatedLoader = shouldUseAuthenticatedComposerImageLoader(
+                                    hasLocalPreview = item.previewUri != null,
+                                    rawUrl = item.attachment.url,
+                                    baseUrl = BuildConfig.HEALTHOS_BASE_URL,
                                 )
+                                if (useAuthenticatedLoader && apiImageLoader != null) {
+                                    AsyncImage(
+                                        model = resolvedUrl,
+                                        imageLoader = apiImageLoader.imageLoader,
+                                        contentDescription = stringResource(R.string.chat_attached_image_cd),
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .clip(RoundedCornerShape(10.dp)),
+                                    )
+                                } else {
+                                    AsyncImage(
+                                        model = item.previewUri ?: resolvedUrl,
+                                        contentDescription = stringResource(R.string.chat_attached_image_cd),
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .clip(RoundedCornerShape(10.dp)),
+                                    )
+                                }
                                 Text(
                                     text = item.attachment.name,
                                     style = MaterialTheme.typography.labelMedium,
@@ -893,4 +923,14 @@ private fun QuickReminderDialog(
             modifier = Modifier.fillMaxWidth(),
         )
     }
+}
+
+internal fun shouldUseAuthenticatedComposerImageLoader(
+    hasLocalPreview: Boolean,
+    rawUrl: String,
+    baseUrl: String,
+): Boolean {
+    if (hasLocalPreview) return false
+    val resolvedUrl = resolveApiImageUrl(rawUrl, baseUrl)
+    return isChatAttachmentUrl(resolvedUrl, baseUrl)
 }

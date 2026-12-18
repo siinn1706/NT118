@@ -41,14 +41,35 @@ interface AuthRepository {
 }
 
 @Singleton
-class NetworkAuthRepository @Inject constructor(
+class NetworkAuthRepository internal constructor(
     private val api: AuthApi,
     private val json: Json,
-    private val sessionRepository: SessionRepository,
-    private val tokenStore: TokenStore,
-    private val preferencesRepository: AppPreferencesRepository,
-    private val sessionCleaner: SessionCleaner,
+    private val currentRefreshToken: () -> String?,
+    private val onSignedInCleanup: suspend (String) -> Unit,
+    private val onSignedOutCleanup: suspend () -> Unit,
+    private val saveOnboardingStatus: suspend (String) -> Unit,
+    private val saveSession: suspend (SessionTokens) -> Unit,
+    private val clearSession: suspend () -> Unit,
 ) : AuthRepository {
+
+    @Inject
+    constructor(
+        api: AuthApi,
+        json: Json,
+        sessionRepository: SessionRepository,
+        tokenStore: TokenStore,
+        preferencesRepository: AppPreferencesRepository,
+        sessionCleaner: SessionCleaner,
+    ) : this(
+        api = api,
+        json = json,
+        currentRefreshToken = { tokenStore.current()?.refreshToken },
+        onSignedInCleanup = sessionCleaner::onSignedIn,
+        onSignedOutCleanup = sessionCleaner::onSignedOut,
+        saveOnboardingStatus = preferencesRepository::setOnboardingStatus,
+        saveSession = sessionRepository::signIn,
+        clearSession = sessionRepository::signOut,
+    )
 
     override suspend fun login(identifier: String, password: String): ApiResult<LoginOutcome> {
         val result = apiCall(json) {
@@ -167,21 +188,21 @@ class NetworkAuthRepository @Inject constructor(
     }
 
     override suspend fun logout() {
-        val refresh = tokenStore.current()?.refreshToken
+        val refresh = currentRefreshToken()
         runCatching { api.logout(LogoutBody(refreshToken = refresh)) }
-        sessionRepository.signOut()
-        sessionCleaner.onSignedOut()
+        clearSession()
+        onSignedOutCleanup()
     }
 
     private suspend fun persistAuthToken(token: AuthTokenDto) {
-        sessionCleaner.onSignedIn(token.userId)
-        sessionRepository.signIn(
+        onSignedInCleanup(token.userId)
+        saveOnboardingStatus(token.onboardingStatus)
+        saveSession(
             SessionTokens(
                 accessToken = token.accessToken,
                 refreshToken = token.refreshToken,
                 userId = token.userId,
             ),
         )
-        preferencesRepository.setOnboardingStatus(token.onboardingStatus)
     }
 }

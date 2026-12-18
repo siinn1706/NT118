@@ -13,6 +13,7 @@ import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.InputStream
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 
 class IncomingSharedImagePolicyTest {
 
@@ -229,6 +230,77 @@ class IncomingSharedImagePolicyTest {
         IncomingSharedImage.clearAll(cacheDir)
         assertFalse(sharedDir.exists())
         assertTrue(outside.exists())
+    }
+
+    @Test
+    fun copyValidatedImageStreamAbortsAndDeletesPartialFileWhenCancelled() {
+        val cancelled = AtomicBoolean(false)
+        val payload = ByteArray(24 * 1024).apply {
+            this[0] = 0xFF.toByte()
+            this[1] = 0xD8.toByte()
+            this[2] = 0xFF.toByte()
+            this[3] = 0xE0.toByte()
+        }
+        val dest = File(tempFolder.root, "shared/shared_${UUID.randomUUID()}.img")
+        val input = object : InputStream() {
+            private var pos = 0
+            override fun read(): Int = if (pos < payload.size) payload[pos++].toInt() and 0xFF else -1
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                if (pos >= payload.size) return -1
+                val count = minOf(len, 4096, payload.size - pos)
+                System.arraycopy(payload, pos, b, off, count)
+                pos += count
+                if (pos > IncomingSharedImagePolicy.HEADER_PROBE_BYTES) {
+                    cancelled.set(true)
+                }
+                return count
+            }
+        }
+
+        val outcome = IncomingSharedImagePolicy.copyValidatedImageStream(
+            input = input,
+            destinationFile = dest,
+            isCancelled = { cancelled.get() },
+        )
+
+        assertEquals(StreamCopyOutcome.Rejected(SharedImageRejectionReason.CANCELLED), outcome)
+        assertFalse("partial destination file must be deleted on cancellation", dest.exists())
+
+        val preCancelledDest = File(tempFolder.root, "shared/shared_${UUID.randomUUID()}.img")
+        val preCancelledOutcome = IncomingSharedImagePolicy.copyValidatedImageStream(
+            input = ByteArrayInputStream(payload),
+            destinationFile = preCancelledDest,
+            isCancelled = { true },
+        )
+        assertEquals(StreamCopyOutcome.Rejected(SharedImageRejectionReason.CANCELLED), preCancelledOutcome)
+        assertFalse(preCancelledDest.exists())
+    }
+
+    @Test
+    fun sweepStaleOrphansRemovesOnlyExpiredManagedShareFiles() {
+        val cacheDir = tempFolder.newFolder("sweep-cache")
+        val sharedDir = File(cacheDir, IncomingSharedImage.SHARED_DIR_NAME).apply { mkdirs() }
+        val nowMs = 1_765_000_000_000L
+
+        val stale = File(sharedDir, "shared_${UUID.randomUUID()}.img").apply {
+            writeBytes(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xD9.toByte()))
+            setLastModified(nowMs - IncomingSharedImage.ORPHAN_MAX_AGE_MS - 1_000L)
+        }
+        val fresh = File(sharedDir, "shared_${UUID.randomUUID()}.img").apply {
+            writeBytes(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xD9.toByte()))
+            setLastModified(nowMs - 60_000L)
+        }
+        val unrelated = File(sharedDir, "keep_me.txt").apply {
+            writeText("unrelated")
+            setLastModified(nowMs - IncomingSharedImage.ORPHAN_MAX_AGE_MS * 2)
+        }
+
+        val removed = IncomingSharedImage.sweepStaleOrphans(cacheDir, nowMs = nowMs)
+
+        assertEquals(1, removed)
+        assertFalse(stale.exists())
+        assertTrue(fresh.exists())
+        assertTrue(unrelated.exists())
     }
 
     private class ChunkedInputStream(

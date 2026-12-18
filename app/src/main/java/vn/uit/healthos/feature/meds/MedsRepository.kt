@@ -21,7 +21,9 @@ import vn.uit.healthos.core.data.db.SnapshotCacheDao
 import vn.uit.healthos.core.data.db.SnapshotStore
 import vn.uit.healthos.core.data.outbox.OutboxDao
 import vn.uit.healthos.core.data.outbox.OutboxRepository
+import vn.uit.healthos.core.data.session.TokenStore
 import vn.uit.healthos.core.data.session.UserDataCleanup
+import vn.uit.healthos.core.network.ApiError
 import vn.uit.healthos.core.network.ApiResult
 import vn.uit.healthos.core.network.apiCall
 import vn.uit.healthos.core.time.localDayTicker
@@ -43,17 +45,61 @@ data class MedsPlansCache(
 )
 
 @Singleton
-class MedsRepository @Inject constructor(
+class MedsRepository internal constructor(
     private val api: MedsApi,
     private val doseCacheDao: DoseCacheDao,
-    private val alarmScheduler: DoseAlarmScheduler,
-    private val outboxRepository: OutboxRepository,
     private val outboxDao: OutboxDao,
-    private val workManager: WorkManager,
-    private val widgetUpdater: WidgetUpdater,
+    private val tokenStore: TokenStore,
     snapshotCacheDao: SnapshotCacheDao,
     private val json: Json,
+    private val scheduleAllAlarms: (List<DoseCacheEntity>, Long) -> Unit,
+    private val scheduleSnoozeAlarm: (DoseCacheEntity, Int) -> Long,
+    private val cancelAlarm: (String) -> Unit,
+    private val stopAlarm: (String) -> Unit,
+    private val dismissNotification: (String) -> Unit,
+    private val dismissAllNotifications: () -> Unit,
+    private val enqueueDoseAction: suspend (String, DoseActionOutboxPayload, String) -> Unit,
+    private val schedulePeriodicReschedule: () -> Unit,
+    private val cancelPeriodicReschedule: () -> Unit,
+    private val updateWidgets: suspend (List<WidgetKind>) -> Unit,
 ) {
+    @Inject
+    constructor(
+        api: MedsApi,
+        doseCacheDao: DoseCacheDao,
+        alarmScheduler: DoseAlarmScheduler,
+        outboxRepository: OutboxRepository,
+        outboxDao: OutboxDao,
+        workManager: WorkManager,
+        widgetUpdater: WidgetUpdater,
+        tokenStore: TokenStore,
+        snapshotCacheDao: SnapshotCacheDao,
+        json: Json,
+    ) : this(
+        api = api,
+        doseCacheDao = doseCacheDao,
+        outboxDao = outboxDao,
+        tokenStore = tokenStore,
+        snapshotCacheDao = snapshotCacheDao,
+        json = json,
+        scheduleAllAlarms = alarmScheduler::scheduleAll,
+        scheduleSnoozeAlarm = { dose, minutes -> alarmScheduler.scheduleSnooze(dose, minutes = minutes) },
+        cancelAlarm = alarmScheduler::cancel,
+        stopAlarm = alarmScheduler::stop,
+        dismissNotification = alarmScheduler::dismissNotification,
+        dismissAllNotifications = alarmScheduler::dismissAllNotifications,
+        enqueueDoseAction = { type, payload, dedupeKey ->
+            outboxRepository.enqueue(
+                type = type,
+                payload = payload,
+                serializer = DoseActionOutboxPayload.serializer(),
+                dedupeKey = dedupeKey,
+            )
+        },
+        schedulePeriodicReschedule = { RescheduleWorker.schedulePeriodic(workManager) },
+        cancelPeriodicReschedule = { RescheduleWorker.cancelPeriodic(workManager) },
+        updateWidgets = { kinds -> widgetUpdater.update(kinds) },
+    )
     private val zone: ZoneId get() = ZoneId.systemDefault()
 
     private val plansStore = SnapshotStore(snapshotCacheDao, json, PLANS_CACHE_KEY, MedsPlansCache.serializer())
@@ -92,6 +138,8 @@ class MedsRepository @Inject constructor(
      * the plan cache; an adherence that fails to load keeps its last known value.
      */
     suspend fun refreshPlans(): ApiResult<Unit> = coroutineScope {
+        val ownerId = tokenStore.current()?.userId
+            ?: return@coroutineScope ApiResult.Failure(ApiError(UNAUTHENTICATED_CODE, "Not signed in", 401))
         val doses = async { refreshAndReschedule() }
         val result = when (val plansRes = listPlans()) {
             is ApiResult.Success -> {
@@ -99,10 +147,12 @@ class MedsRepository @Inject constructor(
                 val fetched = plans.take(ADHERENCE_PLAN_LIMIT)
                     .map { plan -> async { plan.id to (getAdherence(plan.id) as? ApiResult.Success)?.data?.percent } }
                     .awaitAll()
-                val ids = plans.mapTo(HashSet()) { it.id }
-                val known = plansStore.current()?.value?.adherence.orEmpty().filterKeys { it in ids }
-                val adherence = known + fetched.mapNotNull { (id, percent) -> percent?.let { id to it } }
-                plansStore.put(MedsPlansCache(plans, adherence))
+                if (tokenStore.current()?.userId == ownerId) {
+                    val ids = plans.mapTo(HashSet()) { it.id }
+                    val known = plansStore.current()?.value?.adherence.orEmpty().filterKeys { it in ids }
+                    val adherence = known + fetched.mapNotNull { (id, percent) -> percent?.let { id to it } }
+                    plansStore.put(MedsPlansCache(plans, adherence))
+                }
                 ApiResult.Success(Unit)
             }
             is ApiResult.Failure -> plansRes
@@ -122,11 +172,11 @@ class MedsRepository @Inject constructor(
     suspend fun stopAllAlarmsAndNotifications() {
         cacheMutex.withLock {
             doseCacheDao.getAll().forEach { dose ->
-                alarmScheduler.stop(dose.occurrenceId)
+                stopAlarm(dose.occurrenceId)
             }
+            cancelPeriodicReschedule()
         }
-        RescheduleWorker.cancelPeriodic(workManager)
-        alarmScheduler.dismissAllNotifications()
+        dismissAllNotifications()
     }
 
     suspend fun getPlanDetail(planId: String): ApiResult<MedicationPlanDetailDto> =
@@ -198,19 +248,19 @@ class MedsRepository @Inject constructor(
      */
     suspend fun recordDoseActionById(occurrenceId: String, action: String) {
         val recorded = cacheMutex.withLock { recordDoseActionLocked(occurrenceId, action) }
-        if (recorded) widgetUpdater.update(WidgetKind.NEXT_DOSE, WidgetKind.SMART_COACH)
+        if (recorded) updateWidgets(listOf(WidgetKind.NEXT_DOSE, WidgetKind.SMART_COACH))
     }
 
     /** Returns true when the action was recorded. */
     private suspend fun recordDoseActionLocked(occurrenceId: String, action: String): Boolean {
-        alarmScheduler.dismissNotification(occurrenceId)
+        dismissNotification(occurrenceId)
         val current = doseCacheDao.getById(occurrenceId) ?: return false
         if (!DoseStatus.of(current.status).isOpen) return false
         val spec = mapDoseAction(action, current.reminderId, current.occurrenceId) ?: return false
         val snoozeUntil = if (action == DoseActionReceiver.ACTION_SNOOZE) {
-            alarmScheduler.scheduleSnooze(current, minutes = spec.payload.snoozeMinutes)
+            scheduleSnoozeAlarm(current, spec.payload.snoozeMinutes)
         } else {
-            alarmScheduler.cancel(current.occurrenceId)
+            cancelAlarm(current.occurrenceId)
             null
         }
         doseCacheDao.upsertAll(listOf(current.copy(status = spec.cacheStatus, snoozedUntilMs = snoozeUntil)))
@@ -219,11 +269,10 @@ class MedsRepository @Inject constructor(
         } else {
             spec.payload
         }
-        outboxRepository.enqueue(
-            type = spec.outboxType,
-            payload = outboxPayload,
-            serializer = DoseActionOutboxPayload.serializer(),
-            dedupeKey = doseActionDedupeKey(current.occurrenceId),
+        enqueueDoseAction(
+            spec.outboxType,
+            outboxPayload,
+            doseActionDedupeKey(current.occurrenceId),
         )
         return true
     }
@@ -233,7 +282,8 @@ class MedsRepository @Inject constructor(
      * for doses that are no longer open, and re-arms exact alarms for the rest.
      */
     suspend fun refreshAndReschedule(): ApiResult<Unit> {
-        RescheduleWorker.schedulePeriodic(workManager)
+        val ownerId = tokenStore.current()?.userId
+            ?: return ApiResult.Failure(ApiError(UNAUTHENTICATED_CODE, "Not signed in", 401))
         val nowMs = System.currentTimeMillis()
         val currentZone = zone
         val tzid = currentZone.id
@@ -241,27 +291,42 @@ class MedsRepository @Inject constructor(
         val toMs = nowMs + LOOKAHEAD_MS
 
         val todayRes = apiCall(json) { api.getTodayDoses(tzid).data }
-        val occRes = apiCall(json) {
-            api.listOccurrences(
-                Instant.ofEpochMilli(fromMs).toString(),
-                Instant.ofEpochMilli(toMs).toString(),
-                tzid,
-            ).data
+        val occRes = if (tokenStore.current()?.userId == ownerId) {
+            apiCall(json) {
+                api.listOccurrences(
+                    Instant.ofEpochMilli(fromMs).toString(),
+                    Instant.ofEpochMilli(toMs).toString(),
+                    tzid,
+                ).data
+            }
+        } else {
+            ApiResult.Failure(ApiError(UNAUTHENTICATED_CODE, "Session changed", 401))
         }
 
         // Network calls stay outside the lock so an offline refresh never delays a dose action.
-        cacheMutex.withLock { reconcile(todayRes, occRes, fromMs, toMs, nowMs) }
-        widgetUpdater.update(WidgetKind.NEXT_DOSE, WidgetKind.SMART_COACH)
-        return if (todayRes is ApiResult.Failure) todayRes else ApiResult.Success(Unit)
+        val reconciled = cacheMutex.withLock {
+            reconcile(ownerId, todayRes, occRes, fromMs, toMs, nowMs)
+        }
+        if (reconciled) {
+            updateWidgets(listOf(WidgetKind.NEXT_DOSE, WidgetKind.SMART_COACH))
+        }
+        return when {
+            !reconciled -> ApiResult.Failure(ApiError(UNAUTHENTICATED_CODE, "Session changed", 401))
+            todayRes is ApiResult.Failure -> todayRes
+            else -> ApiResult.Success(Unit)
+        }
     }
 
     private suspend fun reconcile(
+        ownerId: String,
         todayRes: ApiResult<List<MedicationDoseDto>>,
         occRes: ApiResult<List<ReminderOccurrenceDto>>,
         fromMs: Long,
         toMs: Long,
         nowMs: Long,
-    ) {
+    ): Boolean {
+        if (tokenStore.current()?.userId != ownerId) return false
+
         if (todayRes is ApiResult.Success || occRes is ApiResult.Success) {
             val fetched = LinkedHashMap<String, DoseCacheEntity>()
             (occRes as? ApiResult.Success)?.data?.forEach { occ ->
@@ -298,13 +363,17 @@ class MedsRepository @Inject constructor(
                 authoritative = occRes is ApiResult.Success,
                 queuedActionIds = queuedDoseActionIds(),
             )
+            if (tokenStore.current()?.userId != ownerId) return false
             if (diff.deleteIds.isNotEmpty()) doseCacheDao.deleteByIds(diff.deleteIds)
             if (diff.upserts.isNotEmpty()) doseCacheDao.upsertAll(diff.upserts)
-            diff.cancelAlarmIds.forEach(alarmScheduler::stop)
+            diff.cancelAlarmIds.forEach(stopAlarm)
         }
 
+        if (tokenStore.current()?.userId != ownerId) return false
         doseCacheDao.pruneOlderThan(nowMs - PRUNE_AGE_MS)
-        alarmScheduler.scheduleAll(doseCacheDao.upcomingPending(nowMs), nowMs)
+        scheduleAllAlarms(doseCacheDao.upcomingPending(nowMs), nowMs)
+        schedulePeriodicReschedule()
+        return true
     }
 
     /** Stops every open cached dose of a plan right away, so a paused/deleted plan goes quiet even offline. */
@@ -313,11 +382,11 @@ class MedsRepository @Inject constructor(
             doseCacheDao.getForPlan(planId, reminderIds.toList())
                 .filter { DoseStatus.of(it.status).isOpen }
                 .forEach { dose ->
-                    alarmScheduler.stop(dose.occurrenceId)
+                    stopAlarm(dose.occurrenceId)
                     doseCacheDao.updateStatus(dose.occurrenceId, DoseStatus.CANCELLED.wire, null)
                 }
         }
-        widgetUpdater.update(WidgetKind.NEXT_DOSE, WidgetKind.SMART_COACH)
+        updateWidgets(listOf(WidgetKind.NEXT_DOSE, WidgetKind.SMART_COACH))
     }
 
     private suspend fun queuedDoseActionIds(): Set<String> {
@@ -342,6 +411,7 @@ class MedsRepository @Inject constructor(
         copy(plans = plans.map { if (it.id == plan.id) plan else it })
 
     private companion object {
+        const val UNAUTHENTICATED_CODE = "UNAUTHENTICATED"
         const val PLANS_CACHE_KEY = "meds_plans"
         const val ADHERENCE_PLAN_LIMIT = 10
         const val MEDICINE_REMINDER_TYPE = "medicine"

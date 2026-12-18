@@ -11,6 +11,7 @@ import retrofit2.Retrofit
 import retrofit2.http.GET
 import retrofit2.http.Query
 import vn.uit.healthos.core.network.DataEnvelope
+import java.time.ZoneId
 import javax.inject.Singleton
 
 @Serializable
@@ -79,7 +80,9 @@ data class ExtendedVitalPointDto(
 
 interface DashboardApi {
     @GET("v1/dashboard/summary")
-    suspend fun getSummary(): DataEnvelope<DashboardSummaryDto>
+    suspend fun getSummary(
+        @Query("tzid") tzid: String = ZoneId.systemDefault().id,
+    ): DataEnvelope<DashboardSummaryDto>
 
     @GET("v1/dashboard/exercise-suggestions")
     suspend fun getExerciseSuggestions(): DataEnvelope<List<ExerciseSuggestionDto>>

@@ -1,8 +1,11 @@
 package vn.uit.healthos.feature.profile.report
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.jsonArray
@@ -19,7 +22,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import retrofit2.HttpException
+import retrofit2.Response
 import vn.uit.healthos.core.data.session.AppPreferences
+import vn.uit.healthos.core.data.session.SessionTokens
+import vn.uit.healthos.core.data.session.TokenStore
 import vn.uit.healthos.core.network.DataEnvelope
 import vn.uit.healthos.core.network.NetworkModule
 import vn.uit.healthos.feature.home.CachedDashboard
@@ -475,14 +482,213 @@ class LocalClinicalPdfModelTest {
         assertTrue(result.file.exists())
     }
 
+    @Test
+    fun `export aborts immediately when signed out without creating files`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val reportsRoot = File(tempFolder.root, "reports-signed-out")
+        val tokenStore = FakeTokenStore(null)
+        var apiCalls = 0
+        var localRenderCalls = 0
+        val api = object : ReportsApi {
+            override suspend fun requestPdfExport(body: ReportExportRequestBody): DataEnvelope<ReportExportRequestDto> {
+                apiCalls++
+                error("should not call API while signed out")
+            }
+
+            override suspend fun getPdfExportStatus(requestId: String): DataEnvelope<ReportExportRequestDto> = error("unused")
+            override suspend fun downloadPdfFile(requestId: String): ResponseBody = error("unused")
+        }
+
+        val exporter = createTestExporter(
+            api = api,
+            reportsRoot = reportsRoot,
+            isOnline = { true },
+            ioDispatcher = dispatcher,
+            tokenStore = tokenStore,
+            onRenderLocal = { localRenderCalls++ },
+        )
+
+        val cancelled = try {
+            exporter.export(ReportPeriod.SEVEN_DAYS)
+            false
+        } catch (_: CancellationException) {
+            true
+        }
+
+        assertTrue(cancelled)
+        assertEquals(0, apiCalls)
+        assertEquals(0, localRenderCalls)
+        assertFalse(reportsRoot.exists())
+    }
+
+    @Test
+    fun `export receiving 401 session expiry aborts before local fallback and leaves no pdf on disk`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val reportsRoot = File(tempFolder.root, "reports-401")
+        val tokenStore = FakeTokenStore(SessionTokens("acc-a", "ref-a", "user-a"))
+        var localModelCalls = 0
+        var localRenderCalls = 0
+
+        lateinit var exporter: HealthReportPdfExporter
+        val api = object : ReportsApi {
+            override suspend fun requestPdfExport(body: ReportExportRequestBody): DataEnvelope<ReportExportRequestDto> {
+                // Simulate 401 expiry clearing tokens and wiping cached PDFs before the Retrofit call throws.
+                tokenStore.clear()
+                exporter.cleanupAll()
+                val errBody = """{"error":{"code":"UNAUTHORIZED","message":"expired"}}"""
+                    .toResponseBody("application/json".toMediaType())
+                throw HttpException(Response.error<Any>(401, errBody))
+            }
+
+            override suspend fun getPdfExportStatus(requestId: String): DataEnvelope<ReportExportRequestDto> = error("unused")
+            override suspend fun downloadPdfFile(requestId: String): ResponseBody = error("unused")
+        }
+
+        exporter = createTestExporter(
+            api = api,
+            reportsRoot = reportsRoot,
+            isOnline = { true },
+            ioDispatcher = dispatcher,
+            tokenStore = tokenStore,
+            onBuildLocalModel = { localModelCalls++ },
+            onRenderLocal = { localRenderCalls++ },
+        )
+
+        val cancelled = try {
+            exporter.export(ReportPeriod.SEVEN_DAYS)
+            false
+        } catch (_: CancellationException) {
+            true
+        }
+
+        assertTrue(cancelled)
+        assertEquals(0, localModelCalls)
+        assertEquals(0, localRenderCalls)
+        assertFalse(reportsRoot.exists())
+    }
+
+    @Test
+    fun `export discards freshly written pdf when cleanup or account switch races with render`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val reportsRoot = File(tempFolder.root, "reports-race")
+        val tokenStore = FakeTokenStore(SessionTokens("acc-a", "ref-a", "user-a"))
+        var afterCleanup = false
+        var uriRequestsAfterCleanup = 0
+
+        lateinit var exporter: HealthReportPdfExporter
+        val api = object : ReportsApi {
+            override suspend fun requestPdfExport(body: ReportExportRequestBody): DataEnvelope<ReportExportRequestDto> =
+                error("offline")
+
+            override suspend fun getPdfExportStatus(requestId: String): DataEnvelope<ReportExportRequestDto> = error("unused")
+            override suspend fun downloadPdfFile(requestId: String): ResponseBody = error("unused")
+        }
+
+        exporter = createTestExporter(
+            api = api,
+            reportsRoot = reportsRoot,
+            isOnline = { false },
+            ioDispatcher = dispatcher,
+            tokenStore = tokenStore,
+            onRenderLocal = {
+                // Simulate cleanup and switch to Account B right while local PDF bytes are written.
+                exporter.cleanupAll()
+                afterCleanup = true
+                tokenStore.save(SessionTokens("acc-b", "ref-b", "user-b"))
+            },
+            onUriForFile = {
+                if (afterCleanup) uriRequestsAfterCleanup++
+            },
+        )
+
+        val cancelled = try {
+            exporter.export(ReportPeriod.SEVEN_DAYS)
+            false
+        } catch (_: CancellationException) {
+            true
+        }
+
+        assertTrue(cancelled)
+        assertEquals(0, uriRequestsAfterCleanup)
+        assertFalse(reportsRoot.exists())
+    }
+
+    @Test
+    fun `export discards freshly written pdf when active user changes mid-render without cleanup`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val reportsRoot = File(tempFolder.root, "reports-switch")
+        val tokenStore = FakeTokenStore(SessionTokens("acc-a", "ref-a", "user-a"))
+        var uriRequests = 0
+        val api = object : ReportsApi {
+            override suspend fun requestPdfExport(body: ReportExportRequestBody): DataEnvelope<ReportExportRequestDto> =
+                error("offline")
+
+            override suspend fun getPdfExportStatus(requestId: String): DataEnvelope<ReportExportRequestDto> = error("unused")
+            override suspend fun downloadPdfFile(requestId: String): ResponseBody = error("unused")
+        }
+
+        val exporter = createTestExporter(
+            api = api,
+            reportsRoot = reportsRoot,
+            isOnline = { false },
+            ioDispatcher = dispatcher,
+            tokenStore = tokenStore,
+            onRenderLocal = {
+                tokenStore.save(SessionTokens("acc-b", "ref-b", "user-b"))
+            },
+            onUriForFile = { uriRequests++ },
+        )
+
+        val cancelled = try {
+            exporter.export(ReportPeriod.SEVEN_DAYS)
+            false
+        } catch (_: CancellationException) {
+            true
+        }
+
+        assertTrue(cancelled)
+        assertEquals(0, uriRequests)
+        assertFalse(reportsRoot.exists())
+    }
+
+    @Test
+    fun `patient name max width stops before blood type pill with safety gap`() {
+        val pad = 12f
+        val bloodPillWidth = 110f
+        val maxWidth = LocalClinicalPdfRenderer.computePatientNameMaxWidthPx(
+            contentWidth = LocalClinicalPdfRenderer.CONTENT_WIDTH,
+            pad = pad,
+            bloodPillWidth = bloodPillWidth,
+        )
+        val bloodRectLeftInInner = LocalClinicalPdfRenderer.CONTENT_WIDTH - pad * 2f - bloodPillWidth
+        assertTrue(maxWidth <= bloodRectLeftInInner - LocalClinicalPdfRenderer.PATIENT_NAME_BLOOD_GAP_PX)
+        assertEquals(
+            (LocalClinicalPdfRenderer.CONTENT_WIDTH - pad * 2f - bloodPillWidth - 10f).toInt(),
+            maxWidth,
+        )
+        // Clamps safely to at least 1 px even for extreme pill widths.
+        assertEquals(
+            1,
+            LocalClinicalPdfRenderer.computePatientNameMaxWidthPx(
+                contentWidth = 100f,
+                pad = 12f,
+                bloodPillWidth = 200f,
+            ),
+        )
+    }
+
     private fun createTestExporter(
         api: ReportsApi,
         reportsRoot: File,
         isOnline: () -> Boolean,
         ioDispatcher: CoroutineDispatcher,
+        tokenStore: TokenStore = FakeTokenStore(SessionTokens("acc-a", "ref-a", "user-a")),
         delayFn: suspend (Long) -> Unit = { delay(it) },
         uuidProvider: () -> String = { "test-uuid" },
         onRevokeFile: (File) -> Unit = {},
+        onBuildLocalModel: suspend () -> Unit = {},
+        onRenderLocal: suspend () -> Unit = {},
+        onUriForFile: (File) -> Unit = {},
         onlineTimeoutMs: Long = HealthReportPdfExporter.ONLINE_TOTAL_TIMEOUT_MS,
     ): HealthReportPdfExporter {
         val emptyModel = LocalClinicalReportBuilder.build(
@@ -508,15 +714,23 @@ class LocalClinicalPdfModelTest {
         return HealthReportPdfExporter(
             reportsApi = api,
             json = json,
+            tokenStore = tokenStore,
             reportsRootDir = reportsRoot,
             isOnlineCheck = isOnline,
-            buildLocalModel = { period, _, _ -> emptyModel.copy(period = period) },
+            buildLocalModel = { period, _, _ ->
+                onBuildLocalModel()
+                emptyModel.copy(period = period)
+            },
             renderLocalPdf = { _, file ->
                 file.parentFile?.mkdirs()
                 file.writeText("%PDF-1.4\nlocal-fallback-pdf")
+                onRenderLocal()
                 file
             },
-            uriForFile = { null },
+            uriForFile = { file ->
+                onUriForFile(file)
+                null
+            },
             revokeUriGrant = {},
             revokeFileGrant = onRevokeFile,
             delayFn = delayFn,
@@ -526,5 +740,19 @@ class LocalClinicalPdfModelTest {
             ioDispatcher = ioDispatcher,
             onlineTimeoutMs = onlineTimeoutMs,
         )
+    }
+
+    private class FakeTokenStore(initial: SessionTokens?) : TokenStore {
+        private val state = MutableStateFlow(initial)
+        override val tokens: Flow<SessionTokens?> = state
+        override fun current(): SessionTokens? = state.value
+        override suspend fun save(tokens: SessionTokens) {
+            state.value = tokens
+        }
+        override suspend fun clear() {
+            state.value = null
+        }
+        override suspend fun replaceIfCurrent(expectedRefreshToken: String, next: SessionTokens): Boolean = false
+        override suspend fun clearIfCurrent(expectedRefreshToken: String?): Boolean = false
     }
 }

@@ -40,6 +40,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,7 +64,9 @@ import vn.uit.healthos.core.designsystem.component.SecondaryButton
 import vn.uit.healthos.core.designsystem.glass.GlassStyle
 import vn.uit.healthos.core.designsystem.glass.GlassTokens
 import vn.uit.healthos.core.designsystem.glass.LocalInsideGlass
+import vn.uit.healthos.core.designsystem.glass.LocalOverlaysSuppressed
 import vn.uit.healthos.core.designsystem.glass.liquidGlass
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Bottom sheet for capturing or picking a medication box/blister/prescription photo to scan offline with ML Kit.
@@ -78,8 +81,11 @@ fun MedLabelScanSheet(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    if (LocalOverlaysSuppressed.current) return
+
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val latestOnImageCaptured by rememberUpdatedState(onImageCaptured)
     val sheetState = rememberBottomSheetState(
         initialValue = SheetValue.Hidden,
         enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
@@ -92,6 +98,15 @@ fun MedLabelScanSheet(
     }
     var capturing by remember { mutableStateOf(false) }
     var captureFailed by remember { mutableStateOf(false) }
+    val busy = capturing || scanning
+    val disposed = remember { AtomicBoolean(false) }
+
+    DisposableEffect(Unit) {
+        disposed.set(false)
+        onDispose {
+            disposed.set(true)
+        }
+    }
 
     val imageCapture = remember {
         ImageCapture.Builder()
@@ -106,14 +121,14 @@ fun MedLabelScanSheet(
     val galleryLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia(),
     ) { uri ->
-        if (uri != null) {
+        if (uri != null && !disposed.get()) {
             captureFailed = false
-            onImageCaptured(uri)
+            latestOnImageCaptured(uri)
         }
     }
 
     ModalBottomSheet(
-        onDismissRequest = { if (!scanning) onDismiss() },
+        onDismissRequest = { if (!busy) onDismiss() },
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surface,
         modifier = modifier,
@@ -143,8 +158,8 @@ fun MedLabelScanSheet(
                     )
                 }
                 GlassIconButton(
-                    onClick = onDismiss,
-                    enabled = !scanning,
+                    onClick = { if (!busy) onDismiss() },
+                    enabled = !busy,
                     contentDescription = stringResource(R.string.action_close),
                 ) {
                     Icon(Icons.Rounded.Close, contentDescription = null)
@@ -181,7 +196,7 @@ fun MedLabelScanSheet(
                             )
                             PrimaryButton(
                                 text = stringResource(R.string.meds_ocr_grant_camera_action),
-                                enabled = !scanning,
+                                enabled = !busy,
                                 onClick = { cameraPermissionLauncher.launch(Manifest.permission.CAMERA) },
                             )
                         }
@@ -223,7 +238,6 @@ fun MedLabelScanSheet(
                 )
             }
 
-            val busy = capturing || scanning
             AdaptiveColumns(
                 modifier = Modifier.fillMaxWidth(),
                 maxColumns = 2,
@@ -250,22 +264,29 @@ fun MedLabelScanSheet(
                             if (busy) return@PrimaryButton
                             capturing = true
                             captureFailed = false
-                            val file = MedScanPhotoCache.newTempFile(context.cacheDir)
+                            val cacheDir = context.cacheDir
+                            val file = MedScanPhotoCache.newTempFile(cacheDir)
                             val opts = ImageCapture.OutputFileOptions.Builder(file).build()
                             imageCapture.takePicture(
                                 opts,
                                 ContextCompat.getMainExecutor(context),
                                 object : ImageCapture.OnImageSavedCallback {
                                     override fun onImageSaved(output: ImageCapture.OutputFileResults) {
+                                        if (disposed.get()) {
+                                            MedScanPhotoCache.deleteTempFile(cacheDir, file)
+                                            return
+                                        }
                                         capturing = false
-                                        onImageCaptured(Uri.fromFile(file))
+                                        latestOnImageCaptured(Uri.fromFile(file))
                                     }
 
                                     override fun onError(exc: ImageCaptureException) {
                                         Log.w("MedLabelScanSheet", "Label photo capture failed", exc)
-                                        MedScanPhotoCache.deleteTempFile(context.cacheDir, file)
-                                        capturing = false
-                                        captureFailed = true
+                                        MedScanPhotoCache.deleteTempFile(cacheDir, file)
+                                        if (!disposed.get()) {
+                                            capturing = false
+                                            captureFailed = true
+                                        }
                                     }
                                 },
                             )

@@ -8,11 +8,16 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import vn.uit.healthos.MainLaunchViewModel
+import vn.uit.healthos.core.ui.IncomingSharedImage
 import vn.uit.healthos.feature.coach.breathing.BreathingMode
 import vn.uit.healthos.feature.meals.SnapDestination
 import vn.uit.healthos.feature.meds.MedPlanFormDestination
@@ -25,9 +30,15 @@ import vn.uit.healthos.navigation.PpgRoute
 import vn.uit.healthos.navigation.SafetyRoute
 import vn.uit.healthos.navigation.classifyPendingRoute
 import vn.uit.healthos.resolveWidgetRoute
+import vn.uit.healthos.shouldClearPendingLaunchState
+import java.io.File
+import java.util.UUID
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class WidgetIntentsTest {
+
+    @get:Rule
+    val tempFolder = TemporaryFolder()
 
     @Before
     fun setUp() {
@@ -77,26 +88,77 @@ class WidgetIntentsTest {
     }
 
     @Test
-    fun launchViewModelPersistsBreathingAndShortcutStateInSavedStateHandle() {
+    fun launchViewModelPersistsPendingIntentAcrossSavedStateRecreationAndKeepsIntentsMutuallyExclusive() {
+        val breathingHandle = SavedStateHandle()
+        val breathingVm = MainLaunchViewModel(breathingHandle)
+        breathingVm.onWidgetIntent(WidgetIntents.Destination.BREATHING, chatPrompt = null)
+        assertEquals(BreathingMode.CALM_478, breathingVm.state.value.pendingBreathingMode)
+        assertNull(breathingVm.state.value.pendingRoute)
+
+        val recreatedBreathing = MainLaunchViewModel(breathingHandle)
+        assertEquals(BreathingMode.CALM_478, recreatedBreathing.state.value.pendingBreathingMode)
+        assertNull(recreatedBreathing.state.value.pendingRoute)
+
+        // Switching to a route destination clears the queued breathing mode.
+        recreatedBreathing.onWidgetIntent(WidgetIntents.Destination.SAFETY, chatPrompt = null)
+        assertNull(recreatedBreathing.state.value.pendingBreathingMode)
+        assertSame(SafetyRoute, recreatedBreathing.state.value.pendingRoute)
+
+        // Switching to CHAT stores the prompt, and switching back to BREATHING clears both route and prompt.
+        recreatedBreathing.onWidgetIntent(WidgetIntents.Destination.CHAT, chatPrompt = "Nhịp tim hôm nay?")
+        assertEquals(ChatRoute(prompt = "Nhịp tim hôm nay?"), recreatedBreathing.state.value.pendingRoute)
+        assertNull(recreatedBreathing.state.value.pendingBreathingMode)
+
+        val recreatedChat = MainLaunchViewModel(breathingHandle)
+        assertEquals(ChatRoute(prompt = "Nhịp tim hôm nay?"), recreatedChat.state.value.pendingRoute)
+
+        recreatedChat.onWidgetIntent(WidgetIntents.Destination.BREATHING, chatPrompt = null)
+        assertEquals(BreathingMode.CALM_478, recreatedChat.state.value.pendingBreathingMode)
+        assertNull(recreatedChat.state.value.pendingRoute)
+        assertNull(breathingHandle.get<String?>("pending_chat_prompt"))
+
+        // Switching from CHAT to a non-CHAT destination clears the stale prompt.
+        recreatedChat.onWidgetIntent(WidgetIntents.Destination.CHAT, chatPrompt = "Hỏi bác sĩ")
+        recreatedChat.onWidgetIntent(WidgetIntents.Destination.MEDS, chatPrompt = null)
+        assertSame(MedsRoute, recreatedChat.state.value.pendingRoute)
+        assertNull(breathingHandle.get<String?>("pending_chat_prompt"))
+
+        recreatedChat.consumePendingWidgetRoute()
+        assertNull(recreatedChat.state.value.pendingRoute)
+    }
+
+    @Test
+    fun launchViewModelClearAllWipesQueuedStateAndDeletesManagedShareFile() {
+        val cacheDir = tempFolder.newFolder("launch-cache")
+        val sharedDir = File(cacheDir, IncomingSharedImage.SHARED_DIR_NAME).apply { mkdirs() }
+        val sharedFile = File(sharedDir, "shared_${UUID.randomUUID()}.img").apply {
+            writeBytes(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xD9.toByte()))
+        }
         val handle = SavedStateHandle()
         val vm = MainLaunchViewModel(handle)
 
-        vm.onWidgetIntent(WidgetIntents.Destination.BREATHING, chatPrompt = null)
-        assertEquals(BreathingMode.CALM_478, vm.state.value.pendingBreathingMode)
+        vm.onWidgetIntent(WidgetIntents.Destination.CHAT, chatPrompt = "Tư vấn thuốc")
+        vm.onSharedImageCaptured(cacheDir, sharedFile.absolutePath)
+        assertTrue(vm.state.value.hasPending)
+        assertEquals(sharedFile.absolutePath, vm.state.value.pendingSharedImagePath)
+
+        vm.clearAll(cacheDir)
+
+        assertFalse(vm.state.value.hasPending)
         assertNull(vm.state.value.pendingRoute)
+        assertNull(vm.state.value.pendingBreathingMode)
+        assertNull(vm.state.value.pendingSharedImagePath)
+        assertFalse(sharedFile.exists())
+    }
 
-        vm.onWidgetIntent(WidgetIntents.Destination.SAFETY, chatPrompt = null)
-        assertSame(SafetyRoute, vm.state.value.pendingRoute)
-
-        // Simulating configuration change / process recreation with the same SavedStateHandle preserves both.
-        val recreated = MainLaunchViewModel(handle)
-        assertEquals(BreathingMode.CALM_478, recreated.state.value.pendingBreathingMode)
-        assertSame(SafetyRoute, recreated.state.value.pendingRoute)
-
-        recreated.consumePendingBreathing()
-        recreated.consumePendingWidgetRoute()
-        assertNull(recreated.state.value.pendingBreathingMode)
-        assertNull(recreated.state.value.pendingRoute)
+    @Test
+    fun pendingLaunchStateClearsOnSignOutAndWheneverSignedOutWithPendingItems() {
+        assertTrue(shouldClearPendingLaunchState(wasSignedIn = true, signedIn = false, hasPending = false))
+        assertTrue(shouldClearPendingLaunchState(wasSignedIn = true, signedIn = false, hasPending = true))
+        assertTrue(shouldClearPendingLaunchState(wasSignedIn = false, signedIn = false, hasPending = true))
+        assertFalse(shouldClearPendingLaunchState(wasSignedIn = false, signedIn = false, hasPending = false))
+        assertFalse(shouldClearPendingLaunchState(wasSignedIn = true, signedIn = true, hasPending = true))
+        assertFalse(shouldClearPendingLaunchState(wasSignedIn = true, signedIn = null, hasPending = true))
     }
 
     @Test

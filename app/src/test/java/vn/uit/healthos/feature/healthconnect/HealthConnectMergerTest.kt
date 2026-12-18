@@ -282,4 +282,32 @@ class HealthConnectMergerTest {
             ),
         )
     }
+
+    @Test
+    fun `selectHcTodaySteps strictly matches linked user and exact date`() {
+        val stored = HealthConnectStoredState(
+            linkedUserId = "user-a",
+            linkedAtMs = 1_000L,
+            hcTodayStepsDate = "2026-12-17",
+            hcTodaySteps = 8_200,
+            hcTodayStepsUpdatedAtMs = 2_000L,
+        )
+
+        assertEquals(
+            HcTodaySteps(steps = 8_200, updatedAtMs = 2_000L),
+            selectHcTodaySteps(stored, userId = "user-a", dateIso = "2026-12-17"),
+        )
+        assertEquals(
+            HcTodaySteps(),
+            selectHcTodaySteps(stored, userId = "user-a", dateIso = "2026-12-18"),
+        )
+        assertEquals(
+            HcTodaySteps(),
+            selectHcTodaySteps(stored, userId = "user-b", dateIso = "2026-12-17"),
+        )
+        assertEquals(
+            HcTodaySteps(),
+            selectHcTodaySteps(stored, userId = null, dateIso = "2026-12-17"),
+        )
+    }
 }

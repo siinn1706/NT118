@@ -179,6 +179,11 @@ class MainActivity : FragmentActivity() {
         val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) captureLaunchIntent(intent)
+        lifecycleScope.launch {
+            sessionRepository.expired.collect {
+                launchViewModel.clearAll(cacheDir)
+            }
+        }
         enableEdgeToEdge()
         // Until the app lock setting is known, assume it is on: health data must never reach a screenshot, a screen
         // recording or the recents thumbnail during the first frames.
@@ -192,6 +197,20 @@ class MainActivity : FragmentActivity() {
             val launchState by launchViewModel.state.collectAsStateWithLifecycle()
             val sosEvent by sosController.event.collectAsStateWithLifecycle()
             val loaded = prefs
+            var wasSignedIn by remember { mutableStateOf(false) }
+
+            LaunchedEffect(signedIn, launchState) {
+                when (signedIn) {
+                    true -> wasSignedIn = true
+                    false -> {
+                        if (shouldClearPendingLaunchState(wasSignedIn, signedIn = false, hasPending = launchState.hasPending)) {
+                            launchViewModel.clearAll(cacheDir)
+                        }
+                        wasSignedIn = false
+                    }
+                    null -> Unit
+                }
+            }
 
             // Auto-launch the full-screen countdown whenever an SOS is counting down so the 5 s cancel window is
             // never missed while the user is in MainActivity.
@@ -354,7 +373,16 @@ data class MainLaunchState(
     val pendingRoute: Any? = null,
     val pendingBreathingMode: BreathingMode? = null,
     val pendingSharedImagePath: String? = null,
-)
+) {
+    val hasPending: Boolean
+        get() = pendingRoute != null || pendingBreathingMode != null || pendingSharedImagePath != null
+}
+
+internal fun shouldClearPendingLaunchState(
+    wasSignedIn: Boolean,
+    signedIn: Boolean?,
+    hasPending: Boolean,
+): Boolean = signedIn == false && (wasSignedIn || hasPending)
 
 /**
  * Maps a [WidgetIntents.Destination] to its navigation route.
@@ -401,8 +429,11 @@ class MainLaunchViewModel @Inject constructor(
 
     fun onWidgetIntent(destination: WidgetIntents.Destination, chatPrompt: String?) {
         if (destination == WidgetIntents.Destination.BREATHING) {
+            savedStateHandle[KEY_WIDGET_DESTINATION] = null
+            savedStateHandle[KEY_CHAT_PROMPT] = null
             savedStateHandle[KEY_BREATHING_MODE] = BreathingMode.CALM_478.wire
         } else {
+            savedStateHandle[KEY_BREATHING_MODE] = null
             savedStateHandle[KEY_WIDGET_DESTINATION] = destination.wire
             savedStateHandle[KEY_CHAT_PROMPT] = if (destination == WidgetIntents.Destination.CHAT) chatPrompt else null
         }

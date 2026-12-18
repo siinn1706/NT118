@@ -149,11 +149,24 @@ class MedLabelScanner @Inject constructor(
 @Module
 @InstallIn(SingletonComponent::class)
 object MedOcrCleanupModule {
+    /**
+     * Explicit `object : UserDataCleanup` so both `clear()` (sign-out and account switch) and
+     * `onSessionEnded()` (session expiry) remove temporary medication OCR captures.
+     */
     @Provides
     @IntoSet
-    fun provideMedOcrCacheCleanup(@ApplicationContext context: Context): UserDataCleanup = UserDataCleanup {
-        withContext(Dispatchers.IO) {
-            MedScanPhotoCache.clearAll(context.cacheDir)
+    fun provideMedOcrCacheCleanup(@ApplicationContext context: Context): UserDataCleanup =
+        object : UserDataCleanup {
+            override suspend fun clear() {
+                withContext(Dispatchers.IO) {
+                    MedScanPhotoCache.clearAll(context.cacheDir)
+                }
+            }
+
+            override suspend fun onSessionEnded() {
+                withContext(Dispatchers.IO) {
+                    MedScanPhotoCache.clearAll(context.cacheDir)
+                }
+            }
         }
-    }
 }
