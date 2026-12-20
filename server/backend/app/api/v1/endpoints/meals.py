@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import datetime
+import hashlib
 import logging
 import uuid
 from typing import Annotated
@@ -133,6 +134,48 @@ async def _read_validated_meal_image(image: UploadFile) -> tuple[bytes, str, str
     return image_bytes, detected_mime, extension_for_mime(detected_mime, "jpg")
 
 
+_FINGERPRINT_CHUNK_BYTES = 64 * 1024
+
+
+async def _meal_create_fingerprint(
+    request: Request,
+    content_type: str,
+    *,
+    name: str | None,
+    notes: str | None,
+    logged_at: datetime.datetime | None,
+    image: UploadFile | None,
+) -> str:
+    """Fingerprint the meal-create payload so an Idempotency-Key is bound to one body.
+
+    JSON bodies hash their parsed value (field order does not matter). Multipart
+    bodies hash the form fields plus the image bytes instead of the raw body,
+    because every retry gets a fresh multipart boundary.
+    """
+    if "application/json" in content_type:
+        try:
+            body: object = await request.json()
+        except ValueError:
+            body = (await request.body()).decode("utf-8", errors="replace")
+        return idem_svc.fingerprint_payload({"json": body})
+
+    image_digest: str | None = None
+    if image is not None and image.filename:
+        hasher = hashlib.sha256()
+        while chunk := await image.read(_FINGERPRINT_CHUNK_BYTES):
+            hasher.update(chunk)
+        await image.seek(0)
+        image_digest = hasher.hexdigest()
+    return idem_svc.fingerprint_payload(
+        {
+            "name": name,
+            "notes": notes,
+            "logged_at": logged_at.isoformat() if logged_at else None,
+            "image_sha256": image_digest,
+        }
+    )
+
+
 @router.get(
     "",
     response_model=MealListResponse,
@@ -166,7 +209,7 @@ async def list_meals(
     "",
     response_model=MealDataResponse,
     status_code=status.HTTP_201_CREATED,
-    responses={400: {"model": ErrorResponse}, 401: {"model": ErrorResponse}},
+    responses={400: {"model": ErrorResponse}, 401: {"model": ErrorResponse}, 422: {"model": ErrorResponse}},
     summary="Create a meal log (with optional image upload)",
     dependencies=[Depends(rate_limit_meal_create)],
 )
@@ -186,13 +229,32 @@ async def create_meal(
     # retries don't both proceed (TOCTOU race the previous code had).
     idem_key = request.headers.get("idempotency-key") or request.headers.get("Idempotency-Key")
     idem_scope = "meals.create"
+    content_type = request.headers.get("content-type", "")
+    idem_fingerprint: str | None = None
     if idem_key:
+        idem_fingerprint = await _meal_create_fingerprint(
+            request,
+            content_type,
+            name=name_form,
+            notes=notes_form,
+            logged_at=logged_at_form,
+            image=image,
+        )
         idem_result = await idem_svc.acquire_or_wait(
-            redis, idem_key, idem_scope, user_id=current_user.id
+            redis, idem_key, idem_scope, user_id=current_user.id, fingerprint=idem_fingerprint
         )
         record_idempotency_outcome(idem_scope, idem_result.outcome.value)
         if idem_result.outcome == IdempotencyOutcome.REPLAY and idem_result.payload is not None:
             return MealDataResponse.model_validate(idem_result.payload)
+        if idem_result.outcome == IdempotencyOutcome.MISMATCH:
+            raise ApiException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                code="IDEMPOTENCY_KEY_REUSED",
+                message=(
+                    "This Idempotency-Key was already used for a different meal. "
+                    "Send a new key for a new request."
+                ),
+            )
         if idem_result.outcome == IdempotencyOutcome.CONFLICT:
             raise ApiException(
                 status_code=status.HTTP_409_CONFLICT,
@@ -204,8 +266,6 @@ async def create_meal(
             )
         # Otherwise OWN — we hold the slot; on any error path below we must
         # release the slot so the next retry isn't permanently stuck waiting.
-
-    content_type = request.headers.get("content-type", "")
 
     name: str | None = None
     logged_at: datetime.datetime | None = None
@@ -335,6 +395,7 @@ async def create_meal(
                 idem_scope,
                 response.model_dump(mode="json"),
                 user_id=current_user.id,
+                fingerprint=idem_fingerprint,
             )
         return response
     except Exception:

@@ -146,6 +146,30 @@ async def test_patch_me_rejects_profile_values_longer_than_db_columns(profile_pa
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("value", ["<i>O+</i>", "AB", "O", "Rh+", "A +", "unknown", 5])
+async def test_patch_me_rejects_unknown_blood_type(profile_patch_client, value):
+    client, profile = profile_patch_client
+    res = await client.patch("/v1/users/me", json={"blood_type": value})
+
+    assert res.status_code == 422
+    assert profile.blood_type == "A+"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("value", "stored"),
+    [("o+", "O+"), (" ab- ", "AB-"), ("B+", "B+"), ("", None), ("   ", None)],
+)
+async def test_patch_me_normalizes_valid_blood_type_and_blank_clears(profile_patch_client, value, stored):
+    client, profile = profile_patch_client
+    res = await client.patch("/v1/users/me", json={"blood_type": value})
+
+    assert res.status_code == 200
+    assert res.json()["data"]["blood_type"] == stored
+    assert profile.blood_type == stored
+
+
+@pytest.mark.asyncio
 async def test_patch_me_persists_insurance_medical_info(profile_patch_client):
     client, profile = profile_patch_client
     res = await client.patch(

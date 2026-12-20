@@ -121,7 +121,7 @@ B7_PDF_RENDER_SECONDS = Histogram(
 
 
 def record_idempotency_outcome(scope: str, outcome: str) -> None:
-    """`outcome` should be one of: own | replay | conflict."""
+    """`outcome` should be one of: own | replay | conflict | mismatch."""
     try:
         B7_IDEMPOTENCY_REPLAYS.labels(scope=scope, outcome=outcome).inc()
     except Exception:  # pragma: no cover — metrics must never break the request

@@ -287,6 +287,11 @@ class MedicalInfo(BaseModel):
     insurance: Optional[InsuranceInfo] = None
 
 
+# ABO/Rh blood groups accepted on profile writes. Stored values are printed on
+# the PDF report and the public emergency card, so free text is rejected.
+BLOOD_TYPES = frozenset({"A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"})
+
+
 class UserProfileUpdate(BaseModel):
     """Request body for updating user profile."""
 
@@ -337,6 +342,21 @@ class UserProfileUpdate(BaseModel):
             raise ValueError("avatar_url cannot point to internal or storage hosts")
         return s
 
+    @field_validator("blood_type", mode="before")
+    @classmethod
+    def validate_blood_type(cls, v: object) -> object:
+        """Accept one of BLOOD_TYPES (case/whitespace-insensitive); null or blank clears it."""
+        if v is None:
+            return None
+        if not isinstance(v, str):
+            raise ValueError("blood_type must be a string")
+        normalized = v.strip().upper()
+        if not normalized:
+            return None
+        if normalized not in BLOOD_TYPES:
+            raise ValueError(f"blood_type must be one of: {', '.join(sorted(BLOOD_TYPES))}")
+        return normalized
+
     @field_validator("phone", mode="before")
     @classmethod
     def validate_phone(cls, v: object) -> object:
@@ -351,12 +371,10 @@ class UserProfileUpdate(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def normalize_fields(cls, data: Any) -> Any:
-        """Normalize gender to lowercase and blood_type to uppercase."""
+        """Normalize gender to lowercase (blood_type is normalized by its own validator)."""
         if isinstance(data, dict):
             if "gender" in data and data["gender"]:
                 data["gender"] = data["gender"].lower()
-            if "blood_type" in data and data["blood_type"]:
-                data["blood_type"] = data["blood_type"].upper()
         return data
 
 

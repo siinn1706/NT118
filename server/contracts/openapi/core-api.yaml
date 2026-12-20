@@ -6698,38 +6698,6 @@ components:
       - data
       title: ReportExportRequestResponse
       type: object
-    ReportExportSignedUrlData:
-      properties:
-        bytes:
-          minimum: 0.0
-          title: Bytes
-          type: integer
-        expires_at:
-          format: date-time
-          title: Expires At
-          type: string
-        expires_in_s:
-          minimum: 1.0
-          title: Expires In S
-          type: integer
-        url:
-          title: Url
-          type: string
-      required:
-      - url
-      - expires_in_s
-      - bytes
-      - expires_at
-      title: ReportExportSignedUrlData
-      type: object
-    ReportExportSignedUrlResponse:
-      properties:
-        data:
-          $ref: '#/components/schemas/ReportExportSignedUrlData'
-      required:
-      - data
-      title: ReportExportSignedUrlResponse
-      type: object
     RequestOtpBody:
       description: Request body for email OTP.
       properties:
@@ -13793,6 +13761,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/ConversationResponse'
           description: Successful Response
+        '204':
+          description: The caller removed themselves; same result as POST /leave.
         '400':
           content:
             application/json:
@@ -21041,12 +21011,8 @@ paths:
           title: Request Id
           type: string
       responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ReportExportSignedUrlResponse'
-          description: Successful Response
+        '307':
+          description: Redirect to the authenticated `/file` stream for the same export.
         '401':
           content:
             application/json:

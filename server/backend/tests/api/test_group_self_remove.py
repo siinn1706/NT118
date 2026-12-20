@@ -71,7 +71,7 @@ async def test_service_self_remove_returns_reloaded_dto(monkeypatch):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("members_left", [True, False])
-async def test_endpoint_self_remove_returns_200_and_leaves_ws_room(monkeypatch, members_left):
+async def test_endpoint_self_remove_returns_204_like_leave_and_leaves_ws_room(monkeypatch, members_left):
     conversation_id = uuid.uuid4()
     user = SimpleNamespace(id=uuid.uuid4())
     participants = [{"id": str(uuid.uuid4()), "display_name": "Bao"}] if members_left else []
@@ -90,7 +90,8 @@ async def test_endpoint_self_remove_returns_200_and_leaves_ws_room(monkeypatch, 
 
     response = await conv_ep.remove_group_member(conversation_id, user.id, user, db)
 
-    assert response.data.id == conversation_id
+    assert response.status_code == 204
+    assert response.body == b""
     db.commit.assert_awaited_once()
     ws.leave_user_room.assert_called_once_with(str(user.id), f"conv:{conversation_id}")
     assert notify.await_count == (1 if members_left else 0)

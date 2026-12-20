@@ -640,3 +640,63 @@ async def test_manual_payload_rejects_invalid_ingredient_numbers(
     res = await authed_client.post("/v1/meals", json=payload)
 
     assert res.status_code in {400, 422}
+
+
+@pytest.mark.asyncio
+async def test_create_idempotency_key_reused_with_different_body_is_rejected(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Same key + same body replays; same key + different body is 422, never the first meal."""
+    from app.adapters.database import get_db
+
+    user = SimpleNamespace(id=uuid.uuid4(), email="meals@local", hashed_password="x")
+    redis = _MemoryRedis()
+    created: list[str] = []
+
+    class _Db:
+        async def commit(self):
+            return None
+
+        async def rollback(self):
+            return None
+
+    async def override_db():
+        yield _Db()
+
+    async def fake_create_meal(*, name, logged_at, nutrition_result, **_kwargs):
+        created.append(name)
+        now = datetime.datetime.now(datetime.timezone.utc)
+        return SimpleNamespace(
+            id=uuid.uuid4(),
+            name=name,
+            image_url=None,
+            job_id=None,
+            status="completed",
+            nutrition_result=nutrition_result,
+            logged_at=logged_at or now,
+            created_at=now,
+        )
+
+    monkeypatch.setattr(meal_service, "create_meal", fake_create_meal)
+    app.dependency_overrides[get_current_user] = lambda: user
+    app.dependency_overrides[get_redis] = lambda: redis
+    app.dependency_overrides[get_db] = override_db
+    try:
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            headers = {"Idempotency-Key": str(uuid.uuid4())}
+            payload = _manual_meal_payload()
+            first = await client.post("/v1/meals", json=payload, headers=headers)
+            replay = await client.post("/v1/meals", json=payload, headers=headers)
+            other = await client.post(
+                "/v1/meals", json={**payload, "name": "Pho bo"}, headers=headers
+            )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert first.status_code == 201
+    assert replay.status_code == 201
+    assert replay.json()["data"]["id"] == first.json()["data"]["id"]
+    assert other.status_code == 422
+    assert other.json()["error"]["code"] == "IDEMPOTENCY_KEY_REUSED"
+    assert created == [payload["name"]]
