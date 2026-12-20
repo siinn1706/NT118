@@ -2,6 +2,7 @@ package vn.uit.healthos.feature.onboarding
 
 import vn.uit.healthos.core.designsystem.component.GlassBanner
 import vn.uit.healthos.core.designsystem.component.GlassBannerTone
+import vn.uit.healthos.core.designsystem.component.GlassChip
 import vn.uit.healthos.core.designsystem.component.GlassIconButton
 import vn.uit.healthos.core.designsystem.component.GlassProgressBar
 import vn.uit.healthos.core.designsystem.component.GlassSegmentedControl
@@ -257,14 +258,26 @@ private fun BodyStep(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 )
             }
-            GlassTextField(
-                value = state.bloodType,
-                onValueChange = onBloodTypeChange,
-                label = stringResource(R.string.onboarding_blood_type_optional),
-                placeholder = "O+, A-, AB+...",
-                enabled = enabled,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            // Only the eight groups the server accepts can be picked; tapping the selected one clears it.
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = stringResource(R.string.onboarding_blood_type_optional),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                BLOOD_TYPES.chunked(4).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        row.forEach { type ->
+                            GlassChip(
+                                label = type,
+                                onClick = { onBloodTypeChange(type) },
+                                selected = state.bloodType == type,
+                                enabled = enabled,
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
