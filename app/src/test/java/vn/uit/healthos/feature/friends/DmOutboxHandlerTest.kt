@@ -111,7 +111,8 @@ class DmOutboxHandlerTest {
     @Test
     fun `a send the outbox gives up on is marked failed so it can be retried`() = runTest {
         val results = RecordingResults()
-        val handler = DmOutboxHandler({ ApiResult.Failure(ApiError(ApiError.NETWORK, "offline")) }, results, json)
+        // Offline never exhausts the limit (the message waits for the network); repeated server errors do.
+        val handler = DmOutboxHandler({ ApiResult.Failure(ApiError("HTTP_500", "boom", httpStatus = 500)) }, results, json)
         val store = FakeStore(
             listOf(OutboxEntity(id = 1, type = OUTBOX_TYPE_DM_SEND, payloadJson = payloadJson, createdAt = 0, attempts = 19)),
         )
