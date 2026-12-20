@@ -138,7 +138,7 @@ class OnboardingViewModel @Inject constructor(
                         heightCm = profile.heightCm?.let(::formatDecimalWeight) ?: s.heightCm,
                         weightKg = profile.weightKg?.let(::formatDecimalWeight) ?: s.weightKg,
                         targetWeightKg = prefillTargetWeight(profile.weightKg, s.goalDirection).ifBlank { s.targetWeightKg },
-                        bloodType = profile.bloodType.orEmpty(),
+                        bloodType = normalizedBloodType(profile.bloodType.orEmpty()).orEmpty(),
                         contacts = profile.emergencyContacts?.takeIf { it.isNotEmpty() }?.map {
                             EmergencyContactForm(
                                 name = it.name,
@@ -167,7 +167,11 @@ class OnboardingViewModel @Inject constructor(
     fun onWeightChange(v: String) = _state.update {
         it.copy(weightKg = normalizeDecimalInput(v), validationError = null, errorMessage = null)
     }
-    fun onBloodTypeChange(v: String) = _state.update { it.copy(bloodType = v.uppercase().take(4)) }
+    /** Picks one of [BLOOD_TYPES]; picking the selected one again clears it (the field is optional). */
+    fun onBloodTypeChange(v: String) = _state.update {
+        val picked = normalizedBloodType(v).orEmpty()
+        it.copy(bloodType = if (picked == it.bloodType) "" else picked)
+    }
     fun onActivityChange(v: ActivityLevel) = _state.update { it.copy(activityLevel = v) }
     fun onGoalDirectionChange(v: GoalDirection) = _state.update {
         it.copy(goalDirection = v, validationError = null, errorMessage = null)
@@ -263,7 +267,7 @@ class OnboardingViewModel @Inject constructor(
                 fullName = s.fullName.trim(),
                 dateOfBirth = s.dateOfBirth.trim(),
                 gender = s.sex.apiValue,
-                bloodType = s.bloodType.trim().ifBlank { null },
+                bloodType = normalizedBloodType(s.bloodType),
                 heightCm = s.heightCm.toDoubleOrNull(),
                 weightKg = s.weightKg.toDoubleOrNull(),
                 emergencyContacts = validContacts,
@@ -435,7 +439,8 @@ internal fun applyOnboardingDraft(current: OnboardingUiState, data: JsonObject):
             ?.let(::normalizeDecimalInput)?.ifBlank { null } ?: current.heightCm,
         weightKg = data["weight_kg"]?.jsonPrimitive?.contentOrNull
             ?.let(::normalizeDecimalInput)?.ifBlank { null } ?: current.weightKg,
-        bloodType = data["blood_type"]?.jsonPrimitive?.contentOrNull ?: current.bloodType,
+        bloodType = data["blood_type"]?.jsonPrimitive?.contentOrNull?.let { normalizedBloodType(it).orEmpty() }
+            ?: current.bloodType,
         activityLevel = ActivityLevel.entries.firstOrNull {
             it.key == data["activity_level"]?.jsonPrimitive?.contentOrNull
         } ?: current.activityLevel,
@@ -451,3 +456,9 @@ internal fun applyOnboardingDraft(current: OnboardingUiState, data: JsonObject):
 
 /** Onboarding shares the contact rules of the contacts editor, so both send the same shape to the server. */
 private fun EmergencyContactForm.toInput() = EmergencyContactInput(name, relationship, phone, email)
+
+/** The ABO/Rh groups the server accepts for `blood_type`. */
+internal val BLOOD_TYPES = listOf("A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-")
+
+/** The canonical group for [raw] (trimmed, upper-cased), or null when it is blank or not one of [BLOOD_TYPES]. */
+internal fun normalizedBloodType(raw: String): String? = raw.trim().uppercase().takeIf { it in BLOOD_TYPES }
