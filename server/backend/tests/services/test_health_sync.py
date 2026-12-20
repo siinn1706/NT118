@@ -359,3 +359,13 @@ async def test_upsert_batch_does_not_publish_ws(monkeypatch):
     # Call upsert_batch — if it triggers publish the test will fail.
     await upsert_batch(_FakeDb(), device.user_id, device, batch)
     assert publish_calls == [], "upsert_batch must not publish WS events directly"
+
+
+def test_external_version_column_is_mapped_as_bigint():
+    """Health Connect sends epoch-ms versions; an Integer mapping makes
+    asyncpg encode them as int32 and every ingest fails with UPSERT_FAILED."""
+    from sqlalchemy import BigInteger
+
+    from app.models.core import HealthMetric
+
+    assert isinstance(HealthMetric.__table__.c.external_version.type, BigInteger)
