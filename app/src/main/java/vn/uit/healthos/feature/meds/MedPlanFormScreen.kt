@@ -47,6 +47,7 @@ private val MED_FORMS = listOf(
     "tablet" to R.string.meds_form_tablet,
     "capsule" to R.string.meds_form_capsule,
     "liquid" to R.string.meds_form_liquid,
+    "drops" to R.string.meds_form_drops,
     "other" to R.string.meds_form_other,
 )
 

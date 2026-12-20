@@ -3,10 +3,30 @@ package vn.uit.healthos.core.data.session
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import vn.uit.healthos.LockGate
+import vn.uit.healthos.SosBannerMode
+import vn.uit.healthos.feature.safety.SosPhase
+import vn.uit.healthos.sosBannerMode
 import vn.uit.healthos.resolveLockGate
 
 /** The app content must never be shown before the app lock decision is known. */
 class LockGateTest {
+
+    @Test
+    fun dispatchingSosBannerIsInteractiveWhenOpenAndReadOnlyOverTheLockScreen() {
+        assertEquals(SosBannerMode.Interactive, sosBannerMode(LockGate.Open, SosPhase.DISPATCHING))
+        assertEquals(SosBannerMode.ReadOnly, sosBannerMode(LockGate.Locked, SosPhase.DISPATCHING))
+        assertEquals(SosBannerMode.None, sosBannerMode(LockGate.Unknown, SosPhase.DISPATCHING))
+    }
+
+    @Test
+    fun noSosBannerOutsideDispatch() {
+        listOf(LockGate.Open, LockGate.Locked, LockGate.Unknown).forEach { gate ->
+            assertEquals(SosBannerMode.None, sosBannerMode(gate, null))
+            assertEquals(SosBannerMode.None, sosBannerMode(gate, SosPhase.COUNTDOWN))
+            assertEquals(SosBannerMode.None, sosBannerMode(gate, SosPhase.DONE))
+            assertEquals(SosBannerMode.None, sosBannerMode(gate, SosPhase.CANCELLED))
+        }
+    }
 
     @Test
     fun unknownUntilPreferencesAndSessionLoad() {

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Vital Orb droplet body with transparent smiling eyes and mouth cutouts -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M16.5,9.1 Q13.8,5.9 11.1,7 Q8.4,8 6.5,10.4 Q4.6,12.8 4.6,15.5 Q4.6,18.1 6.4,19.7 Q8.2,21.4 11.8,21.5 Q15.3,21.5 16.6,20.9 Q17.9,20.2 18.7,19 Q19.5,17.9 19.3,15.1 Q19.1,12.3 16.5,9.1 Z M8.1,13.7 Q7.4,14.3 7.6,14.6 Q7.7,14.9 8.4,14.4 Q9,13.9 9.3,14.4 Q9.6,14.8 9.9,14.8 Q10.2,14.7 10,14.2 Q9.8,13.7 9.3,13.4 Q8.9,13.2 8.1,13.7 Z M14.7,13.7 Q13.9,14.1 14,14.5 Q14,14.9 14.5,14.4 Q15,13.9 15.6,14.4 Q16.2,14.9 16.4,14.8 Q16.6,14.6 16.1,13.9 Q15.6,13.2 14.7,13.7 Z M11.3,15.7 Q10.6,15.5 11.2,16 Q11.8,16.5 12.6,16.1 Q13.3,15.8 13.2,15.5 Q13.1,15.3 12.6,15.6 Q12.1,15.9 11.3,15.7 Z" />
+    <!-- Floating heart sprout / sparkle accent #1 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M14.6,2.5 Q14.3,2 14.1,2.1 Q13.8,2.1 13.7,2.4 Q13.6,2.6 13.8,3.3 Q14.1,4.1 14,4.7 Q13.9,5.3 14.1,4.8 Q14.4,4.2 15,4 Q15.7,3.9 15.9,3.6 Q16.2,3.2 16,2.9 Q15.8,2.7 15.3,2.8 Q14.9,2.9 14.6,2.5 Z" />
+    <!-- Floating heart sprout / sparkle accent #2 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M16.3,4.6 Q16.2,4.6 16.1,4.8 Q16,5.1 15.8,5.3 Q15.5,5.5 15.7,5.6 Q15.9,5.7 16.1,6 Q16.3,6.3 16.4,6.1 Q16.5,5.8 16.8,5.6 Q17.1,5.4 16.8,5.3 Q16.6,5.2 16.5,4.9 Q16.3,4.6 16.3,4.6 Z" />
+</vector>

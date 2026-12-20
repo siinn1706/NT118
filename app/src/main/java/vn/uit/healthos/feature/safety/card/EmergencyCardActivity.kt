@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import android.app.KeyguardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -312,6 +313,15 @@ class EmergencyCardActivity : FragmentActivity() {
 
     companion object {
         const val EXTRA_SHOW_WHEN_LOCKED = "extra_show_when_locked"
+
+        /**
+         * Opens the card in its own task (the activity declares an empty task affinity), so bringing the
+         * singleTask MainActivity forward from a shortcut or the launcher never clears the card off the stack.
+         */
+        fun openIntent(context: Context, showWhenLocked: Boolean? = null): Intent =
+            Intent(context, EmergencyCardActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .apply { if (showWhenLocked != null) putExtra(EXTRA_SHOW_WHEN_LOCKED, showWhenLocked) }
     }
 }
 

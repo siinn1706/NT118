@@ -174,7 +174,7 @@ class FallDetectionService : Service(), SensorEventListener {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         return NotificationCompat.Builder(this, SosNotifications.MONITOR_CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_stat_healthos)
             .setContentTitle(getString(R.string.safety_monitor_notif_title))
             .setContentText(
                 if (testMode) {

@@ -17,6 +17,8 @@ import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -30,6 +32,7 @@ import vn.uit.healthos.feature.hydration.HydrationLogEntity
 import vn.uit.healthos.feature.hydration.HydrationRepository
 import vn.uit.healthos.feature.steps.MetricIngestPayload
 import vn.uit.healthos.feature.steps.OUTBOX_TYPE_METRIC_INGEST
+import java.io.IOException
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.concurrent.CopyOnWriteArrayList
@@ -322,5 +325,64 @@ class HomeRepositoryTest {
 
         assertTrue(homeRepo.refresh() is ApiResult.Success)
         assertEquals(0, updateBaselineCalls)
+    }
+
+    private fun summaryFailingApi(): DashboardApi = object : DashboardApi {
+        override suspend fun getSummary(tzid: String): DataEnvelope<DashboardSummaryDto> =
+            throw IOException("summary unavailable")
+
+        override suspend fun getExerciseSuggestions(): DataEnvelope<List<ExerciseSuggestionDto>> =
+            DataEnvelope(emptyList())
+
+        override suspend fun getVitalsExtended(days: Int): DataEnvelope<List<ExtendedVitalPointDto>> =
+            DataEnvelope(emptyList())
+    }
+
+    private fun cachedSummaryAt(updatedAtMs: Long) = DashboardCacheEntity(
+        summaryJson = json.encodeToString(DashboardSummaryDto.serializer(), summaryWithWater(1_500.0)),
+        aiAdviceJson = null,
+        exercisesJson = null,
+        vitalsJson = null,
+        updatedAtMs = updatedAtMs,
+    )
+
+    private fun repoWith(api: DashboardApi, cacheDao: DashboardCacheDao, nowMs: Long, zone: ZoneId) = HomeRepository(
+        api = api,
+        cacheDao = cacheDao,
+        hydrationDao = FakeHydrationDao(),
+        hasPendingOutbox = { _, _ -> false },
+        updateHydrationBaseline = { _, _, _ -> },
+        json = json,
+        clock = { nowMs },
+        zoneProvider = { zone },
+    )
+
+    @Test
+    fun partialRefreshOnANewDayDropsYesterdaysSummaryInsteadOfRestampingIt() = runTest {
+        val zone = ZoneId.of("Asia/Ho_Chi_Minh")
+        val yesterdayMs = LocalDate.of(2026, 12, 17).atTime(21, 0).atZone(zone).toInstant().toEpochMilli()
+        val todayMs = LocalDate.of(2026, 12, 18).atTime(7, 0).atZone(zone).toInstant().toEpochMilli()
+        val cacheDao = FakeDashboardCacheDao().apply { upsert(cachedSummaryAt(yesterdayMs)) }
+
+        assertTrue(repoWith(summaryFailingApi(), cacheDao, todayMs, zone).refresh() is ApiResult.Success)
+
+        val stored = cacheDao.get()!!
+        assertNull(stored.summaryJson)
+        assertEquals(todayMs, stored.updatedAtMs)
+        assertEquals("[]", stored.vitalsJson)
+    }
+
+    @Test
+    fun partialRefreshOnTheSameDayKeepsTodaysCachedSummary() = runTest {
+        val zone = ZoneId.of("Asia/Ho_Chi_Minh")
+        val earlierMs = LocalDate.of(2026, 12, 18).atTime(6, 0).atZone(zone).toInstant().toEpochMilli()
+        val laterMs = LocalDate.of(2026, 12, 18).atTime(9, 0).atZone(zone).toInstant().toEpochMilli()
+        val cacheDao = FakeDashboardCacheDao().apply { upsert(cachedSummaryAt(earlierMs)) }
+
+        assertTrue(repoWith(summaryFailingApi(), cacheDao, laterMs, zone).refresh() is ApiResult.Success)
+
+        val stored = cacheDao.get()!!
+        assertNotNull(stored.summaryJson)
+        assertEquals(cachedSummaryAt(earlierMs).summaryJson, stored.summaryJson)
     }
 }

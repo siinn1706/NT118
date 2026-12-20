@@ -64,17 +64,21 @@ data class PpgConfig(
     val highPassHz: Double = 0.7,
     val lowPassHz: Double = 3.5,
     val refractorySeconds: Double = 0.33,
+    /** Finger gate for samples that carry only a scalar [PpgSample.value] (no YUV means). */
     val minFingerMean: Double = 135.0,
-    val minFingerY: Double = 45.0,
-    val maxFingerY: Double = 235.0,
-    val minFingerV: Double = 155.0,
-    val maxFingerU: Double = 120.0,
     val maxFingerSpatialStd: Double = 32.0,
     val minSignalRms: Double = 0.08,
     val maxIbiCv: Double = 0.15,
     val maxCrestFactor: Double = 4.2,
-    /** A longer pause between frames breaks the contiguous segment (dropped frames, camera hiccup). */
-    val maxFrameGapMs: Long = 500,
+    /**
+     * A longer pause between stored frames breaks the contiguous segment (dropped frames, camera hiccup). Sized so a
+     * frame arriving right after a tolerated finger dropout still joins the segment at 15–18 fps in low light.
+     */
+    val maxFrameGapMs: Long = 750,
+    /** At most this many consecutive no-finger frames are bridged while a segment is in progress. */
+    val maxDropoutFrames: Int = 9,
+    /** A no-finger run longer than this (from its first frame) ends the segment even below [maxDropoutFrames]. */
+    val maxDropoutMs: Long = 350,
 )
 
 /**
@@ -83,8 +87,11 @@ data class PpgConfig(
  * 2nd-order Butterworth band-pass (0.7–3.5 Hz) → refractory peak detection (0.33 s) →
  * median inter-beat interval BPM + signal quality index (SQI).
  *
- * Only a contiguous finger-covered segment is analysed: a frame without a finger, a frame gap or a timestamp going
- * backwards discards the window, so [PpgAnalysisSnapshot.elapsedSeconds] is the length of the current good segment.
+ * Only a contiguous finger-covered segment is analysed: a sustained loss of the finger, a frame gap or a timestamp
+ * going backwards discards the window, so [PpgAnalysisSnapshot.elapsedSeconds] is the length of the current good
+ * segment. A brief dropout while a segment is in progress (at most [PpgConfig.maxDropoutFrames] frames and
+ * [PpgConfig.maxDropoutMs]) is bridged: those frames are skipped and the last snapshot is repeated, so one noisy
+ * frame cannot wipe a nearly complete window.
  *
  * Not thread-safe: callers must confine all calls to one thread or synchronize externally.
  */
@@ -93,15 +100,30 @@ class PpgSignalProcessor(
 ) {
     private val samples = ArrayDeque<PpgSample>()
     private var segmentStartMs: Long? = null
+    private var lastValidSnapshot: PpgAnalysisSnapshot? = null
+    private var consecutiveNoFingerFrames = 0
+    private var firstNoFingerAtMs: Long? = null
 
     fun reset() {
         samples.clear()
         segmentStartMs = null
+        lastValidSnapshot = null
+        consecutiveNoFingerFrames = 0
+        firstNoFingerAtMs = null
     }
 
     fun addSample(sample: PpgSample): PpgAnalysisSnapshot {
-        val fingerPresent = isFingerPresent(sample)
-        if (!fingerPresent) {
+        if (!isFingerPresent(sample)) {
+            val held = lastValidSnapshot
+            // Bridging only applies to a segment already in progress; an empty buffer must report NO_FINGER at once so
+            // auto-exposure is never locked onto an uncovered scene.
+            if (samples.isNotEmpty() && held != null) {
+                val dropoutStartMs = firstNoFingerAtMs ?: sample.timestampMs.also { firstNoFingerAtMs = it }
+                consecutiveNoFingerFrames++
+                val withinGrace = consecutiveNoFingerFrames <= config.maxDropoutFrames &&
+                    sample.timestampMs - dropoutStartMs <= config.maxDropoutMs
+                if (withinGrace) return held
+            }
             reset()
             return PpgAnalysisSnapshot(
                 quality = PpgQuality.NO_FINGER,
@@ -111,7 +133,12 @@ class PpgSignalProcessor(
                 waveform = emptyList(),
             )
         }
+        consecutiveNoFingerFrames = 0
+        firstNoFingerAtMs = null
+        return analyze(sample).also { lastValidSnapshot = it }
+    }
 
+    private fun analyze(sample: PpgSample): PpgAnalysisSnapshot {
         val previous = samples.lastOrNull()
         if (previous != null) {
             val gapMs = sample.timestampMs - previous.timestampMs
@@ -256,18 +283,45 @@ class PpgSignalProcessor(
         )
     }
 
+    /**
+     * Decides whether a fingertip covers the lens. With YUV means available the gate works on the reconstructed
+     * BT.601 red and green channels, because raw Y/V thresholds have algebraic dead zones at both extremes:
+     * - normal light: red-dominant, strongly positive V and low U, which rejects warm tabletops (V around 150);
+     * - dim edge-lit finger: a lens bar whose torch sits far from the main lens (e.g. Pixel 8) lights the finger
+     *   only from the side, so Y drops below the normal range while the color stays deep red;
+     * - saturated torch: a strong torch clips red, which caps V for bright Y; accept a clipped red with clear
+     *   red dominance so the green fallback channel can carry the pulse, while rejecting neutral white glare.
+     * Every branch also requires low spatial V spread so textured scenes never pass.
+     */
     private fun isFingerPresent(sample: PpgSample): Boolean {
-        if (sample.spatialStdDev > config.maxFingerSpatialStd) return false
         val y = sample.meanY
         val u = sample.meanU
         val v = sample.meanV
-        return if (y != null && u != null && v != null) {
-            y in config.minFingerY..config.maxFingerY &&
-                v >= config.minFingerV &&
-                u < config.maxFingerU
-        } else {
-            sample.value >= config.minFingerMean
+        if (y == null || u == null || v == null) {
+            return sample.spatialStdDev <= config.maxFingerSpatialStd && sample.value >= config.minFingerMean
         }
+        val vStdDev = sample.spatialStdDev
+        val r = PpgChannels.red(y, v)
+        val redDominance = r - PpgChannels.green(y, u, v)
+
+        val normalLight = y in 45.0..235.0 &&
+            v >= 155.0 &&
+            u <= 122.0 &&
+            redDominance >= 50.0 &&
+            vStdDev <= 26.0
+        val dimEdgeLit = y >= 18.0 && y < 45.0 &&
+            r >= 55.0 &&
+            redDominance >= 45.0 &&
+            v >= 156.0 &&
+            u <= 118.0 &&
+            vStdDev <= 24.0
+        val saturatedTorch = y in 180.0..242.0 &&
+            r >= 245.0 &&
+            redDominance >= 28.0 &&
+            u <= 118.0 &&
+            v >= 142.0 &&
+            vStdDev <= 26.0
+        return normalLight || dimEdgeLit || saturatedTorch
     }
 
     /**

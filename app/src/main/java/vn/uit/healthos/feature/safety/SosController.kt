@@ -53,7 +53,33 @@ class SosController internal constructor(
     private val sideEffects: SideEffects,
     private val nowMs: () -> Long,
     workerDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val smsFailover: SmsFailover = SmsFailover.None,
 ) {
+    /** Re-sends a contact's SOS SMS on the other SIM after the radio reported the first SIM unusable. */
+    internal interface SmsFailover {
+        fun alternateSubId(failedSubId: Int): Int?
+        fun resend(
+            eventId: String,
+            phone: String,
+            text: String,
+            attempt: Int,
+            subId: Int,
+            onParts: (Int) -> Unit,
+        ): SmsLaunchResult
+
+        object None : SmsFailover {
+            override fun alternateSubId(failedSubId: Int): Int? = null
+            override fun resend(
+                eventId: String,
+                phone: String,
+                text: String,
+                attempt: Int,
+                subId: Int,
+                onParts: (Int) -> Unit,
+            ): SmsLaunchResult = SmsLaunchResult(SmsLaunch.ERROR)
+        }
+    }
+
     internal interface SideEffects {
         fun startAlarm()
         fun stopAlarm()
@@ -73,6 +99,7 @@ class SosController internal constructor(
         outboxRepository: OutboxRepository,
         tokenStore: TokenStore,
         appPreferences: AppPreferencesRepository,
+        smsSender: SmsSender,
     ) : this(
         store = store,
         dispatchEvent = { eventId -> dispatcher.dispatch(eventId) },
@@ -95,6 +122,18 @@ class SosController internal constructor(
         sessionTokens = tokenStore.tokens,
         sideEffects = AndroidSideEffects(context),
         nowMs = System::currentTimeMillis,
+        smsFailover = object : SmsFailover {
+            override fun alternateSubId(failedSubId: Int): Int? = smsSender.alternateSubscriptionId(failedSubId)
+
+            override fun resend(
+                eventId: String,
+                phone: String,
+                text: String,
+                attempt: Int,
+                subId: Int,
+                onParts: (Int) -> Unit,
+            ): SmsLaunchResult = smsSender.send(eventId, phone, text, onParts, attempt = attempt, onlySubId = subId)
+        },
     )
 
     private val scope = CoroutineScope(SupervisorJob() + workerDispatcher)
@@ -196,12 +235,66 @@ class SosController internal constructor(
         beginDispatch(eventId)
     }
 
-    fun recordSmsPart(eventId: String, phoneKey: String, part: Int, outcome: SmsPartOutcome) {
+    /**
+     * Records a per-part SMS report. A send failure meaning the SIM could not reach the network (no service,
+     * radio off, generic failure) triggers exactly one retry of that contact on the other active SIM, which
+     * rescues Dual-SIM phones whose default SIM is a data-only eSIM.
+     */
+    fun recordSmsPart(
+        eventId: String,
+        phoneKey: String,
+        part: Int,
+        outcome: SmsPartOutcome,
+        attempt: Int = 0,
+        usedSubId: Int = NO_SUBSCRIPTION,
+        resultCode: Int = RESULT_UNKNOWN,
+    ) {
         val before = store.event.value
-        val updated = store.update { SosEvents.recordSmsPart(it, eventId, phoneKey, part, outcome) }
+        val updated = store.update { SosEvents.recordSmsPart(it, eventId, phoneKey, part, outcome, attempt) }
         if (updated != null && updated != before && updated.id == eventId && updated.phase == SosPhase.DONE) {
             sideEffects.updateNotificationIfActive(updated)
         }
+        if (outcome == SmsPartOutcome.SEND_FAILED && SmsSender.isFailoverResultCode(resultCode)) {
+            retryOnAlternateSim(eventId, phoneKey, attempt, usedSubId)
+        }
+    }
+
+    private fun retryOnAlternateSim(eventId: String, phoneKey: String, failedAttempt: Int, failedSubId: Int) {
+        if (failedAttempt >= SosEvents.MAX_SMS_FAILOVERS) return
+        val alternate = smsFailover.alternateSubId(failedSubId) ?: return
+        var started = false
+        val event = store.update { prev ->
+            val next = SosEvents.beginSmsFailover(prev, eventId, phoneKey, failedAttempt)
+            started = next !== prev
+            next
+        }
+        if (!started || event == null) return
+        val row = event.contacts.firstOrNull { it.phoneKey == phoneKey } ?: return
+        val retryAttempt = failedAttempt + 1
+        Log.i(TAG, "SOS SMS failed on subscription $failedSubId; retrying once on $alternate")
+        val result = try {
+            smsFailover.resend(eventId, row.phone, SosDispatcher.smsTextFor(event), retryAttempt, alternate) { parts ->
+                store.update { SosEvents.recordPartCount(it, eventId, phoneKey, parts) }
+            }
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "SOS SMS retry on the other SIM failed", e)
+            SmsLaunchResult(SmsLaunch.ERROR)
+        }
+        val recorded = store.update { SosEvents.recordLaunch(it, eventId, phoneKey, result.launch, result.partCount) }
+        if (recorded != null && recorded.id == eventId && recorded.phase == SosPhase.DONE) {
+            sideEffects.updateNotificationIfActive(recorded)
+        }
+    }
+
+    /**
+     * Called when the session ends (sign-out or refresh failure). Fall detection stops so the sensor service
+     * does not keep running for a signed-out user, unless an SOS is counting down or dispatching: cutting the
+     * foreground service then could kill the alert. Safety preferences are kept so detection resumes on the
+     * next sign-in.
+     */
+    fun onSessionEnded() {
+        if (store.event.value?.isActive == true) return
+        sideEffects.stopFallDetection()
     }
 
     /**
@@ -432,6 +525,10 @@ class SosController internal constructor(
 
     private companion object {
         const val TAG = "SosController"
+        const val NO_SUBSCRIPTION = -1
+
+        /** Not one of the SmsManager result codes, so tests and callers without a code never trigger a retry. */
+        const val RESULT_UNKNOWN = Int.MIN_VALUE
         const val WAKE_LOCK_TAG = "healthos:sos"
         const val WAKE_LOCK_TIMEOUT_MS = 10 * 60_000L
     }

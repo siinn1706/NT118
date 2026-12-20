@@ -2,6 +2,7 @@ package vn.uit.healthos.core.ui
 
 import android.content.Intent
 import android.os.Bundle
+import android.util.Log
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.lifecycleScope
@@ -46,12 +47,14 @@ class ShareTargetActivity : ComponentActivity() {
                         try {
                             startActivity(forward)
                             acceptedFile = null
-                        } catch (_: Exception) {
+                        } catch (e: Exception) {
+                            Log.w(TAG, "Could not forward the shared image: ${e.javaClass.simpleName}")
                             IncomingSharedImage.deleteTempFile(applicationContext.cacheDir, result.file)
                             acceptedFile = null
                         }
                     }
                     is SharedImageIngestResult.Rejected -> {
+                        Log.w(TAG, "Rejected incoming share: ${result.reason}")
                         if (result.reason != SharedImageRejectionReason.CANCELLED) {
                             val messageRes = if (result.reason == SharedImageRejectionReason.FILE_TOO_LARGE) {
                                 R.string.share_target_error_too_large
@@ -68,5 +71,9 @@ class ShareTargetActivity : ComponentActivity() {
                 throw e
             }
         }
+    }
+
+    private companion object {
+        const val TAG = "ShareTarget"
     }
 }

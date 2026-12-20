@@ -8,7 +8,6 @@ import vn.uit.healthos.core.designsystem.motion.glassMorphAnchor
 import vn.uit.healthos.core.designsystem.motion.rememberGlassMorphAnchor
 import vn.uit.healthos.core.designsystem.motion.rememberGlassMorphController
 import android.Manifest
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -267,7 +266,7 @@ fun HomeScreen(
                 onAddCup = actions.onAddHydrationCup,
                 onMeasureHr = { navigation.onOpenPpg(ppgSharedBoundsTarget(fromHeartRateTile = false)) },
                 onAskAi = { navigation.onOpenChat(null) },
-                onEmergencyCard = { context.startActivity(Intent(context, EmergencyCardActivity::class.java)) },
+                onEmergencyCard = { context.startActivity(EmergencyCardActivity.openIntent(context)) },
             )
 
             Column(

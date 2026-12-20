@@ -119,7 +119,7 @@ class DoseAlarmReceiver : BroadcastReceiver() {
         val genericTitle = context.getString(R.string.meds_alarm_title)
         val genericBody = context.getString(R.string.meds_alarm_private_body)
         val publicVersion = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_stat_healthos)
             .setContentTitle(genericTitle)
             .setContentText(genericBody)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -136,7 +136,7 @@ class DoseAlarmReceiver : BroadcastReceiver() {
         }
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_stat_healthos)
             .setContentTitle(genericTitle)
             .setContentText(contentText)
             .setPriority(NotificationCompat.PRIORITY_HIGH)

@@ -85,12 +85,18 @@ class PpgSignalProcessorTest {
             processor.addSample(fingerSample(tSec, freqHz = 1.2))
             tSec += 1 / 30.0
         }
-        repeat(60) { // 2 s with the lens uncovered
+        repeat(60) { frame -> // 2 s with the lens uncovered
             val snap = processor.addSample(
                 PpgSample(timestampMs = (tSec * 1_000.0).toLong(), value = 110.0, spatialStdDev = 45.0),
             )
-            assertEquals(PpgQuality.NO_FINGER, snap.quality)
-            assertEquals(0f, snap.elapsedSeconds)
+            if (frame < 9) {
+                // The first frames of a dropout are bridged with the last snapshot of the running segment.
+                assertTrue("frame $frame should be bridged", snap.quality != PpgQuality.NO_FINGER)
+                assertTrue(snap.elapsedSeconds > 9.5f)
+            } else {
+                assertEquals(PpgQuality.NO_FINGER, snap.quality)
+                assertEquals(0f, snap.elapsedSeconds)
+            }
             tSec += 1 / 30.0
         }
 
@@ -140,7 +146,7 @@ class PpgSignalProcessorTest {
     }
 
     @Test
-    fun yuvFingerCheckRejectsWarmTabletopAndDarkLens() {
+    fun yuvFingerCheckRejectsWarmTabletopDarkPocketGlareAndRoomScene() {
         val processor = PpgSignalProcessor()
         // Warm tabletop / sunlit room: Y=140, U=125 (>= 120), V=150 (< 155), low spatialStdDev.
         val tabletop = processor.addSample(
@@ -155,31 +161,146 @@ class PpgSignalProcessorTest {
         )
         assertEquals(PpgQuality.NO_FINGER, tabletop.quality)
 
-        // Too dark (pocket / covered without torch): Y=25 (< 45).
-        val dark = processor.addSample(
-            PpgSample(
-                timestampMs = 1_033L,
-                value = PpgChannels.extractSignal(25.0, 95.0, 170.0),
-                spatialStdDev = 5.0,
-                meanY = 25.0,
-                meanU = 95.0,
-                meanV = 170.0,
-            ),
-        )
+        // Dark pocket: near-black and chroma-neutral.
+        val dark = processor.addSample(yuvSample(1_033L, y = 15.0, u = 128.0, v = 128.0, vStdDev = 5.0))
         assertEquals(PpgQuality.NO_FINGER, dark.quality)
 
-        // Overexposed bright white light: Y=245 (> 235).
-        val overexposed = processor.addSample(
-            PpgSample(
-                timestampMs = 1_066L,
-                value = PpgChannels.extractSignal(245.0, 110.0, 160.0),
-                spatialStdDev = 5.0,
-                meanY = 245.0,
-                meanU = 110.0,
-                meanV = 160.0,
-            ),
-        )
+        // Overexposed white glare: very bright and chroma-neutral.
+        val overexposed = processor.addSample(yuvSample(1_066L, y = 248.0, u = 128.0, v = 128.0, vStdDev = 5.0))
         assertEquals(PpgQuality.NO_FINGER, overexposed.quality)
+
+        // Uncovered lens looking at a room: neutral chroma with a lot of spatial texture.
+        val room = processor.addSample(yuvSample(1_100L, y = 130.0, u = 128.0, v = 128.0, vStdDev = 35.0))
+        assertEquals(PpgQuality.NO_FINGER, room.quality)
+
+        // Bright warm surface under the torch: red is high but not clipped and V stays below the finger range.
+        val brightWarm = processor.addSample(yuvSample(1_133L, y = 200.0, u = 120.0, v = 150.0, vStdDev = 8.0))
+        assertEquals(PpgQuality.NO_FINGER, brightWarm.quality)
+    }
+
+    private fun yuvSample(tsMs: Long, y: Double, u: Double, v: Double, vStdDev: Double = 6.0) = PpgSample(
+        timestampMs = tsMs,
+        value = PpgChannels.extractSignal(y, u, v),
+        spatialStdDev = vStdDev,
+        meanY = y,
+        meanU = u,
+        meanV = v,
+    )
+
+    @Test
+    fun dimEdgeLitFingerOnAWideCameraBarIsAcceptedAndMeasured() {
+        // Torch far from the main lens lights the fingertip only from its edge: Y is low, the color stays deep red.
+        val processor = PpgSignalProcessor()
+        val freqHz = 1.2 // 72 BPM
+        var last: PpgAnalysisSnapshot? = null
+        for (i in 0 until 450) {
+            val tSec = i / 30.0
+            val pulse = 3.0 * sin(2.0 * PI * freqHz * tSec)
+            val y = 28.0 + 0.4 * pulse
+            val v = 168.0 + 1.5 * pulse
+            last = processor.addSample(yuvSample((tSec * 1_000.0).toLong(), y = y, u = 105.0, v = v))
+            assertTrue("frame $i rejected as no finger", last.quality != PpgQuality.NO_FINGER)
+        }
+        assertEquals(PpgQuality.GOOD, last?.quality)
+        val bpm = last?.bpm
+        assertNotNull(bpm)
+        assertTrue("Expected 72 ± 2 BPM from a dim edge-lit finger, got $bpm", bpm!! in 70..74)
+    }
+
+    @Test
+    fun saturatedTorchFingerIsAcceptedAndMeasuredThroughGreen() {
+        // A strong torch clips red at Y around 225, where V can no longer reach the normal-light threshold.
+        val processor = PpgSignalProcessor()
+        val freqHz = 1.25 // 75 BPM
+        var last: PpgAnalysisSnapshot? = null
+        for (i in 0 until 450) {
+            val tSec = i / 30.0
+            val pulse = 3.0 * sin(2.0 * PI * freqHz * tSec)
+            val y = 225.0 + pulse
+            // Hold the clipped red constant so only green carries the pulse.
+            val v = 128.0 + (PpgChannels.red(225.0, 149.0) - y) / 1.402
+            assertTrue(PpgChannels.isRedSaturated(y, v))
+            last = processor.addSample(yuvSample((tSec * 1_000.0).toLong(), y = y, u = 108.0, v = v))
+            assertTrue("frame $i rejected as no finger", last.quality != PpgQuality.NO_FINGER)
+        }
+        assertEquals(PpgQuality.GOOD, last?.quality)
+        val bpm = last?.bpm
+        assertNotNull(bpm)
+        assertTrue("Expected 75 ± 2 BPM via the green channel, got $bpm", bpm!! in 73..77)
+    }
+
+    private fun uncoveredSample(tSec: Double) =
+        PpgSample(timestampMs = (tSec * 1_000.0).toLong(), value = 110.0, spatialStdDev = 45.0)
+
+    @Test
+    fun shortDropoutMidMeasurementKeepsTheSegment() {
+        val processor = PpgSignalProcessor()
+        var tSec = 0.0
+        repeat(360) { // 12 s
+            processor.addSample(fingerSample(tSec, freqHz = 1.2))
+            tSec += 1 / 30.0
+        }
+        val beforeDropout = processor.addSample(fingerSample(tSec, freqHz = 1.2))
+        tSec += 1 / 30.0
+        repeat(3) {
+            val held = processor.addSample(uncoveredSample(tSec))
+            assertEquals(beforeDropout, held)
+            tSec += 1 / 30.0
+        }
+        var last: PpgAnalysisSnapshot = beforeDropout
+        repeat(240) { // 8 s more
+            last = processor.addSample(fingerSample(tSec, freqHz = 1.2))
+            tSec += 1 / 30.0
+        }
+        assertEquals(PpgQuality.GOOD, last.quality)
+        assertTrue("segment restarted: ${last.elapsedSeconds}", last.elapsedSeconds >= 20f)
+        assertTrue(last.bpm!! in 70..74)
+    }
+
+    @Test
+    fun shortDropoutAtFifteenFpsKeepsTheSegment() {
+        val processor = PpgSignalProcessor()
+        val step = 1 / 15.0
+        var tSec = 0.0
+        repeat(180) { // 12 s at 15 fps
+            processor.addSample(fingerSample(tSec, freqHz = 1.2))
+            tSec += step
+        }
+        repeat(5) { // ~333 ms without a finger
+            assertTrue(processor.addSample(uncoveredSample(tSec)).quality != PpgQuality.NO_FINGER)
+            tSec += step
+        }
+        val resumed = processor.addSample(fingerSample(tSec, freqHz = 1.2))
+        assertTrue("segment restarted: ${resumed.elapsedSeconds}", resumed.elapsedSeconds > 12f)
+    }
+
+    @Test
+    fun dropoutLongerThanTheGraceWindowResetsTheSegment() {
+        val processor = PpgSignalProcessor()
+        val step = 1 / 15.0
+        var tSec = 0.0
+        repeat(180) {
+            processor.addSample(fingerSample(tSec, freqHz = 1.2))
+            tSec += step
+        }
+        // Six frames at 15 fps span 333 ms; the seventh is past 350 ms even though fewer than 10 frames were lost.
+        val qualities = List(7) {
+            processor.addSample(uncoveredSample(tSec)).quality.also { tSec += step }
+        }
+        assertTrue(qualities.take(6).none { it == PpgQuality.NO_FINGER })
+        assertEquals(PpgQuality.NO_FINGER, qualities.last())
+
+        val resumed = processor.addSample(fingerSample(tSec, freqHz = 1.2))
+        assertEquals(PpgQuality.COLLECTING, resumed.quality)
+        assertEquals(0f, resumed.elapsedSeconds)
+    }
+
+    @Test
+    fun noFingerBeforeAnySegmentIsReportedImmediately() {
+        val processor = PpgSignalProcessor()
+        repeat(5) { i ->
+            assertEquals(PpgQuality.NO_FINGER, processor.addSample(uncoveredSample(i / 30.0)).quality)
+        }
     }
 
     @Test

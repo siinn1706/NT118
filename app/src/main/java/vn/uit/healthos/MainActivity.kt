@@ -268,6 +268,11 @@ class MainActivity : FragmentActivity() {
                                     }
                                 },
                             )
+                            // The dispatch keeps running behind the lock; say so without showing who is alerted or
+                            // where, and without offering any action until the user unlocks.
+                            if (sosBannerMode(gate, sosEvent?.phase) == SosBannerMode.ReadOnly) {
+                                LockedSosDispatchBanner()
+                            }
                         }
                     },
                 ) {
@@ -292,7 +297,8 @@ class MainActivity : FragmentActivity() {
                                     },
                                 ),
                         ) {
-                            val dispatchingSos = sosEvent?.phase == SosPhase.DISPATCHING
+                            // Kept inside the Column (not drawn over the content) so it never covers a top bar.
+                            val dispatchingSos = sosBannerMode(gate, sosEvent?.phase) == SosBannerMode.Interactive
                             Column(Modifier.fillMaxSize()) {
                                 if (dispatchingSos) {
                                     ActiveSosDispatchBanner(
@@ -643,6 +649,43 @@ private fun AppLockOverlay(
                 },
             )
         }
+    }
+}
+
+/** How the app shows a running SOS dispatch for the current [LockGate]. */
+internal enum class SosBannerMode {
+    None,
+
+    /** Full banner above the content, opening the SOS details screen. */
+    Interactive,
+
+    /** Status-only banner above the lock screen: no contacts, location or actions. */
+    ReadOnly,
+}
+
+internal fun sosBannerMode(gate: LockGate, phase: SosPhase?): SosBannerMode = when {
+    phase != SosPhase.DISPATCHING -> SosBannerMode.None
+    gate == LockGate.Open -> SosBannerMode.Interactive
+    gate == LockGate.Locked -> SosBannerMode.ReadOnly
+    else -> SosBannerMode.None
+}
+
+@Composable
+private fun LockedSosDispatchBanner() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.statusBars)
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .semantics { liveRegion = LiveRegionMode.Polite },
+    ) {
+        GlassBanner(
+            title = stringResource(R.string.safety_sos_dispatching_banner_title),
+            message = stringResource(R.string.safety_sos_locked_banner_message),
+            tone = GlassBannerTone.Error,
+            icon = Icons.Rounded.Emergency,
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 

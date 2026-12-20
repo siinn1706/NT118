@@ -1,5 +1,8 @@
 package vn.uit.healthos.feature.safety.card
 
+import android.nfc.FormatException
+import android.nfc.TagLostException
+import java.io.IOException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -103,5 +106,113 @@ class NfcPayloadPolicyTest {
             NfcWriteCheck.InvalidPayload,
             NfcPayloadPolicy.checkWritableAndCapacity(isWritable = true, maxSize = 504, payloadSize = 0),
         )
+    }
+
+    private fun validate(url: String, requirePublicHttps: Boolean) =
+        NfcPayloadPolicy.validateShareUrl(url, expiresAtMs = null, nowMs = now, requirePublicHttps = requirePublicHttps)
+
+    @Test
+    fun `user info loopback emulator and non emergency paths are rejected in every build`() {
+        val alwaysInvalid = listOf(
+            "https://app.healthos.vn@evil.example/e/tok",
+            "https://user:pass@app.healthos.vn/e/tok",
+            "http://localhost:3000/e/abc",
+            "https://api.localhost/e/abc",
+            "http://127.0.0.1:8000/e/abc",
+            "http://127.9.9.9/e/abc",
+            "http://10.0.2.2:3000/e/abc",
+            "http://0.0.0.0/e/abc",
+            "http://[::1]:3000/e/abc",
+            "http://[::]/e/abc",
+            "http://[::ffff:127.0.0.1]/e/abc",
+            "https://[::7f00:1]/e/abc",
+            "https://[::127.0.0.1]/e/abc",
+            "https://[0:0:0:0:0:0:7f00:1]/e/abc",
+            "https://[::2]/e/abc",
+            "http://127.1/e/abc",
+            "http://0x7f.0.0.1/e/abc",
+            "http://010.0.0.1/e/abc",
+            "https://app.healthos.vn/",
+            "https://app.healthos.vn/e/",
+            "https://app.healthos.vn/share/tok",
+            "https://app.healthos.vn/E/tok",
+            "https://app.healthos.vn",
+        )
+        alwaysInvalid.forEach { bad ->
+            listOf(true, false).forEach { release ->
+                assertEquals(
+                    "Expected INVALID_URL for $bad (requirePublicHttps=$release)",
+                    NfcValidationResult.Invalid(NfcValidationError.INVALID_URL),
+                    validate(bad, requirePublicHttps = release),
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `release builds require https on a dotted public host`() {
+        val releaseInvalid = listOf(
+            "http://app.healthos.vn/e/abc",
+            "https://minio/e/abc",
+            "https://minio:9000/e/abc",
+            "https://10.1.2.3/e/abc",
+            "https://172.16.0.5/e/abc",
+            "https://172.31.255.255/e/abc",
+            "https://192.168.1.20:3000/e/abc",
+            "https://169.254.10.10/e/abc",
+            "https://100.64.0.1/e/abc",
+            "https://100.127.255.254/e/abc",
+            "https://[fe80::1]/e/abc",
+            "https://[fd12:3456::1]/e/abc",
+            "https://[fc00::1]/e/abc",
+            "https://[::ffff:192.168.1.5]/e/abc",
+            "https://[::a00:1]/e/abc",
+            "https://[::c0a8:105]/e/abc",
+            "https://[::10.0.0.1]/e/abc",
+        )
+        releaseInvalid.forEach { bad ->
+            assertEquals(
+                "Expected INVALID_URL for $bad in release",
+                NfcValidationResult.Invalid(NfcValidationError.INVALID_URL),
+                validate(bad, requirePublicHttps = true),
+            )
+        }
+
+        val releaseValid = listOf(
+            validUrl,
+            "https://healthos.io.vn/e/tok_abc",
+            "https://healthos.io.vn./e/tok_abc",
+            "https://172.32.0.1/e/abc",
+            "https://100.128.0.1/e/abc",
+            "https://[2001:4860:4860::8888]/e/abc",
+        )
+        releaseValid.forEach { good ->
+            assertTrue("Expected $good to be valid in release", validate(good, requirePublicHttps = true) is NfcValidationResult.Valid)
+        }
+    }
+
+    @Test
+    fun `debug builds still allow plain http to a lan backend`() {
+        listOf(
+            "http://192.168.1.20:3000/e/abc",
+            "http://dev-box:3000/e/abc",
+            "http://100.64.0.1/e/abc",
+        ).forEach { url ->
+            assertTrue("Expected $url to be valid in debug", validate(url, requirePublicHttps = false) is NfcValidationResult.Valid)
+            assertTrue(
+                NfcPayloadPolicy.canEnableWriteButton(url, expiresAtMs = null, nowMs = now, requirePublicHttps = false),
+            )
+            assertFalse(
+                NfcPayloadPolicy.canEnableWriteButton(url, expiresAtMs = null, nowMs = now, requirePublicHttps = true),
+            )
+        }
+    }
+
+    @Test
+    fun `format failures distinguish lost rf field from non ndef tags`() {
+        assertEquals(NfcWriteFailureReason.TagLost, NfcTagWriter.classifyFormatFailure(TagLostException()))
+        assertEquals(NfcWriteFailureReason.UnsupportedTag, NfcTagWriter.classifyFormatFailure(IOException()))
+        assertEquals(NfcWriteFailureReason.UnsupportedTag, NfcTagWriter.classifyFormatFailure(FormatException()))
+        assertEquals(NfcWriteFailureReason.IoError, NfcTagWriter.classifyFormatFailure(IllegalStateException()))
     }
 }

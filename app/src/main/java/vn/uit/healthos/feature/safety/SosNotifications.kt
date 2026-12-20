@@ -105,7 +105,7 @@ object SosNotifications {
         ensureChannels(context)
         if (event != null && event.phase != SosPhase.CANCELLED) return build(context, event)
         return NotificationCompat.Builder(context, SOS_CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_stat_healthos)
             .setContentTitle(context.getString(R.string.safety_sos_notif_starting))
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setSilent(true)
@@ -120,7 +120,7 @@ object SosNotifications {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val builder = NotificationCompat.Builder(context, SOS_CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_stat_healthos)
             .setContentIntent(openPi)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setOnlyAlertOnce(true)

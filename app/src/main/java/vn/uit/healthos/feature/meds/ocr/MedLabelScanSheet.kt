@@ -31,6 +31,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberBottomSheetState
@@ -86,9 +87,17 @@ fun MedLabelScanSheet(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val latestOnImageCaptured by rememberUpdatedState(onImageCaptured)
+
+    var capturing by remember { mutableStateOf(false) }
+    val busy = capturing || scanning
+    // The sheet state is remembered once, so its veto callback must read the latest value rather than capture it:
+    // while a photo is being captured or scanned the sheet cannot be swiped, tapped or back-pressed away, otherwise
+    // the result would arrive for a sheet that is no longer shown.
+    val latestBusy by rememberUpdatedState(busy)
     val sheetState = rememberBottomSheetState(
         initialValue = SheetValue.Hidden,
         enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+        confirmValueChange = { target -> !latestBusy || target != SheetValue.Hidden },
     )
 
     var cameraGranted by remember {
@@ -96,9 +105,7 @@ fun MedLabelScanSheet(
             ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED,
         )
     }
-    var capturing by remember { mutableStateOf(false) }
     var captureFailed by remember { mutableStateOf(false) }
-    val busy = capturing || scanning
     val disposed = remember { AtomicBoolean(false) }
 
     DisposableEffect(Unit) {
@@ -130,7 +137,9 @@ fun MedLabelScanSheet(
     ModalBottomSheet(
         onDismissRequest = { if (!busy) onDismiss() },
         sheetState = sheetState,
+        sheetGesturesEnabled = !busy,
         containerColor = MaterialTheme.colorScheme.surface,
+        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = !busy),
         modifier = modifier,
     ) {
         Column(
