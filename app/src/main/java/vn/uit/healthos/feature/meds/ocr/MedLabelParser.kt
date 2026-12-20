@@ -25,10 +25,17 @@ object MedLabelParser {
     private val COMBINING_MARKS = Regex("\\p{M}+")
 
     // Matches strengths like "500 mg", "5mg/5ml", "875mg/125mg", "20 mcg", "1000 IU", "0.5%", "0,05 mg".
-    // `%` is non-word so it cannot use a trailing `\b`; letter units keep `\b` so words like "gram" don't false-match.
+    // Letter units must not run into another letter so "gram" or the "g" of "gói" never reads as grams. The guard is
+    // a Unicode-aware lookaround rather than `\b`, which treats accented letters as non-word characters on newer JVMs.
     private val STRENGTH_REGEX = Regex(
-        """(?i)\b\d+(?:[.,]\d+)?\s*(?:(?:mg|mcg|ug|µg|g|ml|iu|ui)\b|%)(?:\s*/\s*\d+(?:[.,]\d+)?\s*(?:mg|ml)\b)?""",
+        """(?i)(?<![\p{L}\p{N}_])\d+(?:[.,]\d+)?\s*(?:(?:mg|mcg|ug|µg|g|ml|iu|ui)(?![\p{L}\p{N}\p{M}_])|%)""" +
+            """(?:\s*/\s*\d+(?:[.,]\d+)?\s*(?:mg|ml)(?![\p{L}\p{N}\p{M}_]))?""",
     )
+
+    // OCR text beyond these bounds is not a medication label; capping keeps parse cost linear and small.
+    private const val MAX_INPUT_CHARS = 8_000
+    private const val MAX_INPUT_LINES = 200
+    private const val MAX_NAME_LENGTH = 80
 
     // Explicit 24-hour clock times: "07:00", "7:30", "20:00".
     private val COLON_TIME_REGEX = Regex("""(?<!\d)([01]?\d|2[0-3]):([0-5]\d)(?!\d)""")
@@ -75,7 +82,7 @@ object MedLabelParser {
     // Leading dosage-form / Rx headers in front of the drug name ("Viên nén bao phim Paracetamol 500mg",
     // "Rx Thuốc kê đơn Amoxicillin 500mg"), matched on folded text.
     private val LEADING_FORM_PREFIX = Regex(
-        """^(?:\s*(?:rx\b\.?|thuoc\s+ke\s+don|thuoc\s+nho\s+(?:mat|mui|tai)|thuoc\s+(?:boi|mo)|vien\s+nen(?:\s+bao(?:\s+phim|\s+duong)?)?(?:\s+tan\s+trong\s+ruot)?|vien\s+nang(?:\s+cung|\s+mem)?|vien\s+sui|hon\s+dich\s+uong|dung\s+dich\s+uong|dung\s+dich\s+nho\s+(?:mat|mui|tai))\s*[:\-–]?)+\s*""",
+        """^(?:\s*(?:rx\b\.?|thuoc\s+ke\s+don|thuoc\s+nho\s+(?:mat|mui|tai)|nho\s+(?:mat|mui|tai)|thuoc\s+xit(?:\s+(?:mui|hong))?|xit\s+(?:mui|hong)|(?:eye|ear|nasal)\s+drops|nasal\s+spray|vien\s+dat(?:\s+(?:am\s+dao|hau\s+mon))?|thuoc\s+(?:boi|mo)|vien\s+nen(?:\s+bao(?:\s+phim|\s+duong)?)?(?:\s+tan\s+trong\s+ruot)?|vien\s+nang(?:\s+cung|\s+mem)?|vien\s+sui|hon\s+dich\s+uong|dung\s+dich\s+uong|dung\s+dich\s+nho\s+(?:mat|mui|tai))\s*[:\-–]?)+\s*""",
     )
 
     // "<Label>: <digits>" lines such as "Tuổi: 42" or "Mã BN: 123456" are never drug names.
@@ -83,8 +90,14 @@ object MedLabelParser {
 
     private val LEADING_LIST_PREFIX = Regex("""(?i)^\s*(?:rp/?\s*|\d+[.)]\s*|[-•*]\s*)+""")
     private val TRAILING_FORM_SUFFIX = Regex(
-        """(?i)(?:\s*[-:,/|]*\s*(?:vi[eêệ]n\s+n[eé]n(?:\s+bao(?:\s+phim|\s+đường)?)?|vi[eêệ]n\s+nang(?:\s+c[ứu]ng|\s+m[ềe]m)?|vi[eêệ]n\s+bao(?:\s+phim)?|vi[eêệ]n|tablets?|capsules?|caplets?|syrup|suspension|solution))+\s*$""",
+        """(?iu)(?:\s*[-:,/|]*\s*(?:vi[eêệ]n\s+n[eé]n(?:\s+bao(?:\s+phim|\s+đường)?)?|vi[eêệ]n\s+nang(?:\s+c[ứu]ng|\s+m[ềe]m)?|vi[eêệ]n\s+bao(?:\s+phim)?|vi[eêệ]n\s+[đd][ặa]t|vi[eêệ]n|tablets?|capsules?|caplets?|syrup|suspension|solution|(?:eye|ear|nasal)\s+drops|drops|nasal\s+spray|spray|(?:thu[ốo]c\s+)?nh[ỏo]\s+(?:m[ắa]t|m[ũu]i|tai)|(?:thu[ốo]c\s+)?x[ịi]t(?:\s+(?:m[ũu]i|h[ọo]ng))?))+\s*$""",
     )
+
+    // Container words in front of a drug on a pack ("Gói Smecta 3g", "Hộp Paracetamol 500mg"), matched on folded text.
+    private val CONTAINER_PREFIX = Regex("""^(?:hop|vi|chai|lo|tuyp|goi)\s+""")
+
+    // Numeric dose amounts in instructions, including fractions ("1/2 viên", "½ viên").
+    private const val DOSE_AMOUNT = """(?:\d+\s*/\s*\d+|\d+(?:[.,]\d+)?|[½¼¾])"""
     private val TRAILING_PUNCTUATION = Regex("""[\s\-:,;/|()]+$""")
     private val LEADING_PUNCTUATION = Regex("""^[\s\-:,;/|]+""")
 
@@ -228,7 +241,19 @@ object MedLabelParser {
         "ointment",
         "nasal spray",
         "inhaler",
+        // Suppositories / pessaries ("Viên đặt") are not swallowed tablets.
+        "vien dat",
+        "dat am dao",
+        "dat hau mon",
+        "suppository",
+        "suppositories",
+        "pessary",
     )
+
+    // Sachets of powder or gel ("Gói Smecta 3g", "Uống 1 gói") have no dedicated form; checked after liquids. Folded
+    // "goi" is also "gọi" ("gọi bác sĩ"), so it counts only at a line start or after a count.
+    private val SACHET_KEYWORDS = listOf("sachet", "sachets", "thuoc bot", "bot pha")
+    private val SACHET_GOI = Regex("""(?m)(?:^|\d\s*)goi(?![a-z0-9])""")
     private val LIQUID_KEYWORDS = listOf(
         "siro",
         "syrup",
@@ -259,9 +284,9 @@ object MedLabelParser {
 
     // Instruction patterns matched against folded text, mapped to their clean original substring spans.
     private val INSTRUCTION_PATTERNS: List<Regex> = listOf(
-        Regex("""\bmoi lan\s+\d+(?:[.,]\d+)?\s*(?:vien|goi|ong|ml|thia|muong|giot)\b"""),
-        Regex("""\buong\s+\d+(?:[.,]\d+)?\s*(?:vien|goi|ong|ml|thia|muong|giot)(?:\s*/\s*lan)?\b"""),
-        Regex("""\btake\s+\d+(?:[.,]\d+)?\s*(?:tablets?|capsules?|ml|drops?)\b"""),
+        Regex("""\bmoi lan\s+$DOSE_AMOUNT\s*(?:vien|goi|ong|ml|thia|muong|giot)\b"""),
+        Regex("""\buong\s+$DOSE_AMOUNT\s*(?:vien|goi|ong|ml|thia|muong|giot)(?:\s*/\s*lan)?\b"""),
+        Regex("""\btake\s+$DOSE_AMOUNT\s*(?:tablets?|capsules?|ml|drops?)\b"""),
         Regex("""\b(?:uong\s+)?sau(?:\s+bua)?\s+an(?:\s+\d+\s*(?:phut|gio|tieng|h))?\b"""),
         Regex("""\b(?:uong\s+)?truoc(?:\s+bua)?\s+an(?:\s+\d+\s*(?:phut|gio|tieng|h))?\b"""),
         Regex("""\b(?:cach(?:\s+nhau)?(?:\s+moi)?|moi)\s*\d{1,2}(?:\s*(?:h|gio|tieng)?\s*[-–]\s*\d{1,2})?\s*(?:h|gio|tieng)\b"""),
@@ -282,7 +307,8 @@ object MedLabelParser {
         "hon", "ong", "uong", "nho", "giot", "tablet", "tablets", "capsule", "capsules",
         "caplet", "syrup", "suspension", "solution", "usp", "bp", "ep", "oral",
         "thuoc", "mat", "mui", "tai", "drops", "eye", "ear", "nasal", "kem", "boi", "xit", "mo",
-        "cream", "ointment", "rx",
+        "cream", "ointment", "rx", "spray", "dat", "suppository", "suppositories",
+        "hop", "vi", "chai", "lo", "tuyp", "goi", "sachet", "sachets", "x",
     )
 
     private const val MINUTES_PER_DAY = 24 * 60
@@ -297,10 +323,11 @@ object MedLabelParser {
     )
 
     fun parse(rawText: String): ParsedMedLabel {
-        val rawLines = rawText
+        val rawLines = boundInput(rawText)
             .lineSequence()
             .map { it.trim().replace(MULTI_SPACE, " ") }
             .filter { it.isNotEmpty() }
+            .take(MAX_INPUT_LINES)
             .toList()
         if (rawLines.isEmpty()) return ParsedMedLabel()
 
@@ -346,6 +373,23 @@ object MedLabelParser {
             instructions = instructions,
             confidence = confidence,
         )
+    }
+
+    /** Keeps at most [MAX_INPUT_CHARS] characters, cutting at the last complete line when there is one. */
+    private fun boundInput(rawText: String): String {
+        if (rawText.length <= MAX_INPUT_CHARS) return rawText
+        val head = rawText.substring(0, MAX_INPUT_CHARS)
+        val lastBreak = head.lastIndexOf('\n')
+        return if (lastBreak > 0) head.substring(0, lastBreak) else head
+    }
+
+    /** Caps a drug name at [MAX_NAME_LENGTH] characters, preferring to cut between words. */
+    private fun capName(name: String): String {
+        if (name.length <= MAX_NAME_LENGTH) return name
+        val head = name.substring(0, MAX_NAME_LENGTH + 1)
+        val lastSpace = head.lastIndexOf(' ')
+        val cut = if (lastSpace >= MAX_NAME_LENGTH / 2) head.substring(0, lastSpace) else name.substring(0, MAX_NAME_LENGTH)
+        return TRAILING_PUNCTUATION.replace(cut, "").trim()
     }
 
     /** Lower-cases and strips Vietnamese diacritics (including đ/Đ) using NFD normalization. */
@@ -434,6 +478,7 @@ object MedLabelParser {
         if (OTHER_FORM_KEYWORDS.any { containsPhrase(corpus, it) }) return "other" to true
         if (CAPSULE_KEYWORDS.any { containsPhrase(corpus, it) }) return "capsule" to true
         if (LIQUID_KEYWORDS.any { containsPhrase(corpus, it) }) return "liquid" to true
+        if (SACHET_GOI.containsMatchIn(corpus) || SACHET_KEYWORDS.any { containsPhrase(corpus, it) }) return "other" to true
         if (TABLET_KEYWORDS.any { containsPhrase(corpus, it) }) return "tablet" to true
         if (Regex("""\b\d+(?:[.,]\d+)?\s*ml\b|/\s*\d+(?:[.,]\d+)?\s*ml\b|\bml\b""").containsMatchIn(corpus)) {
             return "liquid" to true
@@ -677,13 +722,16 @@ object MedLabelParser {
 
         val candidates = mutableListOf<Candidate>()
         for (line in lines) {
-            if (line.isAdminNoise || line.isPackagingNoise) continue
-            if (LABELLED_NUMBER_LINE.matches(line.raw)) continue
-            val hasStrength = STRENGTH_REGEX.containsMatchIn(line.raw)
+            if (line.isAdminNoise) continue
+            // Packaging lines are noise unless a container word fronts "<name> <strength>" ("Gói Smecta 3g").
+            val source = if (line.isPackagingNoise) packagedDrugText(line.raw) ?: continue else line.raw
+            if (LABELLED_NUMBER_LINE.matches(source)) continue
+            val hasStrength = STRENGTH_REGEX.containsMatchIn(source)
             // A dosage line still names the drug when it opens with "<name> <strength>", as in merged prescription
             // rows ("1. Amoxicillin 500mg - Ngày uống 2 lần"); otherwise it is instructions only.
-            if (line.isDosageLine && !(hasStrength && hasNameBeforeStrength(line.raw))) continue
-            val cleaned = cleanDrugName(line.raw)
+            // A form phrase fronting a bare name ("Xịt mũi Avamys") also names the drug.
+            if (line.isDosageLine && !(hasStrength && hasNameBeforeStrength(source)) && !isFormLedName(source)) continue
+            val cleaned = cleanDrugName(source)
             if (cleaned.length < 2) continue
 
             val foldedCleaned = foldVietnamese(cleaned)
@@ -711,7 +759,31 @@ object MedLabelParser {
             .sortedWith(compareByDescending<Candidate> { it.score }.thenBy { it.index })
             .firstOrNull()
             ?.cleanedName
+            ?.let(::capName)
             .orEmpty()
+    }
+
+    /** "<container> <name> <strength>" with the container word removed, or null when no named drug follows it. */
+    private fun packagedDrugText(rawLine: String): String? {
+        val text = LEADING_LIST_PREFIX.replace(rawLine, "").trim()
+        val stripped = stripFoldedPrefix(text, CONTAINER_PREFIX)
+        if (stripped.isEmpty() || stripped.length == text.length) return null
+        return stripped.takeIf { STRENGTH_REGEX.containsMatchIn(it) && hasNameBeforeStrength(it) }
+    }
+
+    /**
+     * True for a form phrase followed by a bare drug name ("Xịt mũi Avamys", "Nhỏ mắt Systane"). The remainder must
+     * read like a name: no dosing cue, no loose counts ("Xịt mũi mỗi bên 2 nhát"), and a capitalised first letter.
+     */
+    private fun isFormLedName(rawLine: String): Boolean {
+        val text = LEADING_LIST_PREFIX.replace(rawLine, "").trim()
+        val core = stripLeadingFormPrefix(text)
+        if (core.isEmpty() || core.length == text.length) return false
+        val foldedCore = foldVietnamese(core)
+        if (isDosageLine("$foldedCore ")) return false
+        if (INSTRUCTION_PATTERNS.any { it.containsMatchIn(foldedCore) }) return false
+        if (core.any(Char::isDigit) && !STRENGTH_REGEX.containsMatchIn(core)) return false
+        return core.firstOrNull(Char::isLetter)?.isUpperCase() == true
     }
 
     private fun hasNameBeforeStrength(rawLine: String): Boolean {
@@ -727,8 +799,11 @@ object MedLabelParser {
     }
 
     /** Removes leading dosage-form / Rx headers, mapping the folded match back onto the accented text. */
-    private fun stripLeadingFormPrefix(text: String): String {
-        val match = LEADING_FORM_PREFIX.find(foldVietnamese(text)) ?: return text
+    private fun stripLeadingFormPrefix(text: String): String = stripFoldedPrefix(text, LEADING_FORM_PREFIX)
+
+    /** Removes a [prefix] matched on folded text from the accented [text]. */
+    private fun stripFoldedPrefix(text: String, prefix: Regex): String {
+        val match = prefix.find(foldVietnamese(text)) ?: return text
         val foldedEnd = match.range.last + 1
         if (foldedEnd <= 0) return text
         // Folding never lengthens a prefix, so the first raw prefix whose folded length reaches the end is exact.

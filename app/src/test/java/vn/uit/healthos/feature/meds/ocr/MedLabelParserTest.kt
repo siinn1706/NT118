@@ -426,4 +426,80 @@ class MedLabelParserTest {
         )
         assertEquals(listOf("08:00"), MedLabelParser.parse("Uống lúc 8h, cách 8h khi sốt").doseTimes)
     }
+
+    @Test
+    fun `fractional doses stay in the instructions`() {
+        assertTrue(MedLabelParser.parse("Paracetamol 500mg\nUống 1/2 viên").instructions.contains("Uống 1/2 viên"))
+        assertTrue(MedLabelParser.parse("Uống ½ viên sau ăn").instructions.contains("Uống ½ viên"))
+        assertTrue(MedLabelParser.parse("Mỗi lần 1/4 viên").instructions.contains("Mỗi lần 1/4 viên"))
+        assertTrue(MedLabelParser.parse("Take 1/2 tablet with food").instructions.contains("Take 1/2 tablet"))
+    }
+
+    @Test
+    fun `sachet pack keeps its name and grams are not read from goi`() {
+        val result = MedLabelParser.parse("Gói Smecta 3g\nUống 1 gói")
+        assertEquals("Smecta", result.name)
+        assertEquals("3g", result.strength)
+        assertEquals("other", result.form)
+
+        // "gói" is never a gram unit, accented or not.
+        assertEquals("", MedLabelParser.parse("Uống 1 gói").strength)
+        assertEquals("", MedLabelParser.parse("Uong 1 goi").strength)
+        // A container line without a drug name is still packaging noise.
+        assertEquals("", MedLabelParser.parse("Hộp 10 gói x 3g").name)
+        assertEquals("", MedLabelParser.parse("Chai 100ml").name)
+    }
+
+    @Test
+    fun `form phrases around a drug name are stripped from the name`() {
+        val spray = MedLabelParser.parse("Xịt mũi Avamys")
+        assertEquals("Avamys", spray.name)
+        assertEquals("other", spray.form)
+        assertEquals("Avamys", MedLabelParser.parse("XỊT MŨI Avamys\nXịt mũi mỗi bên 2 nhát").name)
+
+        val drops = MedLabelParser.parse("Systane Eye drops 0.5%")
+        assertEquals("Systane", drops.name)
+        assertEquals("0.5%", drops.strength)
+        assertEquals("drops", drops.form)
+        assertEquals("Systane", MedLabelParser.parse("Eye drops Systane 0.5%").name)
+        assertEquals("Flixonase", MedLabelParser.parse("Flixonase Nasal spray").name)
+        assertEquals("", MedLabelParser.parse("Eye drops 0.5%").name)
+        assertEquals("", MedLabelParser.parse("Xịt mũi mỗi bên 2 nhát").name)
+    }
+
+    @Test
+    fun `suppositories are not tablets`() {
+        val result = MedLabelParser.parse("Viên đặt Polygynax\nĐặt 1 viên trước khi ngủ")
+        assertEquals("other", result.form)
+        assertEquals("Polygynax", result.name)
+        assertEquals("other", MedLabelParser.parse("Efferalgan 150mg\nViên đặt hậu môn").form)
+    }
+
+    @Test(timeout = 10_000)
+    fun `huge ocr input yields a bounded name`() {
+        val oneLine = MedLabelParser.parse("A".repeat(120_000) + " 500mg")
+        assertTrue(oneLine.name.length <= 80)
+
+        val words = MedLabelParser.parse(("Paracetamol extra ").repeat(7_000) + "500mg\nUống 2 lần/ngày")
+        assertTrue(words.name.length <= 80)
+        assertTrue(words.name.startsWith("Paracetamol extra"))
+        assertFalse(words.name.endsWith(" "))
+        assertTrue(words.name.endsWith("extra") || words.name.endsWith("Paracetamol"))
+
+        val manyLines = MedLabelParser.parse("Uống lúc 8h\n".repeat(50_000))
+        assertEquals(listOf("08:00"), manyLines.doseTimes)
+
+        // A normal label is unaffected by the caps.
+        assertEquals("Amoxicillin", MedLabelParser.parse("Amoxicillin 500mg\nUống 1 viên").name)
+    }
+
+    @Test
+    fun `calling a doctor is not a sachet`() {
+        val label = """
+            Paracetamol 500mg
+            Viên nén
+            Uống 1 viên khi sốt, nếu sốt cao gọi người nhà
+        """.trimIndent()
+        assertEquals("tablet", MedLabelParser.parse(label).form)
+    }
 }

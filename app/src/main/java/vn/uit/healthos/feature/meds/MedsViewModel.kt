@@ -2,6 +2,7 @@ package vn.uit.healthos.feature.meds
 
 import android.content.Context
 import android.net.Uri
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -14,11 +15,15 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import vn.uit.healthos.R
 import vn.uit.healthos.core.network.ApiResult
 import vn.uit.healthos.core.network.toUiText
@@ -35,6 +40,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import javax.inject.Inject
 
+@Serializable
 data class MedPlanFormState(
     val name: String = "",
     val strength: String = "",
@@ -86,9 +92,13 @@ sealed interface MedsNavEvent {
 class MedsViewModel @Inject constructor(
     private val repository: MedsRepository,
     private val medLabelScanner: MedLabelScanner,
+    private val savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
-    private val _state = MutableStateFlow(MedsUiState())
+    // The plan form (often pre-filled from a scanned label whose image is already deleted) survives process death.
+    private val _state = MutableStateFlow(
+        restoreForm()?.let { (form, banner) -> MedsUiState(form = form, scanReviewBannerVisible = banner) } ?: MedsUiState(),
+    )
     val state: StateFlow<MedsUiState> = _state.asStateFlow()
 
     private val _events = Channel<MedsNavEvent>(Channel.BUFFERED)
@@ -100,6 +110,12 @@ class MedsViewModel @Inject constructor(
     private val zone: ZoneId get() = ZoneId.systemDefault()
 
     init {
+        viewModelScope.launch {
+            _state.map { it.form to it.scanReviewBannerVisible }.distinctUntilChanged().collect { (form, banner) ->
+                savedStateHandle[KEY_FORM] = formJson.encodeToString(MedPlanFormState.serializer(), form)
+                savedStateHandle[KEY_SCAN_BANNER] = banner
+            }
+        }
         viewModelScope.launch {
             combine(repository.observeTodayDoses(), loader.state) { doses, load -> buildList(doses, load) }
                 // Formatting times and projecting refills for every row stays off the main thread.
@@ -116,6 +132,12 @@ class MedsViewModel @Inject constructor(
                     }
                 }
         }
+    }
+
+    private fun restoreForm(): Pair<MedPlanFormState, Boolean>? {
+        val saved = savedStateHandle.get<String>(KEY_FORM) ?: return null
+        val form = runCatching { formJson.decodeFromString(MedPlanFormState.serializer(), saved) }.getOrNull() ?: return null
+        return form to (savedStateHandle.get<Boolean>(KEY_SCAN_BANNER) ?: false)
     }
 
     /** The tab became visible: refetch only when the cached plans are missing, changed locally or older than a minute. */
@@ -464,5 +486,8 @@ class MedsViewModel @Inject constructor(
     private companion object {
         val TIME_REGEX = Regex("^([01]\\d|2[0-3]):[0-5]\\d$")
         val TIME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+        const val KEY_FORM = "meds.planForm"
+        const val KEY_SCAN_BANNER = "meds.scanReviewBanner"
+        val formJson = Json { ignoreUnknownKeys = true }
     }
 }
