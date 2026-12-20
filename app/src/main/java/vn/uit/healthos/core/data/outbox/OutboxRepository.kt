@@ -1,11 +1,11 @@
 package vn.uit.healthos.core.data.outbox
 
-import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
+import androidx.work.workDataOf
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.Json
@@ -61,14 +61,30 @@ class OutboxRepository @Inject constructor(
 
     fun cancelSync() {
         workManager.cancelUniqueWork(OutboxWorker.UNIQUE_NAME)
+        workManager.cancelUniqueWork(OutboxWorker.RETRY_NAME)
     }
 
-    /** Runs the outbox as soon as the device is online; chains after a run already in progress. */
+    /**
+     * Runs the outbox as soon as the device is online; chains after a run already in progress. A pending delayed retry
+     * is dropped because this run covers it, so new items and app starts never wait behind an old backoff.
+     */
     fun scheduleSync() {
-        val request = OneTimeWorkRequestBuilder<OutboxWorker>()
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
-            .build()
-        workManager.enqueueUniqueWork(OutboxWorker.UNIQUE_NAME, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
+        workManager.cancelUniqueWork(OutboxWorker.RETRY_NAME)
+        workManager.enqueueUniqueWork(OutboxWorker.UNIQUE_NAME, ExistingWorkPolicy.APPEND_OR_REPLACE, request(attempt = 0))
     }
+
+    /** Runs the outbox again after a capped backoff (see [OutboxBackoff]) once a run left retryable items. */
+    fun scheduleRetry(attempt: Int) {
+        workManager.enqueueUniqueWork(
+            OutboxWorker.RETRY_NAME,
+            ExistingWorkPolicy.REPLACE,
+            request(attempt, delayMs = OutboxBackoff.delayMs(attempt)),
+        )
+    }
+
+    private fun request(attempt: Int, delayMs: Long = 0) = OneTimeWorkRequestBuilder<OutboxWorker>()
+        .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+        .setInputData(workDataOf(OutboxWorker.KEY_ATTEMPT to attempt))
+        .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
+        .build()
 }
