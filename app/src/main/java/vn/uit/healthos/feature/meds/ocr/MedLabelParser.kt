@@ -46,6 +46,10 @@ object MedLabelParser {
 
     // "8h/lần", "8h một lần": an interval written after the hour count.
     private val DURATION_CUE_AFTER = Regex("""^\s*(?:/\s*lan|mot\s+lan)\b""")
+
+    // "2h sau ăn", "1h trước bữa ăn": a short gap to a meal. Larger hours ("20h trước ăn") stay clock times.
+    private val MEAL_GAP_AFTER = Regex("""^\s*(?:(?:truoc|sau)(?:\s+(?:bua|khi))?\s+an|(?:before|after)\s+meals?)\b""")
+    private const val MAX_MEAL_GAP_HOURS = 3
     private const val DURATION_CUE_AFTER_WINDOW = 15
 
     // Prescription print/visit stamps such as "18/12/2026 14:35" must not become dose times.
@@ -240,6 +244,12 @@ object MedLabelParser {
     private val FREQ_VI_REGEX = Regex("""\b([1-4])\s*lan\s*/\s*ngay\b|\bngay\s*(?:uong\s*)?([1-4])\s*lan\b|\b([1-4])x\s*/\s*ngay\b""")
     private val FREQ_EN_REGEX = Regex("""\b([1-4])\s*times?\s*(?:a|per)?\s*day\b|\b([1-4])\s*times?\s*daily\b""")
 
+    // A day period written right before a clock time ("Chiều 2h", "Tối uống lúc 9h") or right after it ("7h30 tối").
+    private val PERIOD_BEFORE_TIME = Regex("""(?<![a-z0-9])(sang|trua|chieu|toi|dem)\s*,?\s*(?:(?:uong|luc|vao)\s+)*$""")
+    private val PERIOD_AFTER_TIME = Regex("""^\s*(sang|trua|chieu|toi|dem)(?![a-z0-9])""")
+
+    private data class ClockMatch(val start: Int, val end: Int, val hour: Int, val minute: Int)
+
     private val PERIOD_RULES: List<Pair<Regex, String>> = listOf(
         Regex("""\b(?:sang|morning)\b""") to "08:00",
         Regex("""\b(?:trua|noon|midday)\b""") to "12:00",
@@ -274,6 +284,8 @@ object MedLabelParser {
         "thuoc", "mat", "mui", "tai", "drops", "eye", "ear", "nasal", "kem", "boi", "xit", "mo",
         "cream", "ointment", "rx",
     )
+
+    private const val MINUTES_PER_DAY = 24 * 60
 
     private data class ParsedLine(
         val index: Int,
@@ -433,25 +445,24 @@ object MedLabelParser {
         val nonNoise = lines.filterNot { it.isAdminNoise }
         val foldedForTimes = nonNoise.joinToString("\n") { it.folded }
 
-        // 1. Explicit clock times first ("07:00", "8h30", "20h"), ignoring date-time stamps and hour durations.
-        val explicit = linkedSetOf<String>()
+        // 1. Explicit clock times first ("07:00", "8h30", "20h"), ignoring date-time stamps and hour durations, and
+        // read in the day period written next to them ("chiều 2h" is 14:00).
+        val explicit = linkedSetOf<Int>()
         for (line in nonNoise) {
             val text = DATE_TIME_REGEX.replace(line.folded, " ")
-            for (m in COLON_TIME_REGEX.findAll(text)) {
-                val h = m.groupValues[1].toInt()
-                val min = m.groupValues[2].toInt()
-                explicit += String.format(Locale.ROOT, "%02d:%02d", h, min)
-            }
-            for (m in H_TIME_REGEX.findAll(text)) {
-                val minutes = m.groupValues[2]
-                if (minutes.isEmpty() && isHourDuration(text, m.range)) continue
-                val h = m.groupValues[1].toInt()
-                val min = minutes.takeIf { it.isNotEmpty() }?.toInt() ?: 0
-                explicit += String.format(Locale.ROOT, "%02d:%02d", h, min)
-            }
+            explicit += clockTimesInLine(text)
         }
         if (explicit.isNotEmpty()) {
-            return explicit.sorted().take(8)
+            val scheduled = nonNoise.filterNot { PRN_REGEX.containsMatchIn(it.folded) }.joinToString("\n") { it.folded }
+            // One start time plus a fixed interval ("Uống lúc 8h, cách 8h") spans the whole day from that start.
+            val interval = if (explicit.size == 1) fixedIntervalHours(scheduled) else null
+            val minutes = if (interval != null) {
+                val start = explicit.first()
+                (0 until 24 / interval).map { (start + it * interval * 60) % MINUTES_PER_DAY }
+            } else {
+                explicit.toList()
+            }
+            return minutes.sorted().take(8).map { String.format(Locale.ROOT, "%02d:%02d", it / 60, it % 60) }
         }
 
         // 2. Period keywords ("sáng", "trưa", "chiều", "tối").
@@ -491,6 +502,60 @@ object MedLabelParser {
             4 -> listOf("08:00", "12:00", "17:00", "21:00")
             else -> emptyList()
         }
+    }
+
+    /**
+     * Clock times in one folded line as minutes after midnight. A day period word is used once: the time takes the
+     * period written right before it unless an earlier time already took that word as its suffix ("8h sáng 2h chiều"),
+     * otherwise the period right after it.
+     */
+    private fun clockTimesInLine(text: String): List<Int> {
+        val matches = mutableListOf<ClockMatch>()
+        for (m in COLON_TIME_REGEX.findAll(text)) {
+            matches += ClockMatch(m.range.first, m.range.last + 1, m.groupValues[1].toInt(), m.groupValues[2].toInt())
+        }
+        for (m in H_TIME_REGEX.findAll(text)) {
+            val minutes = m.groupValues[2]
+            if (minutes.isEmpty() && isHourDuration(text, m.range)) continue
+            val hour = m.groupValues[1].toInt()
+            val mealGap = hour <= MAX_MEAL_GAP_HOURS && MEAL_GAP_AFTER.containsMatchIn(text.substring(m.range.last + 1))
+            if (minutes.isEmpty() && mealGap) continue
+            matches += ClockMatch(m.range.first, m.range.last + 1, hour, minutes.toIntOrNull() ?: 0)
+        }
+        matches.sortBy { it.start }
+
+        var consumedUpTo = 0
+        return matches.map { match ->
+            val prefix = PERIOD_BEFORE_TIME.find(text.substring(0, match.start))
+                ?.takeIf { it.range.first >= consumedUpTo }
+            val period = if (prefix != null) {
+                prefix.groupValues[1]
+            } else {
+                PERIOD_AFTER_TIME.find(text.substring(match.end))?.let { suffix ->
+                    consumedUpTo = match.end + suffix.range.last + 1
+                    suffix.groupValues[1]
+                }
+            }
+            consumedUpTo = maxOf(consumedUpTo, match.end)
+            applyPeriod(match.hour, period) * 60 + match.minute
+        }
+    }
+
+    /** Moves a 12-hour reading into the afternoon or evening when the label says so ("tối 9h" is 21:00). */
+    private fun applyPeriod(hour: Int, period: String?): Int = when (period) {
+        "chieu", "toi" -> if (hour in 1..11) hour + 12 else hour
+        "trua" -> if (hour in 1..5) hour + 12 else hour
+        "dem" -> if (hour in 6..11) hour + 12 else hour
+        else -> hour
+    }
+
+    /** A single fixed interval that divides the day ("cách 8h"), or null for ranges and other spacings. */
+    private fun fixedIntervalHours(folded: String): Int? {
+        if (INTERVAL_RANGE_REGEX.containsMatchIn(folded)) return null
+        val hours = INTERVAL_HOURS_REGEXES.firstNotNullOfOrNull { regex ->
+            regex.find(folded)?.groupValues?.get(1)?.toIntOrNull()
+        } ?: return null
+        return hours.takeIf { it in setOf(4, 6, 8, 12) }
     }
 
     private fun isHourDuration(foldedLine: String, range: IntRange): Boolean {

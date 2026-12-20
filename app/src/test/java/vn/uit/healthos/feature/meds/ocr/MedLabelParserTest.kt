@@ -394,4 +394,36 @@ class MedLabelParserTest {
     fun `foldVietnamese strips diacritics including d with stroke`() {
         assertEquals("don thuoc vien nang cung duoc si", MedLabelParser.foldVietnamese("Đơn thuốc Viên nang cứng Dược sĩ"))
     }
+
+    @Test
+    fun `day period next to an hour moves it into the afternoon or evening`() {
+        val label = """
+            PARACETAMOL 500 mg
+            Sáng 8h, chiều 2h uống 1 viên
+            Uống 2h sau ăn
+        """.trimIndent()
+        assertEquals(listOf("08:00", "14:00"), MedLabelParser.parse(label).doseTimes)
+        assertEquals(listOf("21:00"), MedLabelParser.parse("Tối 9h uống 1 viên").doseTimes)
+        assertEquals(listOf("19:30"), MedLabelParser.parse("Uống lúc 7h30 tối").doseTimes)
+        assertEquals(listOf("08:00", "14:00"), MedLabelParser.parse("Uống 8h sáng 2h chiều").doseTimes)
+        assertEquals(listOf("08:00", "14:00"), MedLabelParser.parse("Sáng 8h chiều 2h").doseTimes)
+        assertEquals(listOf("02:00"), MedLabelParser.parse("Uống lúc 2h đêm").doseTimes)
+    }
+
+    @Test
+    fun `short hour count before a meal is a gap not a clock time`() {
+        assertTrue(MedLabelParser.parse("Uống 2h sau ăn").doseTimes.none { it == "02:00" })
+        assertTrue(MedLabelParser.parse("Uống 1h trước ăn sáng").doseTimes.none { it == "01:00" })
+        assertEquals(listOf("20:00"), MedLabelParser.parse("Uống lúc 20h trước ăn").doseTimes)
+    }
+
+    @Test
+    fun `start time with a fixed interval schedules the whole day`() {
+        assertEquals(listOf("00:00", "08:00", "16:00"), MedLabelParser.parse("Uống lúc 8h, cách 8h").doseTimes)
+        assertEquals(
+            listOf("00:00", "06:00", "12:00", "18:00"),
+            MedLabelParser.parse("Uống vào 6h, cách nhau 6h").doseTimes,
+        )
+        assertEquals(listOf("08:00"), MedLabelParser.parse("Uống lúc 8h, cách 8h khi sốt").doseTimes)
+    }
 }
