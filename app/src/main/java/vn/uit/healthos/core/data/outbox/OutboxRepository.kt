@@ -59,6 +59,16 @@ class OutboxRepository @Inject constructor(
         )
     }
 
+    /**
+     * Builds before the capped retry scheduled the outbox under [OutboxWorker.LEGACY_UNIQUE_NAME] with WorkManager's
+     * exponential backoff, which can hold the head of that chain for hours with every later run blocked behind it.
+     * Cancelling the chain drops those queued runs (not outbox items), and pruning clears them from WorkManager's DB.
+     */
+    fun retireLegacyWork() {
+        workManager.cancelUniqueWork(OutboxWorker.LEGACY_UNIQUE_NAME)
+        workManager.pruneWork()
+    }
+
     fun cancelSync() {
         workManager.cancelUniqueWork(OutboxWorker.UNIQUE_NAME)
         workManager.cancelUniqueWork(OutboxWorker.RETRY_NAME)
