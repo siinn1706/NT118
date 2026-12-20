@@ -46,10 +46,11 @@ data class AppPreferences(
 )
 
 @Singleton
-class AppPreferencesRepository @Inject constructor(
-    @param:ApplicationContext private val context: Context,
+class AppPreferencesRepository internal constructor(
+    private val dataStore: DataStore<Preferences>,
 ) {
-    private val dataStore: DataStore<Preferences> get() = context.appPreferencesDataStore
+    @Inject
+    constructor(@ApplicationContext context: Context) : this(context.appPreferencesDataStore)
 
     val preferences: Flow<AppPreferences> = dataStore.data.map { prefs ->
         AppPreferences(
@@ -164,8 +165,9 @@ class AppPreferencesRepository @Inject constructor(
     }
 
     /**
-     * Resets account-owned UI, step-goal, and app-lock preferences to defaults when a different account signs in,
-     * so the previous user's appearance, step target, or biometric lock never carries over.
+     * Resets account-owned UI, step-goal, app-lock, and Smart Coach preferences to defaults when a different account
+     * signs in, so the previous user's appearance, step target, biometric lock, or coach privacy choices never carry
+     * over.
      */
     suspend fun resetForAccountSwitch() {
         dataStore.edit { prefs ->
@@ -176,6 +178,9 @@ class AppPreferencesRepository @Inject constructor(
             prefs.remove(KEY_DYNAMIC_COLOR)
             prefs.remove(KEY_REDUCED_TRANSPARENCY)
             prefs.remove(KEY_STEP_GOAL)
+            prefs.remove(KEY_USE_PHONE_SLEEP)
+            prefs.remove(KEY_COACH_NOTIFICATIONS)
+            prefs.remove(KEY_CALENDAR_SIGNALS)
         }
     }
 

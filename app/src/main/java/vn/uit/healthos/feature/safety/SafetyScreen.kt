@@ -467,7 +467,7 @@ fun SafetyScreen(
                         SecondaryButton(
                             text = stringResource(R.string.safety_open_card_action),
                             onClick = {
-                                context.startActivity(Intent(context, EmergencyCardActivity::class.java))
+                                context.startActivity(EmergencyCardActivity.openIntent(context))
                             },
                         )
                     }
@@ -678,23 +678,30 @@ private fun NfcWriteTagDialog(
             val callback = NfcAdapter.ReaderCallback { tag ->
                 if (!writingGuard.compareAndSet(false, true)) return@ReaderCallback
                 scope.launch {
-                    latestOnStateChange(NfcWriteDialogState.Writing)
-                    val result = NfcTagWriter.writeEmergencyUrl(
-                        tag = tag,
-                        shareUrl = latestShareUrl,
-                        expiresAtMs = latestExpiresAtMs,
-                    )
-                    when (result) {
-                        is NfcWriteResult.Success -> {
-                            runCatching { adapter.disableReaderMode(activity) }
-                            NfcTagWriter.triggerSuccessHaptic(context)
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            latestOnStateChange(NfcWriteDialogState.Succeeded(result.bytesWritten))
+                    // Keep the guard latched after a successful write so a second tap cannot rewrite the
+                    // sticker while reader mode is being torn down; release it on every other exit path.
+                    var succeeded = false
+                    try {
+                        latestOnStateChange(NfcWriteDialogState.Writing)
+                        val result = NfcTagWriter.writeEmergencyUrl(
+                            tag = tag,
+                            shareUrl = latestShareUrl,
+                            expiresAtMs = latestExpiresAtMs,
+                        )
+                        when (result) {
+                            is NfcWriteResult.Success -> {
+                                succeeded = true
+                                runCatching { adapter.disableReaderMode(activity) }
+                                NfcTagWriter.triggerSuccessHaptic(context)
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                latestOnStateChange(NfcWriteDialogState.Succeeded(result.bytesWritten))
+                            }
+                            is NfcWriteResult.Failure -> {
+                                latestOnStateChange(NfcWriteDialogState.Error(result.reason))
+                            }
                         }
-                        is NfcWriteResult.Failure -> {
-                            writingGuard.set(false)
-                            latestOnStateChange(NfcWriteDialogState.Error(result.reason))
-                        }
+                    } finally {
+                        if (!succeeded) writingGuard.set(false)
                     }
                 }
             }
@@ -738,14 +745,19 @@ private fun NfcWriteTagDialog(
         else -> stringResource(R.string.action_cancel)
     }
 
+    // Closing the dialog disables reader mode; doing that while NDEF pages are being written can leave
+    // a half-written sticker, so Back, scrim and Cancel are all locked during Writing.
+    val dismissible = dialogState !is NfcWriteDialogState.Writing
+    val guardedDismiss: () -> Unit = { if (dismissible) onDismiss() }
     GlassDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = guardedDismiss,
         title = title,
         message = message,
         confirmLabel = confirmLabel,
-        onConfirm = onDismiss,
+        onConfirm = guardedDismiss,
+        confirmEnabled = dismissible,
         icon = icon,
-        dismissOnScrimClick = dialogState !is NfcWriteDialogState.Writing,
+        dismissOnScrimClick = dismissible,
     ) {
         if (dialogState is NfcWriteDialogState.Waiting || dialogState is NfcWriteDialogState.Writing) {
             Row(

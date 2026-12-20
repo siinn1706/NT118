@@ -6,8 +6,12 @@ import vn.uit.healthos.core.designsystem.component.GlassBannerTone
 import android.Manifest
 import android.content.pm.PackageManager
 import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraMetadata
 import android.hardware.camera2.CaptureRequest
+import android.os.Build
+import android.util.Log
 import android.util.Range
+import android.util.Size
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
@@ -17,10 +21,17 @@ import androidx.camera.camera2.interop.Camera2Interop
 import androidx.camera.camera2.interop.CaptureRequestOptions
 import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.Camera
+import androidx.camera.core.CameraInfo
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.Preview
+import androidx.camera.core.UseCase
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,6 +43,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Air
@@ -52,6 +64,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -61,8 +74,11 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -145,8 +161,17 @@ fun PpgScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    // TextureView-backed so the preview can be clipped to a circle inside Compose.
+    val previewView = remember(context) {
+        PreviewView(context).apply {
+            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+            scaleType = PreviewView.ScaleType.FILL_CENTER
+        }
+    }
+
     if (state.phase == PpgPhase.MEASURING && cameraGranted) {
         PpgCameraBinding(
+            previewView = previewView,
             fingerDetected = state.quality != PpgQuality.NO_FINGER,
             onSample = onSample,
             onError = onCameraError,
@@ -265,6 +290,11 @@ fun PpgScreen(
                         } else {
                             MaterialTheme.colorScheme.onSurface
                         },
+                    )
+
+                    PpgLensPreview(
+                        previewView = previewView,
+                        fingerDetected = state.quality != PpgQuality.NO_FINGER,
                     )
 
                     GlassProgressBar(
@@ -405,12 +435,100 @@ private fun PpgWaveformCard(waveform: List<Float>) {
 }
 
 /**
- * Binds the back camera with the torch on while composed. Auto-exposure runs while the finger is being placed and is
- * locked shortly after the finger covers the lens, so exposure changes cannot masquerade as pulse.
+ * Small round live view of the back camera so the user can see which lens is covered: on multi-camera bars the main
+ * lens is easy to miss, and the circle turns evenly red once a fingertip covers it.
+ */
+@Composable
+private fun PpgLensPreview(previewView: PreviewView, fingerDetected: Boolean) {
+    val ringColor = if (fingerDetected) LocalVitalColors.current.good else MaterialTheme.colorScheme.error
+    val description = stringResource(R.string.ppg_preview_content_description)
+    BentoCard(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            AndroidView(
+                factory = { previewView },
+                modifier = Modifier
+                    .size(PREVIEW_SIZE_DP.dp)
+                    .clip(CircleShape)
+                    .border(3.dp, ringColor, CircleShape)
+                    .semantics { contentDescription = description },
+            )
+            Text(
+                text = stringResource(R.string.ppg_preview_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+/** Manual lens controls the bound camera supports, read once from its characteristics. */
+private data class PpgLensControls(
+    val afOff: Boolean,
+    val manualFocus: Boolean,
+    val extendedSceneModeDisable: Boolean,
+) {
+    companion object {
+        val NONE = PpgLensControls(afOff = false, manualFocus = false, extendedSceneModeDisable = false)
+
+        @OptIn(ExperimentalCamera2Interop::class)
+        fun from(cameraInfo: CameraInfo): PpgLensControls = runCatching {
+            val info = Camera2CameraInfo.from(cameraInfo)
+            val afOff = info.getCameraCharacteristic(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES)
+                ?.contains(CameraMetadata.CONTROL_AF_MODE_OFF) == true
+            // A minimum focus distance of 0 means fixed focus: there is no lens to drive manually.
+            val minFocusDistance = info.getCameraCharacteristic(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE)
+            val extendedSceneModeDisable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                info.getCameraCharacteristic(CameraCharacteristics.CONTROL_AVAILABLE_EXTENDED_SCENE_MODE_CAPABILITIES)
+                    ?.isNotEmpty() == true
+            PpgLensControls(
+                afOff = afOff,
+                manualFocus = afOff && (minFocusDistance ?: 0f) > 0f,
+                extendedSceneModeDisable = extendedSceneModeDisable,
+            )
+        }.getOrDefault(NONE)
+    }
+}
+
+/**
+ * All Camera2 overrides for a PPG session in one request: [Camera2CameraControl.setCaptureRequestOptions] replaces
+ * the previous option set, so the AE/AWB locks and the focus/scene locks must always travel together. Autofocus is
+ * held still because lens hunting modulates brightness at 1–3 Hz, inside the heart-rate band, and automatic
+ * scene/macro switching would move the image to another lens mid-measurement.
+ */
+@OptIn(ExperimentalCamera2Interop::class)
+private fun ppgCaptureRequestOptions(exposureLocked: Boolean, lens: PpgLensControls): CaptureRequestOptions {
+    val builder = CaptureRequestOptions.Builder()
+        .setCaptureRequestOption(CaptureRequest.CONTROL_AE_LOCK, exposureLocked)
+        .setCaptureRequestOption(CaptureRequest.CONTROL_AWB_LOCK, exposureLocked)
+    if (lens.afOff) {
+        builder.setCaptureRequestOption(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_OFF)
+    }
+    if (lens.manualFocus) {
+        builder.setCaptureRequestOption(CaptureRequest.LENS_FOCUS_DISTANCE, 0f)
+    }
+    if (lens.extendedSceneModeDisable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        builder.setCaptureRequestOption(
+            CaptureRequest.CONTROL_EXTENDED_SCENE_MODE,
+            CameraMetadata.CONTROL_EXTENDED_SCENE_MODE_DISABLED,
+        )
+    }
+    return builder.build()
+}
+
+/**
+ * Binds the back camera that owns the torch, with the torch on while composed, at 1x zoom. Auto-exposure runs while
+ * the finger is being placed and is locked shortly after the finger covers the lens, so exposure changes cannot
+ * masquerade as pulse; focus and automatic lens switching stay locked for the whole session. A low-resolution
+ * preview feeds [previewView] for lens alignment; if the device cannot add it, analysis runs alone.
  */
 @OptIn(ExperimentalCamera2Interop::class)
 @Composable
 private fun PpgCameraBinding(
+    previewView: PreviewView,
     fingerDetected: Boolean,
     onSample: (PpgSample) -> Unit,
     onError: (String) -> Unit,
@@ -422,24 +540,39 @@ private fun PpgCameraBinding(
     val cameraErrorText = stringResource(R.string.ppg_camera_error)
     val noFlashErrorText = stringResource(R.string.ppg_no_flash_error)
     var camera by remember { mutableStateOf<Camera?>(null) }
+    var lensControls by remember { mutableStateOf(PpgLensControls.NONE) }
 
     DisposableEffect(lifecycleOwner) {
         val executor = Executors.newSingleThreadExecutor()
         val future = ProcessCameraProvider.getInstance(context)
         var disposed = false
-        var analysis: ImageAnalysis? = null
+        var boundUseCases: List<UseCase> = emptyList()
         val listener = Runnable {
             if (disposed) return@Runnable
             runCatching {
                 val provider = future.get()
-                val backCameraInfo = CameraSelector.DEFAULT_BACK_CAMERA
-                    .filter(provider.availableCameraInfos)
-                    .firstOrNull()
-                if (backCameraInfo != null && !backCameraInfo.hasFlashUnit()) {
+                val backCameras = CameraSelector.DEFAULT_BACK_CAMERA.filter(provider.availableCameraInfos)
+                val torchCamera = backCameras.firstOrNull { it.hasFlashUnit() }
+                if (backCameras.isNotEmpty() && torchCamera == null) {
                     currentOnError(noFlashErrorText)
                     return@Runnable
                 }
-                val availableFpsRanges = backCameraInfo?.let { info ->
+                val torchCameraId = torchCamera?.let { info ->
+                    runCatching { Camera2CameraInfo.from(info).cameraId }.getOrNull()
+                }
+                val selector = if (torchCameraId == null) {
+                    CameraSelector.DEFAULT_BACK_CAMERA
+                } else {
+                    CameraSelector.Builder()
+                        .requireLensFacing(CameraSelector.LENS_FACING_BACK)
+                        .addCameraFilter { infos ->
+                            infos.filter { info ->
+                                runCatching { Camera2CameraInfo.from(info).cameraId }.getOrNull() == torchCameraId
+                            }
+                        }
+                        .build()
+                }
+                val availableFpsRanges = torchCamera?.let { info ->
                     runCatching {
                         Camera2CameraInfo.from(info)
                             .getCameraCharacteristic(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)
@@ -447,31 +580,54 @@ private fun PpgCameraBinding(
                 }
                 val supportsFixed30Fps = availableFpsRanges?.any { it.lower == 30 && it.upper == 30 } == true
 
-                val builder = ImageAnalysis.Builder()
+                val analysisBuilder = ImageAnalysis.Builder()
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                val previewBuilder = Preview.Builder()
+                    .setResolutionSelector(
+                        ResolutionSelector.Builder()
+                            .setResolutionStrategy(
+                                ResolutionStrategy(
+                                    PREVIEW_RESOLUTION,
+                                    ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER,
+                                ),
+                            )
+                            .build(),
+                    )
                 if (supportsFixed30Fps) {
-                    Camera2Interop.Extender(builder)
+                    Camera2Interop.Extender(analysisBuilder)
+                        .setCaptureRequestOption(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, Range(30, 30))
+                    Camera2Interop.Extender(previewBuilder)
                         .setCaptureRequestOption(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, Range(30, 30))
                 }
-                val useCase = builder.build().apply {
+                val analysisUseCase = analysisBuilder.build().apply {
                     setAnalyzer(executor, PpgAnalyzer { sample -> currentOnSample(sample) })
                 }
+                val previewUseCase = previewBuilder.build().apply {
+                    setSurfaceProvider(previewView.surfaceProvider)
+                }
                 provider.unbindAll()
-                val bound = provider.bindToLifecycle(
-                    lifecycleOwner,
-                    CameraSelector.DEFAULT_BACK_CAMERA,
-                    useCase,
-                )
+                val (bound, useCases) = runCatching {
+                    provider.bindToLifecycle(lifecycleOwner, selector, previewUseCase, analysisUseCase) to
+                        listOf<UseCase>(previewUseCase, analysisUseCase)
+                }.getOrElse { error ->
+                    Log.w(TAG, "Preview could not be bound alongside analysis; continuing without it", error)
+                    provider.unbindAll()
+                    provider.bindToLifecycle(lifecycleOwner, selector, analysisUseCase) to
+                        listOf<UseCase>(analysisUseCase)
+                }
                 if (!bound.cameraInfo.hasFlashUnit()) {
-                    useCase.clearAnalyzer()
-                    provider.unbind(useCase)
+                    analysisUseCase.clearAnalyzer()
+                    provider.unbind(*useCases.toTypedArray())
                     currentOnError(noFlashErrorText)
                     return@Runnable
                 }
                 bound.cameraControl.enableTorch(true)
-                analysis = useCase
+                runCatching { bound.cameraControl.setZoomRatio(1f) }
+                boundUseCases = useCases
+                lensControls = PpgLensControls.from(bound.cameraInfo)
                 camera = bound
-            }.onFailure {
+            }.onFailure { error ->
+                Log.w(TAG, "PPG camera binding failed", error)
                 currentOnError(cameraErrorText)
             }
         }
@@ -481,27 +637,26 @@ private fun PpgCameraBinding(
             disposed = true
             runCatching { camera?.cameraControl?.enableTorch(false) }
             camera = null
-            analysis?.let { useCase ->
-                useCase.clearAnalyzer()
-                if (future.isDone) runCatching { future.get().unbind(useCase) }
+            if (boundUseCases.isNotEmpty()) {
+                boundUseCases.filterIsInstance<ImageAnalysis>().forEach { it.clearAnalyzer() }
+                if (future.isDone) runCatching { future.get().unbind(*boundUseCases.toTypedArray()) }
             }
             executor.shutdown()
         }
     }
 
-    LaunchedEffect(camera, fingerDetected) {
+    LaunchedEffect(camera, lensControls, fingerDetected) {
         val bound = camera ?: return@LaunchedEffect
         if (fingerDetected) delay(AE_SETTLE_MS)
         runCatching {
-            Camera2CameraControl.from(bound.cameraControl).setCaptureRequestOptions(
-                CaptureRequestOptions.Builder()
-                    .setCaptureRequestOption(CaptureRequest.CONTROL_AE_LOCK, fingerDetected)
-                    .setCaptureRequestOption(CaptureRequest.CONTROL_AWB_LOCK, fingerDetected)
-                    .build(),
-            )
+            Camera2CameraControl.from(bound.cameraControl)
+                .setCaptureRequestOptions(ppgCaptureRequestOptions(exposureLocked = fingerDetected, lens = lensControls))
         }
     }
 }
 
+private const val TAG = "PpgScreen"
 private const val AE_SETTLE_MS = 1_000L
+private const val PREVIEW_SIZE_DP = 60
+private val PREVIEW_RESOLUTION = Size(320, 240)
 private const val HIGH_HR_BREATHING_THRESHOLD_BPM = 90

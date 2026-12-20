@@ -62,6 +62,13 @@ object SleepScheduleMath {
         return LocalTime.ofSecondOfDay((((median + NOON_MIN) % DAY_MIN) * 60).toLong())
     }
 
+    /**
+     * The trigger time of the next system alarm clock, or null when this app set it itself (a medication reminder is
+     * not the user's wake-up alarm).
+     */
+    fun filterWakeAlarmTriggerMs(triggerTimeMs: Long?, creatorPackage: String?, ownPackage: String): Long? =
+        triggerTimeMs?.takeIf { creatorPackage != ownPackage }
+
     /** The next alarm as a wake time, if it rings between 04:00 and 10:00; otherwise it is not a wake-up alarm. */
     fun alarmWakeTime(alarmTriggerMs: Long?, zone: ZoneId): LocalTime? {
         val time = alarmTriggerMs?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalTime() } ?: return null
@@ -173,7 +180,13 @@ class SleepScheduleResolver @Inject constructor(
 
     private fun nextAlarmTriggerMs(): Long? =
         runCatching {
-            (context.getSystemService(Context.ALARM_SERVICE) as AlarmManager).nextAlarmClock?.triggerTime
+            val info = (context.getSystemService(Context.ALARM_SERVICE) as AlarmManager).nextAlarmClock
+                ?: return@runCatching null
+            SleepScheduleMath.filterWakeAlarmTriggerMs(
+                triggerTimeMs = info.triggerTime,
+                creatorPackage = info.showIntent?.creatorPackage,
+                ownPackage = context.packageName,
+            )
         }.getOrNull()
 
     companion object {

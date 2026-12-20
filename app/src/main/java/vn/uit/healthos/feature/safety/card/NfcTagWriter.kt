@@ -13,11 +13,14 @@ import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.IOException
+import java.net.InetAddress
 import java.net.URI
+import vn.uit.healthos.BuildConfig
 
 enum class NfcValidationError {
     MISSING_URL,
@@ -63,10 +66,22 @@ object NfcPayloadPolicy {
         "http://",
     )
 
+    /** Emergency card share URLs are always `{APP_URL}/e/{token}` (see the backend emergency SOS service). */
+    private const val EMERGENCY_PATH_PREFIX = "/e/"
+
+    /**
+     * Validates the emergency share URL before it is burned onto a physical tag.
+     *
+     * Always rejected: non-HTTP(S) schemes, embedded user-info (`https://trusted@evil/…`), loopback / emulator /
+     * unspecified hosts (a sticker read by a stranger's phone can never reach them), and paths outside `/e/{token}`.
+     * When [requirePublicHttps] is set (release builds), the URL must also be HTTPS on a dotted public host: single-label
+     * names (`minio`), RFC 1918, CGNAT, link-local and IPv6 unique-local literals are rejected.
+     */
     fun validateShareUrl(
         shareUrl: String?,
         expiresAtMs: Long?,
         nowMs: Long = System.currentTimeMillis(),
+        requirePublicHttps: Boolean = !BuildConfig.DEBUG,
     ): NfcValidationResult {
         val trimmed = shareUrl?.trim().orEmpty()
         if (trimmed.isEmpty()) return NfcValidationResult.Invalid(NfcValidationError.MISSING_URL)
@@ -78,11 +93,7 @@ object NfcPayloadPolicy {
         }
         val parsed = runCatching { URI(trimmed) }.getOrNull()
             ?: return NfcValidationResult.Invalid(NfcValidationError.INVALID_URL)
-        val scheme = parsed.scheme?.lowercase()
-        if (scheme != "https" && scheme != "http") {
-            return NfcValidationResult.Invalid(NfcValidationError.INVALID_URL)
-        }
-        if (parsed.host.isNullOrBlank()) {
+        if (!isAcceptableEndpoint(parsed, requirePublicHttps)) {
             return NfcValidationResult.Invalid(NfcValidationError.INVALID_URL)
         }
         val estimatedBytes = estimateNdefUriMessageBytes(trimmed)
@@ -96,7 +107,110 @@ object NfcPayloadPolicy {
         shareUrl: String?,
         expiresAtMs: Long?,
         nowMs: Long = System.currentTimeMillis(),
-    ): Boolean = validateShareUrl(shareUrl, expiresAtMs, nowMs) is NfcValidationResult.Valid
+        requirePublicHttps: Boolean = !BuildConfig.DEBUG,
+    ): Boolean = validateShareUrl(shareUrl, expiresAtMs, nowMs, requirePublicHttps) is NfcValidationResult.Valid
+
+    private fun isAcceptableEndpoint(uri: URI, requirePublicHttps: Boolean): Boolean {
+        if (uri.isOpaque) return false
+        val scheme = uri.scheme?.lowercase() ?: return false
+        if (scheme != "https" && (requirePublicHttps || scheme != "http")) return false
+        // A server-based authority is required: URI falls back to a registry authority (null host) for odd inputs.
+        val host = uri.host?.lowercase()?.trimEnd('.')
+        if (host.isNullOrEmpty()) return false
+        if (uri.rawUserInfo != null) return false
+        val rawPath = uri.rawPath.orEmpty()
+        if (!rawPath.startsWith(EMERGENCY_PATH_PREFIX) || rawPath.length <= EMERGENCY_PATH_PREFIX.length) return false
+
+        val classification = classifyHost(host) ?: return false
+        if (classification == HostClass.LOOPBACK_OR_UNSPECIFIED) return false
+        if (!requirePublicHttps) return true
+        return when (classification) {
+            HostClass.PUBLIC_IP -> true
+            HostClass.DNS_NAME -> host.contains('.')
+            else -> false
+        }
+    }
+
+    private enum class HostClass {
+        DNS_NAME,
+        PUBLIC_IP,
+        PRIVATE_IP,
+        LOOPBACK_OR_UNSPECIFIED,
+    }
+
+    /** Returns null when the host looks like an IP literal but is not a canonical one (e.g. `127.1`, `0x7f.0.0.1`). */
+    private fun classifyHost(host: String): HostClass? {
+        if (host == "localhost" || host.endsWith(".localhost")) return HostClass.LOOPBACK_OR_UNSPECIFIED
+        if (host.startsWith("[")) {
+            if (!host.endsWith("]")) return null
+            return classifyIpv6(host.substring(1, host.length - 1))
+        }
+        val lastLabel = host.substringAfterLast('.')
+        val looksNumeric = lastLabel.isNotEmpty() && (lastLabel.all { it.isDigit() } || lastLabel.startsWith("0x"))
+        if (!looksNumeric) return HostClass.DNS_NAME
+        val octets = parseCanonicalIpv4(host) ?: return null
+        return classifyIpv4(octets)
+    }
+
+    private fun parseCanonicalIpv4(host: String): IntArray? {
+        val parts = host.split('.')
+        if (parts.size != 4) return null
+        val octets = IntArray(4)
+        for ((index, part) in parts.withIndex()) {
+            if (part.isEmpty() || part.length > 3 || !part.all { it in '0'..'9' }) return null
+            if (part.length > 1 && part[0] == '0') return null
+            val value = part.toInt()
+            if (value > 255) return null
+            octets[index] = value
+        }
+        return octets
+    }
+
+    private fun classifyIpv4(o: IntArray): HostClass {
+        val a = o[0]
+        val b = o[1]
+        return when {
+            a == 0 || a == 127 -> HostClass.LOOPBACK_OR_UNSPECIFIED
+            // Android emulator host alias.
+            a == 10 && b == 0 && o[2] == 2 && o[3] == 2 -> HostClass.LOOPBACK_OR_UNSPECIFIED
+            a == 10 -> HostClass.PRIVATE_IP
+            a == 172 && b in 16..31 -> HostClass.PRIVATE_IP
+            a == 192 && b == 168 -> HostClass.PRIVATE_IP
+            a == 169 && b == 254 -> HostClass.PRIVATE_IP
+            a == 100 && b in 64..127 -> HostClass.PRIVATE_IP
+            a >= 224 -> HostClass.PRIVATE_IP
+            else -> HostClass.PUBLIC_IP
+        }
+    }
+
+    private fun classifyIpv6(literal: String): HostClass? {
+        if (literal.isEmpty() || literal.contains('%')) return null
+        if (!literal.all { it == ':' || it == '.' || it.isDigit() || it.lowercaseChar() in 'a'..'f' }) return null
+        // Safe: a validated IPv6 literal never triggers a DNS lookup.
+        val bytes = runCatching { InetAddress.getByName("[$literal]").address }.getOrNull() ?: return null
+        if (bytes.size == 4) return classifyIpv4(IntArray(4) { bytes[it].toInt() and 0xFF })
+        if (bytes.size != 16) return null
+        val words = IntArray(8) { ((bytes[it * 2].toInt() and 0xFF) shl 8) or (bytes[it * 2 + 1].toInt() and 0xFF) }
+        val firstSixZero = (0 until 6).all { words[it] == 0 }
+        val firstFiveZero = (0 until 5).all { words[it] == 0 }
+        if (firstSixZero && words[6] == 0 && (words[7] == 0 || words[7] == 1)) return HostClass.LOOPBACK_OR_UNSPECIFIED
+        if (firstFiveZero && words[5] == 0xFFFF) {
+            // IPv4-mapped: classify by the embedded IPv4 address.
+            return classifyIpv4(IntArray(4) { bytes[12 + it].toInt() and 0xFF })
+        }
+        if (firstSixZero) {
+            // Deprecated IPv4-compatible form (`::a.b.c.d`, e.g. `::7f00:1`):
+            // classify by the embedded IPv4 address as well.
+            return classifyIpv4(IntArray(4) { bytes[12 + it].toInt() and 0xFF })
+        }
+        val first = words[0]
+        return when {
+            first and 0xFFC0 == 0xFE80 -> HostClass.PRIVATE_IP
+            first and 0xFE00 == 0xFC00 -> HostClass.PRIVATE_IP
+            first and 0xFF00 == 0xFF00 -> HostClass.PRIVATE_IP
+            else -> HostClass.PUBLIC_IP
+        }
+    }
 
     fun checkWritableAndCapacity(
         isWritable: Boolean,
@@ -158,6 +272,8 @@ sealed interface NfcWriteResult {
  * same sticker whenever they rotate their emergency QR token.
  */
 object NfcTagWriter {
+    private const val TAG = "NfcTagWriter"
+
     const val READER_MODE_FLAGS: Int =
         NfcAdapter.FLAG_READER_NFC_A or
             NfcAdapter.FLAG_READER_NFC_B or
@@ -196,20 +312,43 @@ object NfcTagWriter {
             }
             val formatable = NdefFormatable.get(tag)
             if (formatable != null) {
-                return@withContext formatBlankTag(formatable, message, payloadBytes)
+                return@withContext formatBlankTag(tag, formatable, message, payloadBytes)
             }
-            NfcWriteResult.Failure(NfcWriteFailureReason.UnsupportedTag)
+            logFailure(NfcWriteFailureReason.UnsupportedTag, tag)
         } catch (e: CancellationException) {
             throw e
         } catch (_: TagLostException) {
             NfcWriteResult.Failure(NfcWriteFailureReason.TagLost)
-        } catch (_: FormatException) {
-            NfcWriteResult.Failure(NfcWriteFailureReason.UnsupportedTag)
-        } catch (_: IOException) {
-            NfcWriteResult.Failure(NfcWriteFailureReason.IoError)
-        } catch (_: SecurityException) {
-            NfcWriteResult.Failure(NfcWriteFailureReason.IoError)
+        } catch (e: FormatException) {
+            logFailure(NfcWriteFailureReason.UnsupportedTag, tag, e)
+        } catch (e: IOException) {
+            logFailure(NfcWriteFailureReason.IoError, tag, e)
+        } catch (e: RuntimeException) {
+            // Binder/tech calls surface SecurityException ("tag out of date"), IllegalStateException
+            // (connect while closed) and similar; never let them crash the reader-mode callback.
+            logFailure(NfcWriteFailureReason.IoError, tag, e)
         }
+    }
+
+    /**
+     * Maps a failure raised by `NdefFormatable` (connect/format). Losing the RF field mid-format must stay
+     * [NfcWriteFailureReason.TagLost]; every other I/O or format error means the chip refused NDEF formatting
+     * (bank/student cards, locked or proprietary tags).
+     */
+    internal fun classifyFormatFailure(error: Exception): NfcWriteFailureReason = when (error) {
+        is TagLostException -> NfcWriteFailureReason.TagLost
+        is IOException, is FormatException -> NfcWriteFailureReason.UnsupportedTag
+        else -> NfcWriteFailureReason.IoError
+    }
+
+    private fun logFailure(
+        reason: NfcWriteFailureReason,
+        tag: Tag,
+        error: Throwable? = null,
+    ): NfcWriteResult.Failure {
+        val techs = runCatching { tag.techList.joinToString() }.getOrDefault("?")
+        Log.w(TAG, "NFC write failed ($reason): techs=$techs", error)
+        return NfcWriteResult.Failure(reason)
     }
 
     private fun writeToNdef(
@@ -248,6 +387,7 @@ object NfcTagWriter {
     }
 
     private fun formatBlankTag(
+        tag: Tag,
         formatable: NdefFormatable,
         message: NdefMessage,
         payloadBytes: Int,
@@ -257,6 +397,13 @@ object NfcTagWriter {
             // Never call formatReadOnly(): tag stays rewritable for future emergency QR token rotations.
             formatable.format(message)
             return NfcWriteResult.Success(bytesWritten = payloadBytes, formattedBlankTag = true)
+        } catch (e: TagLostException) {
+            // TagLostException extends IOException: rethrow so it is reported as TagLost, not UnsupportedTag.
+            throw e
+        } catch (e: IOException) {
+            return logFailure(classifyFormatFailure(e), tag, e)
+        } catch (e: FormatException) {
+            return logFailure(classifyFormatFailure(e), tag, e)
         } finally {
             runCatching { formatable.close() }
         }

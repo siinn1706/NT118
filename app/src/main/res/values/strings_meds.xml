@@ -35,4 +35,5 @@
     <string name="meds_ocr_image_unreadable">Không đọc được ảnh này. Vui lòng chọn ảnh khác hoặc chụp lại.</string>
     <string name="meds_ocr_capture_failed">Không chụp được ảnh. Hãy thử lại hoặc chọn ảnh từ thư viện.</string>
     <string name="meds_ocr_failed">Quét nhãn thuốc thất bại. Bạn có thể thử lại hoặc nhập thủ công.</string>
+    <string name="meds_form_drops">Thuốc nhỏ</string>
 </resources>

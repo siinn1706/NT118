@@ -3,7 +3,9 @@ package vn.uit.healthos.feature.safety
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -37,9 +39,17 @@ class SafetyBootReceiver : BroadcastReceiver() {
                 if (safetyPreferences.current().fallDetectionEnabled) {
                     FallDetectionService.start(appContext, withLocation = false)
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Could not restore fall detection after boot", e)
             } finally {
                 pendingResult.finish()
             }
         }
+    }
+
+    private companion object {
+        const val TAG = "SafetyBootReceiver"
     }
 }

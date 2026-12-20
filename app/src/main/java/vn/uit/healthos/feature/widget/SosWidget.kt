@@ -1,7 +1,6 @@
 package vn.uit.healthos.feature.widget
 
 import android.content.Context
-import android.content.Intent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -114,7 +113,7 @@ private fun SosButtonOnly() {
 @Composable
 private fun SosWide(status: String) {
     val context = LocalContext.current
-    val cardIntent = Intent(context, EmergencyCardActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    val cardIntent = EmergencyCardActivity.openIntent(context)
     GlassPanel(onClick = null, padding = 10.dp) {
         Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = GlanceModifier.defaultWeight()) {

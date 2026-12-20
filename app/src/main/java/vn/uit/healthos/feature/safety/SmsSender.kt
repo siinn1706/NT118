@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.telephony.SmsManager
 import android.telephony.SubscriptionManager
+import android.telephony.TelephonyManager
 import android.util.Log
 import androidx.core.content.ContextCompat
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -69,11 +70,20 @@ object SosSmsFormatter {
     }
 }
 
-data class SmsLaunchResult(val launch: SmsLaunch, val partCount: Int = 0)
+/** Outcome of handing an SOS SMS to the radio; [subId] is the subscription that accepted it, when known. */
+data class SmsLaunchResult(
+    val launch: SmsLaunch,
+    val partCount: Int = 0,
+    val subId: Int = SubscriptionManager.INVALID_SUBSCRIPTION_ID,
+)
 
 /**
  * Hands an SOS SMS to the radio. Each part carries explicit sent/delivered PendingIntents addressed to
  * [SosEventReceiver], which records the real per-part outcome on the SOS event.
+ *
+ * On Dual-SIM phones the voice/SMS SIM is preferred over a data-only eSIM; if the radio rejects the hand-off
+ * synchronously the next active SIM is tried, and [SosController] retries once on the other SIM when the
+ * radio later reports a no-service / radio-off / generic failure.
  */
 @Singleton
 class SmsSender @Inject constructor(
@@ -84,73 +94,175 @@ class SmsSender @Inject constructor(
         Manifest.permission.SEND_SMS,
     ) == PackageManager.PERMISSION_GRANTED
 
+    /**
+     * Sends [message] to [phone]. [attempt] tags the report intents so reports from an abandoned attempt are
+     * ignored; [onlySubId] pins the subscription (used for the one-shot failover to the other SIM).
+     */
     fun send(
         eventId: String,
         phone: String,
         message: String,
         onParts: (Int) -> Unit = {},
+        attempt: Int = 0,
+        onlySubId: Int? = null,
     ): SmsLaunchResult {
         if (!hasPermission()) return SmsLaunchResult(SmsLaunch.NO_PERMISSION)
         val cleaned = phone.trim()
         val phoneKey = SosEvents.phoneKey(cleaned)
         if (phoneKey.isEmpty()) return SmsLaunchResult(SmsLaunch.INVALID_NUMBER)
-        return try {
-            val manager = smsManager() ?: return SmsLaunchResult(SmsLaunch.ERROR)
-            val parts = divideForSending(manager, message)
-            if (parts.isEmpty()) return SmsLaunchResult(SmsLaunch.ERROR)
-            val sent = ArrayList<PendingIntent>(parts.size)
-            val delivered = ArrayList<PendingIntent>(parts.size)
-            parts.indices.forEach { part ->
-                sent += SosEventReceiver.smsReportIntent(context, SosEventReceiver.ACTION_SMS_SENT, eventId, phoneKey, part)
-                delivered += SosEventReceiver.smsReportIntent(
-                    context,
-                    SosEventReceiver.ACTION_SMS_DELIVERED,
-                    eventId,
-                    phoneKey,
-                    part,
-                )
-            }
-            onParts(parts.size)
-            manager.sendMultipartTextMessage(cleaned, null, parts, sent, delivered)
-            SmsLaunchResult(SmsLaunch.QUEUED, parts.size)
-        } catch (e: SecurityException) {
-            Log.w(TAG, "SMS permission rejected by telephony", e)
-            SmsLaunchResult(SmsLaunch.NO_PERMISSION)
-        } catch (e: IllegalArgumentException) {
-            Log.w(TAG, "SMS rejected for invalid destination", e)
-            SmsLaunchResult(SmsLaunch.INVALID_NUMBER)
-        } catch (e: RuntimeException) {
-            Log.w(TAG, "SMS could not be handed to the radio", e)
-            SmsLaunchResult(SmsLaunch.ERROR)
+        val subIds = when {
+            onlySubId != null -> listOf(onlySubId)
+            else -> candidateSubscriptionIds().ifEmpty { listOf(SubscriptionManager.INVALID_SUBSCRIPTION_ID) }
         }
+        for (subId in subIds) {
+            try {
+                return sendOnSubscription(subId, eventId, cleaned, phoneKey, message, attempt, onParts)
+                    ?: continue
+            } catch (e: SecurityException) {
+                Log.w(TAG, "SMS permission rejected by telephony", e)
+                return SmsLaunchResult(SmsLaunch.NO_PERMISSION)
+            } catch (e: IllegalArgumentException) {
+                Log.w(TAG, "SMS rejected for invalid destination", e)
+                return SmsLaunchResult(SmsLaunch.INVALID_NUMBER)
+            } catch (e: RuntimeException) {
+                Log.w(TAG, "SMS could not be handed to the radio on subscription $subId", e)
+            }
+        }
+        return SmsLaunchResult(SmsLaunch.ERROR)
     }
 
-    private fun smsManager(): SmsManager? {
-        val subId = resolveSmsSubscriptionId(
-            defaultSmsSubId = SmsManager.getDefaultSmsSubscriptionId(),
-            defaultVoiceSubId = SubscriptionManager.getDefaultVoiceSubscriptionId(),
-            defaultDataSubId = SubscriptionManager.getDefaultDataSubscriptionId(),
-            defaultSubId = SubscriptionManager.getDefaultSubscriptionId(),
-        )
+    /** The other active SIM to retry on after [failedSubId] reported a send failure, if there is one. */
+    fun alternateSubscriptionId(failedSubId: Int): Int? =
+        alternateSubscriptionId(candidateSubscriptionIds(), failedSubId)
+
+    /** Returns null when no SmsManager exists for [subId], so the caller moves on to the next SIM. */
+    private fun sendOnSubscription(
+        subId: Int,
+        eventId: String,
+        destination: String,
+        phoneKey: String,
+        message: String,
+        attempt: Int,
+        onParts: (Int) -> Unit,
+    ): SmsLaunchResult? {
+        val manager = smsManager(subId) ?: return null
+        val parts = divideForSending(manager, message)
+        if (parts.isEmpty()) return SmsLaunchResult(SmsLaunch.ERROR)
+        val sent = ArrayList<PendingIntent>(parts.size)
+        val delivered = ArrayList<PendingIntent>(parts.size)
+        parts.indices.forEach { part ->
+            sent += SosEventReceiver.smsReportIntent(
+                context,
+                SosEventReceiver.ACTION_SMS_SENT,
+                eventId,
+                phoneKey,
+                part,
+                attempt = attempt,
+                subId = subId,
+            )
+            delivered += SosEventReceiver.smsReportIntent(
+                context,
+                SosEventReceiver.ACTION_SMS_DELIVERED,
+                eventId,
+                phoneKey,
+                part,
+                attempt = attempt,
+                subId = subId,
+            )
+        }
+        // Recorded before the hand-off so a fast sent report always finds the part count.
+        onParts(parts.size)
+        manager.sendMultipartTextMessage(destination, null, parts, sent, delivered)
+        return SmsLaunchResult(SmsLaunch.QUEUED, parts.size, subId)
+    }
+
+    private fun candidateSubscriptionIds(): List<Int> = candidateSmsSubscriptionIds(
+        defaultSmsSubId = SmsManager.getDefaultSmsSubscriptionId(),
+        defaultVoiceSubId = SubscriptionManager.getDefaultVoiceSubscriptionId(),
+        defaultDataSubId = SubscriptionManager.getDefaultDataSubscriptionId(),
+        defaultSubId = SubscriptionManager.getDefaultSubscriptionId(),
+        activeSubIds = activeSubscriptionIds(),
+    )
+
+    /**
+     * Subscription ids of the SIM slots, read without READ_PHONE_STATE: the slot count needs API 30
+     * (`activeModemCount`), the static per-slot lookup needs API 34, and older releases use the
+     * per-slot list, which some OEM builds still guard, hence the defensive wrapping.
+     */
+    private fun activeSubscriptionIds(): List<Int> {
+        val slotCount = slotCount()
+        val ids = ArrayList<Int>(slotCount)
+        for (slot in 0 until slotCount) {
+            val id = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                runCatching { SubscriptionManager.getSubscriptionId(slot) }.getOrNull()
+            } else {
+                runCatching {
+                    @Suppress("DEPRECATION")
+                    context.getSystemService(SubscriptionManager::class.java)
+                        ?.getSubscriptionIds(slot)
+                        ?.firstOrNull()
+                }.getOrNull()
+            }
+            if (id != null && id != SubscriptionManager.INVALID_SUBSCRIPTION_ID && id >= 0) ids += id
+        }
+        return ids
+    }
+
+    private fun slotCount(): Int {
+        val telephony = context.getSystemService(TelephonyManager::class.java) ?: return DEFAULT_SLOT_COUNT
+        val count = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching { telephony.activeModemCount }.getOrNull()
+        } else {
+            null
+        }
+        return (count ?: DEFAULT_SLOT_COUNT).coerceIn(0, MAX_SLOT_COUNT)
+    }
+
+    private fun smsManager(subId: Int): SmsManager? {
+        val hasSub = subId != SubscriptionManager.INVALID_SUBSCRIPTION_ID
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val base = context.getSystemService(SmsManager::class.java) ?: return null
-            if (subId != SubscriptionManager.INVALID_SUBSCRIPTION_ID) {
-                base.createForSubscriptionId(subId)
-            } else {
-                base
-            }
+            if (hasSub) base.createForSubscriptionId(subId) else base
         } else {
             @Suppress("DEPRECATION")
-            if (subId != SubscriptionManager.INVALID_SUBSCRIPTION_ID) {
-                SmsManager.getSmsManagerForSubscriptionId(subId)
-            } else {
-                SmsManager.getDefault()
-            }
+            if (hasSub) SmsManager.getSmsManagerForSubscriptionId(subId) else SmsManager.getDefault()
         }
     }
 
     internal companion object {
         const val TAG = "SmsSender"
+
+        /** At most the primary SIM and one alternate are tried for an emergency SMS. */
+        const val MAX_SMS_SUBSCRIPTIONS = 2
+
+        /** Slots probed when the modem count cannot be read (API 29): covers single and Dual-SIM phones. */
+        private const val DEFAULT_SLOT_COUNT = 2
+        private const val MAX_SLOT_COUNT = 4
+
+        /**
+         * Orders the subscriptions an emergency SMS should try: the default SMS SIM, the default voice SIM, any
+         * active SIM that is not the default data SIM (a data-only travel eSIM often cannot send SMS), the
+         * generic default, and only then the data SIM. Invalid and duplicate ids are dropped.
+         */
+        fun candidateSmsSubscriptionIds(
+            defaultSmsSubId: Int,
+            defaultVoiceSubId: Int,
+            defaultDataSubId: Int,
+            defaultSubId: Int,
+            activeSubIds: List<Int> = emptyList(),
+            invalidSubId: Int = SubscriptionManager.INVALID_SUBSCRIPTION_ID,
+        ): List<Int> = sequence {
+            yield(defaultSmsSubId)
+            yield(defaultVoiceSubId)
+            yieldAll(activeSubIds.filter { it != defaultDataSubId })
+            yield(defaultSubId)
+            yield(defaultDataSubId)
+            yieldAll(activeSubIds)
+        }
+            .filter { it != invalidSubId && it >= 0 }
+            .distinct()
+            .take(MAX_SMS_SUBSCRIPTIONS)
+            .toList()
 
         /**
          * Resolves a concrete subscription id when Dual-SIM is set to "Ask every time"
@@ -163,10 +275,29 @@ class SmsSender @Inject constructor(
             defaultSubId: Int,
             activeSubIds: List<Int> = emptyList(),
             invalidSubId: Int = SubscriptionManager.INVALID_SUBSCRIPTION_ID,
-        ): Int = sequenceOf(defaultSmsSubId, defaultVoiceSubId, defaultDataSubId, defaultSubId)
-            .plus(activeSubIds.asSequence())
-            .firstOrNull { it != invalidSubId && it >= 0 }
-            ?: invalidSubId
+        ): Int = candidateSmsSubscriptionIds(
+            defaultSmsSubId,
+            defaultVoiceSubId,
+            defaultDataSubId,
+            defaultSubId,
+            activeSubIds,
+            invalidSubId,
+        ).firstOrNull() ?: invalidSubId
+
+        /** The first candidate other than [failedSubId]; none when the failed send used the platform default. */
+        fun alternateSubscriptionId(
+            candidates: List<Int>,
+            failedSubId: Int,
+            invalidSubId: Int = SubscriptionManager.INVALID_SUBSCRIPTION_ID,
+        ): Int? {
+            if (failedSubId == invalidSubId || failedSubId < 0) return null
+            return candidates.firstOrNull { it != failedSubId }
+        }
+
+        /** Sent-report codes that mean "this SIM could not reach the network", worth one retry on the other SIM. */
+        fun isFailoverResultCode(resultCode: Int): Boolean = resultCode == SmsManager.RESULT_ERROR_NO_SERVICE ||
+            resultCode == SmsManager.RESULT_ERROR_RADIO_OFF ||
+            resultCode == SmsManager.RESULT_ERROR_GENERIC_FAILURE
 
         /**
          * Some SIMs make [SmsManager.divideMessage] read the SIM group id, which needs READ_PHONE_STATE;

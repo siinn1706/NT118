@@ -16,5 +16,7 @@ object SafetyCleanupModule {
         override suspend fun clear() = controller.clearUserData()
 
         override suspend fun clearForAccountSwitch() = controller.clearUserData(accountSwitch = true)
+
+        override suspend fun onSessionEnded() = controller.onSessionEnded()
     }
 }

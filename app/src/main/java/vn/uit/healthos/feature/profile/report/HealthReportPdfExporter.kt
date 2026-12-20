@@ -336,7 +336,9 @@ class HealthReportPdfExporter internal constructor(
                     period = period.apiValue,
                     sections = ReportExportRequestBody.DEFAULT_SECTIONS,
                     locale = "vi",
-                    includeSensitive = false,
+                    // A deliberate one-tap clinical export must carry the same emergency
+                    // profile and medication data as the offline renderer.
+                    includeSensitive = true,
                 ),
             ).data
         }

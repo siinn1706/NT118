@@ -368,10 +368,10 @@
     <!-- Camera Heart Rate (PPG) -->
     <string name="ppg_guide_title">Đặt ngón tay lên camera sau</string>
     <string name="ppg_guide_step_1">1. Ngồi yên, thả lỏng tay trong 1 phút trước khi đo.</string>
-    <string name="ppg_guide_step_2">2. Đặt nhẹ đầu ngón trỏ che kín ống kính chính và đèn flash ở mặt sau.</string>
-    <string name="ppg_guide_step_3">3. Giữ yên trong 20 giây (tự dừng sau tối đa 30 giây để tránh nóng đèn).</string>
+    <string name="ppg_guide_step_2">2. Đặt nhẹ đầu ngón trỏ che kín ống kính chính ở mặt sau (ống kính lớn nhất). Trên máy có cụm camera nằm ngang như Pixel, chỉ cần để đèn flash chiếu vào mép ngón tay, không cần che cả đèn flash.</string>
+    <string name="ppg_guide_step_3">3. Giữ yên trong 20 giây kể từ khi vòng xem trước chuyển đỏ đều (tự dừng sau tối đa 35 giây đo để tránh nóng đèn).</string>
     <string name="ppg_start_action">Bắt đầu đo (20 giây)</string>
-    <string name="ppg_status_no_finger">Đặt ngón tay che kín camera sau và đèn flash</string>
+    <string name="ppg_status_no_finger">Đặt đầu ngón tay che kín ống kính chính</string>
     <string name="ppg_status_collecting">Đang thu tín hiệu mạch đập…</string>
     <string name="ppg_status_reposition">Đặt lại ngón tay nhẹ hơn và giữ yên</string>
     <string name="ppg_status_good">Tín hiệu ổn định — giữ nguyên ngón tay</string>

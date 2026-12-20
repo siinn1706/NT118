@@ -272,6 +272,125 @@ class MedLabelParserTest {
     }
 
     @Test
+    fun `meal offset hours do not become dose times and periods still apply`() {
+        val result = MedLabelParser.parse("Omeprazol 20mg\nNgày uống 2 lần sáng tối, uống trước ăn 1h")
+        assertEquals("Omeprazol", result.name)
+        assertEquals(listOf("08:00", "20:00"), result.doseTimes)
+        assertTrue(result.instructions.contains("trước ăn 1h", ignoreCase = true))
+    }
+
+    @Test
+    fun `bare meal offset yields no alarm`() {
+        val result = MedLabelParser.parse("Gliclazide 30mg\nUống trước ăn 2h")
+        assertFalse(result.doseTimes.contains("02:00"))
+        assertTrue(result.doseTimes.isEmpty())
+    }
+
+    @Test
+    fun `Vietnamese dosing interval maps to three daily doses`() {
+        val result = MedLabelParser.parse("Cefuroxim 500mg\nCách 8h uống 1 viên")
+        assertEquals("Cefuroxim", result.name)
+        assertEquals(listOf("08:00", "13:00", "20:00"), result.doseTimes)
+    }
+
+    @Test
+    fun `English every N hours and q-hour abbreviations map to daily doses`() {
+        val every = MedLabelParser.parse("Amoxicillin 500 mg\nTake 1 tablet every 8 hours")
+        assertEquals(listOf("08:00", "13:00", "20:00"), every.doseTimes)
+
+        val q12 = MedLabelParser.parse("Ciprofloxacin 500mg\n1 tablet q12h")
+        assertEquals(listOf("08:00", "20:00"), q12.doseTimes)
+
+        val sixHourly = MedLabelParser.parse("Ibuprofen 400mg\nMỗi 6 giờ uống 1 viên")
+        assertEquals(listOf("08:00", "12:00", "17:00", "21:00"), sixHourly.doseTimes)
+    }
+
+    @Test
+    fun `as-needed interval keeps the instruction but schedules nothing`() {
+        val result = MedLabelParser.parse("Paracetamol 500mg\nMỗi 6h uống 1 viên khi sốt")
+        assertEquals("Paracetamol", result.name)
+        assertTrue(result.doseTimes.isEmpty())
+        assertTrue(result.instructions, result.instructions.contains("Mỗi 6h uống 1 viên khi sốt"))
+    }
+
+    @Test
+    fun `interval range and duration phrases never become clock times`() {
+        val range = MedLabelParser.parse("Paracetamol 500mg\nCách 4h - 6h uống 1 viên")
+        assertTrue(range.doseTimes.isEmpty())
+
+        val duration = MedLabelParser.parse("Nifedipin 20mg\nTác dụng kéo dài 12h")
+        assertTrue(duration.doseTimes.isEmpty())
+    }
+
+    @Test
+    fun `eye drops are recognised as drops with percentage strength`() {
+        val result = MedLabelParser.parse("LOTEPREDNOL 0,5%\nNhỏ mắt 4 lần/ngày")
+        assertEquals("LOTEPREDNOL", result.name)
+        assertEquals("0,5%", result.strength)
+        assertEquals("drops", result.form)
+        assertEquals(listOf("08:00", "12:00", "17:00", "21:00"), result.doseTimes)
+    }
+
+    @Test
+    fun `English ear drops and topical cream map to drops and other`() {
+        assertEquals("drops", MedLabelParser.parse("Ciprodex\nEar drops 2 times daily").form)
+        assertEquals("other", MedLabelParser.parse("Fucidin 2%\nKem bôi da").form)
+    }
+
+    @Test
+    fun `merged prescription row yields the drug name`() {
+        val result = MedLabelParser.parse("1. Amoxicillin 500mg - Ngày uống 2 lần, mỗi lần 1 viên")
+        assertEquals("Amoxicillin", result.name)
+        assertEquals("500mg", result.strength)
+        assertEquals(listOf("08:00", "20:00"), result.doseTimes)
+
+        val bid = MedLabelParser.parse("Cefuroxim 500mg BID")
+        assertEquals("Cefuroxim", bid.name)
+        assertEquals(listOf("08:00", "20:00"), bid.doseTimes)
+    }
+
+    @Test
+    fun `Rx and dosage form headers are stripped from the drug name`() {
+        val rx = MedLabelParser.parse("Rx Thuốc kê đơn Amoxicillin 500mg")
+        assertEquals("Amoxicillin", rx.name)
+        assertEquals("500mg", rx.strength)
+
+        val coated = MedLabelParser.parse("Viên nén bao phim Paracetamol 500mg")
+        assertEquals("Paracetamol", coated.name)
+        assertEquals("tablet", coated.form)
+    }
+
+    @Test
+    fun `demographic lines and print stamps lose to a drug without strength`() {
+        val raw = """
+            Tuổi: 42
+            Ngày kê: 18/12/2026 14:35
+            1. Smecta
+            Ngày uống 2 lần
+        """.trimIndent()
+
+        val result = MedLabelParser.parse(raw)
+        assertEquals("Smecta", result.name)
+        assertEquals(listOf("08:00", "20:00"), result.doseTimes)
+    }
+
+    @Test
+    fun `date time stamp on an unlabelled line is not a dose time`() {
+        val result = MedLabelParser.parse("Smecta\nNgày uống 2 lần\nCấp ngày 18/12/2026 14:35")
+        assertEquals(listOf("08:00", "20:00"), result.doseTimes)
+    }
+
+    @Test
+    fun `explicit clock times with ranges and minutes still parse`() {
+        assertEquals(
+            listOf("08:30", "20:00"),
+            MedLabelParser.parse("Paracetamol 500mg\nUống lúc 8h30 và 20h").doseTimes,
+        )
+        assertEquals(listOf("08:00", "20:00"), MedLabelParser.parse("Metformin 500mg\nUống 8h - 20h").doseTimes)
+        assertEquals(listOf("07:00", "19:00"), MedLabelParser.parse("Amlodipin 5mg\nSáng 7h, tối 19h").doseTimes)
+    }
+
+    @Test
     fun `foldVietnamese strips diacritics including d with stroke`() {
         assertEquals("don thuoc vien nang cung duoc si", MedLabelParser.foldVietnamese("Đơn thuốc Viên nang cứng Dược sĩ"))
     }

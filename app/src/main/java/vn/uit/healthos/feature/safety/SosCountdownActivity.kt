@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.delay
+import vn.uit.healthos.MainActivity
 import vn.uit.healthos.R
 import vn.uit.healthos.core.designsystem.component.BentoCard
 import vn.uit.healthos.core.designsystem.component.PrimaryButton
@@ -89,6 +90,7 @@ class SosCountdownActivity : ComponentActivity() {
                     event = event,
                     onCancel = sosController::cancel,
                     onSendNow = sosController::sendNow,
+                    onMinimize = ::minimizeToApp,
                     onClose = { finish() },
                 )
             }
@@ -99,6 +101,20 @@ class SosCountdownActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleIntent(intent)
+    }
+
+    /**
+     * Leaves the dispatch running (it belongs to [SosController] and its foreground service) and returns to the
+     * app's own task. When the device is locked, MainActivity opens behind the keyguard and nothing is revealed.
+     */
+    private fun minimizeToApp() {
+        runCatching {
+            startActivity(
+                Intent(this, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            )
+        }
+        finish()
     }
 
     /** Arms a manual SOS when asked to (never when relaunched from Recents), then hosts any active SOS. */
@@ -134,6 +150,7 @@ private fun SosCountdownContent(
     event: SosEvent?,
     onCancel: (String) -> Unit,
     onSendNow: (String) -> Unit,
+    onMinimize: () -> Unit,
     onClose: () -> Unit,
 ) {
     if (event == null || event.phase == SosPhase.CANCELLED) {
@@ -141,11 +158,12 @@ private fun SosCountdownContent(
         return
     }
 
-    BackHandler(enabled = event.phase == SosPhase.COUNTDOWN || event.phase == SosPhase.DISPATCHING) {
-        if (event.phase == SosPhase.COUNTDOWN) {
-            onCancel(event.id)
+    BackHandler {
+        when (sosBackAction(event.phase)) {
+            SosBackAction.CancelCountdown -> onCancel(event.id)
+            SosBackAction.Minimize -> onMinimize()
+            SosBackAction.Close -> onClose()
         }
-        // During DISPATCHING, ignore accidental back gestures until dispatch completes.
     }
 
     val view = LocalView.current
@@ -198,6 +216,17 @@ private fun SosCountdownContent(
                         modifier = Modifier.semantics { heading() },
                     )
                     DispatchDetails(event)
+                    Text(
+                        text = stringResource(R.string.safety_sos_minimize_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                    SecondaryButton(
+                        text = stringResource(R.string.safety_sos_minimize_action),
+                        onClick = onMinimize,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
 
                 SosPhase.DONE, SosPhase.CANCELLED -> {
@@ -253,6 +282,24 @@ private fun SosCountdownContent(
             }
         }
     }
+}
+
+/** What the system Back gesture does on the SOS screen. */
+internal enum class SosBackAction {
+    /** Back during the countdown is the same as "I'm OK": it cancels the SOS. */
+    CancelCountdown,
+
+    /** Back while sending returns to the app; the dispatch keeps running in its foreground service. */
+    Minimize,
+
+    /** Back on the result screen just closes it. */
+    Close,
+}
+
+internal fun sosBackAction(phase: SosPhase): SosBackAction = when (phase) {
+    SosPhase.COUNTDOWN -> SosBackAction.CancelCountdown
+    SosPhase.DISPATCHING -> SosBackAction.Minimize
+    SosPhase.DONE, SosPhase.CANCELLED -> SosBackAction.Close
 }
 
 @Composable

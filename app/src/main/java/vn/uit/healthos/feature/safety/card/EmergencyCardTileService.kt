@@ -1,7 +1,6 @@
 package vn.uit.healthos.feature.safety.card
 
 import android.app.PendingIntent
-import android.content.Intent
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import androidx.core.service.quicksettings.PendingIntentActivityWrapper
@@ -66,10 +65,7 @@ class EmergencyCardTileService : TileService() {
 
     private fun openCard(allowLocked: Boolean) {
         val launchCard = Runnable {
-            val intent = Intent(this, EmergencyCardActivity::class.java).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                putExtra(EmergencyCardActivity.EXTRA_SHOW_WHEN_LOCKED, allowLocked)
-            }
+            val intent = EmergencyCardActivity.openIntent(this, showWhenLocked = allowLocked)
             val wrapper = PendingIntentActivityWrapper(
                 this,
                 7010,

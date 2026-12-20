@@ -497,7 +497,9 @@ fun AppNavHost(
 /**
  * Navigates a pending deep link cleanly:
  * - Top-level tabs switch via `HomeRoute` with `saveState` (only when leaving another tab).
- * - Pushed screens (`PpgRoute`, `SafetyRoute`) push directly with `launchSingleTop` and NEVER use `saveState`/`restoreState`.
+ * - Pushed screens (`PpgRoute`, `SafetyRoute`) pop back to `HomeRoute` first (saving the tab only when leaving one), then
+ *   push with `launchSingleTop` and never `restoreState`, so opening one shortcut after another still returns to Home
+ *   on Back instead of to the previous shortcut's screen.
  * - Child destinations (`SnapDestination`, `MedPlanFormDestination`) guarantee their parent tab (`MealsRoute` /
  *   `MedsRoute`) is on the back stack before pushing, preventing `getBackStackEntry` crashes (`[RT#6]`).
  */
@@ -514,6 +516,7 @@ private fun navigatePendingRoute(navController: NavController, target: Any) {
         }
         PendingNavKind.PUSHED_SCREEN -> {
             navController.navigate(target) {
+                popUpTo(HomeRoute) { saveState = currentOnTab }
                 launchSingleTop = true
             }
         }
@@ -577,7 +580,9 @@ private fun SharedImageDestinationDialog(
             model = imageFile,
             contentDescription = stringResource(R.string.share_target_preview_cd),
             contentScale = ContentScale.Crop,
+            alignment = Alignment.Center,
             modifier = Modifier
+                .padding(top = 4.dp)
                 .fillMaxWidth()
                 .height(128.dp)
                 .clip(RoundedCornerShape(16.dp)),

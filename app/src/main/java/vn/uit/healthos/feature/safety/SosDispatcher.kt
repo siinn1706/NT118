@@ -96,13 +96,7 @@ class SosDispatcher internal constructor(
         }
 
         val snapshot = event.dispatchSnapshot ?: SosDispatchSnapshot()
-        val smsText = SosSmsFormatter.formatMessage(
-            userName = snapshot.userName,
-            trigger = event.trigger.apiValue,
-            occurredAt = Instant.ofEpochMilli(event.armedAtMs),
-            location = event.location,
-            cardUrl = snapshot.shareUrl,
-        )
+        val smsText = smsTextFor(event)
 
         sendSms(eventId, snapshot.contacts, smsText)
 
@@ -179,6 +173,18 @@ class SosDispatcher internal constructor(
         const val TAG = "SosDispatcher"
         const val LOCATION_TIMEOUT_MS = 10_000L
         const val IMMEDIATE_FLUSH_TIMEOUT_MS = 10_000L
+
+        /** The SOS SMS body for [event]; also used to resend the same text on the other SIM. */
+        fun smsTextFor(event: SosEvent): String {
+            val snapshot = event.dispatchSnapshot ?: SosDispatchSnapshot()
+            return SosSmsFormatter.formatMessage(
+                userName = snapshot.userName,
+                trigger = event.trigger.apiValue,
+                occurredAt = Instant.ofEpochMilli(event.armedAtMs),
+                location = event.location,
+                cardUrl = snapshot.shareUrl,
+            )
+        }
 
         /** Cached profile contacts; before any profile was cached, the emergency card's primary contact. */
         fun offlineContacts(

@@ -112,11 +112,16 @@ class HomeRepository internal constructor(
             vitalsRes is ApiResult.Success
 
         if (anySuccess) {
+            // A summary describes one calendar day. When today's summary failed, yesterday's cached one must not be
+            // carried forward under today's timestamp; null lets the UI show its loading/empty state instead.
+            val existingSummaryIsToday = existing?.let {
+                Instant.ofEpochMilli(it.updatedAtMs).atZone(zone).toLocalDate() == today
+            } == true
             cacheDao.upsert(
                 DashboardCacheEntity(
                     summaryJson = (summaryRes as? ApiResult.Success)?.data
                         ?.let { json.encodeToString(DashboardSummaryDto.serializer(), it) }
-                        ?: existing?.summaryJson,
+                        ?: existing?.summaryJson?.takeIf { existingSummaryIsToday },
                     // The coach replaced the dashboard advice on mobile; the column stays only for the stored schema.
                     aiAdviceJson = null,
                     exercisesJson = (exercisesRes as? ApiResult.Success)?.data

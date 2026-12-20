@@ -1,0 +1,690 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HealthOS Mobile — So sánh 3 hướng Logo vui nhộn (Vital Bloom)</title>
+  <style>
+    :root {
+      --bg-page: #F2F2F7;
+      --bg-mesh-1: rgba(20, 184, 166, 0.14);
+      --bg-mesh-2: rgba(244, 63, 94, 0.10);
+      --bg-mesh-3: rgba(245, 158, 11, 0.10);
+      --surface-card: rgba(255, 255, 255, 0.86);
+      --surface-subtle: #F4FAF7;
+      --surface-phone: linear-gradient(150deg, #E6F8F4 0%, #F4FAF7 52%, #FFF1F4 100%);
+      --border: rgba(13, 110, 103, 0.14);
+      --text-primary: #1C1C1E;
+      --text-secondary: #525B5A;
+      --text-muted: #76817F;
+      --accent: #0D6E67;
+      --accent-soft: #D3F5EE;
+      --accent-ink: #053B36;
+      --shadow-card: 0 14px 36px rgba(13, 110, 103, 0.08);
+      --shadow-icon: 0 12px 28px rgba(4, 32, 28, 0.14);
+      --icon-radius: 22%;
+    }
+
+    body[data-theme="dark"] {
+      --bg-page: #0B1211;
+      --bg-mesh-1: rgba(45, 212, 191, 0.14);
+      --bg-mesh-2: rgba(251, 113, 133, 0.12);
+      --bg-mesh-3: rgba(251, 191, 36, 0.08);
+      --surface-card: rgba(28, 28, 30, 0.88);
+      --surface-subtle: #141E1D;
+      --surface-phone: linear-gradient(150deg, #0D2624 0%, #111817 55%, #23141B 100%);
+      --border: rgba(94, 234, 212, 0.16);
+      --text-primary: #F5F5F7;
+      --text-secondary: #B7C7C4;
+      --text-muted: #8B9B98;
+      --accent: #5EEAD4;
+      --accent-soft: #0E4F48;
+      --accent-ink: #CCFBF1;
+      --shadow-card: 0 18px 42px rgba(0, 0, 0, 0.45);
+      --shadow-icon: 0 12px 28px rgba(0, 0, 0, 0.48);
+    }
+
+    body[data-mask="squircle"] { --icon-radius: 22%; }
+    body[data-mask="round"]    { --icon-radius: 50%; }
+    body[data-mask="square"]   { --icon-radius: 12px; }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: "Be Vietnam Pro", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: var(--text-primary);
+      background-color: var(--bg-page);
+      background-image:
+        radial-gradient(circle at 12% 8%, var(--bg-mesh-1), transparent 42%),
+        radial-gradient(circle at 88% 12%, var(--bg-mesh-2), transparent 38%),
+        radial-gradient(circle at 50% 96%, var(--bg-mesh-3), transparent 44%);
+      transition: background-color 0.25s ease, color 0.25s ease;
+      line-height: 1.5;
+    }
+
+    .container {
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 36px 24px 56px;
+    }
+
+    header.hero {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 20px;
+      margin-bottom: 28px;
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent-ink);
+      margin-bottom: 10px;
+    }
+
+    h1 {
+      margin: 0 0 6px;
+      font-size: clamp(26px, 3vw, 36px);
+      font-weight: 800;
+      letter-spacing: -0.02em;
+    }
+
+    .subtitle {
+      margin: 0;
+      color: var(--text-secondary);
+      max-width: 660px;
+      font-size: 15px;
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+    }
+
+    .control-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px;
+      border-radius: 14px;
+      background: var(--surface-card);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(16px);
+    }
+
+    .control-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-muted);
+      padding: 0 8px;
+      user-select: none;
+    }
+
+    button.pill {
+      border: 0;
+      background: transparent;
+      color: var(--text-secondary);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 7px 12px;
+      border-radius: 10px;
+      cursor: pointer;
+      transition: background-color 0.18s ease, color 0.18s ease;
+    }
+
+    button.pill:hover {
+      color: var(--text-primary);
+    }
+
+    button.pill.active {
+      background: var(--accent-soft);
+      color: var(--accent-ink);
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 22px;
+    }
+
+    @media (max-width: 1020px) {
+      .grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .card {
+      background: var(--surface-card);
+      border: 1px solid var(--border);
+      border-radius: 26px;
+      padding: 24px;
+      box-shadow: var(--shadow-card);
+      backdrop-filter: blur(18px);
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+    }
+
+    .card-tag {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--accent);
+      margin-bottom: 4px;
+    }
+
+    .card h2 {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 700;
+      line-height: 1.3;
+    }
+
+    .card-desc {
+      margin: 0;
+      color: var(--text-secondary);
+      font-size: 14px;
+      min-height: 62px;
+    }
+
+    .hero-stage {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 18px;
+      padding: 24px 16px;
+      border-radius: 20px;
+      background: var(--surface-phone);
+      border: 1px solid var(--border);
+    }
+
+    .hero-icon {
+      width: 220px;
+      height: 220px;
+      object-fit: cover;
+      border-radius: var(--icon-radius);
+      box-shadow: var(--shadow-icon);
+      transition: border-radius 0.25s ease, transform 0.25s ease;
+    }
+
+    .hero-icon:hover {
+      transform: translateY(-2px) scale(1.02);
+    }
+
+    .home-preview {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 10px 16px;
+      border-radius: 16px;
+      background: var(--surface-card);
+      border: 1px solid var(--border);
+    }
+
+    .home-tile {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .home-tile img {
+      width: 64px;
+      height: 64px;
+      object-fit: cover;
+      border-radius: var(--icon-radius);
+      box-shadow: 0 6px 14px rgba(0, 0, 0, 0.14);
+      transition: border-radius 0.25s ease;
+    }
+
+    .home-tile span {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .home-caption {
+      font-size: 12px;
+      color: var(--text-muted);
+      max-width: 150px;
+    }
+
+    .sizes-block {
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 14px;
+    }
+
+    .sizes-title {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text-muted);
+      margin-bottom: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    .sizes-strip {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .size-item {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .size-item img {
+      object-fit: cover;
+      border-radius: var(--icon-radius);
+      box-shadow: 0 4px 10px rgba(0, 0, 0, 0.12);
+      transition: border-radius 0.25s ease;
+    }
+
+    .size-item span {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .file-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: var(--surface-subtle);
+      border: 1px dashed var(--border);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+      color: var(--text-secondary);
+      word-break: break-all;
+    }
+
+    .footer-panel {
+      margin-top: 28px;
+      background: var(--surface-card);
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      padding: 22px 24px;
+      box-shadow: var(--shadow-card);
+      display: grid;
+      grid-template-columns: 1.15fr 1fr;
+      gap: 24px;
+      align-items: start;
+    }
+
+    @media (max-width: 860px) {
+      .footer-panel {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .panel-title {
+      margin: 0 0 12px;
+      font-size: 15px;
+      font-weight: 700;
+    }
+
+    .swatches {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .swatch {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 7px 11px;
+      border-radius: 12px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      font-size: 12px;
+    }
+
+    .swatch-dot {
+      width: 22px;
+      height: 22px;
+      border-radius: 7px;
+      border: 1px solid rgba(0, 0, 0, 0.12);
+      flex-shrink: 0;
+    }
+
+    .swatch-meta {
+      display: flex;
+      flex-direction: column;
+      line-height: 1.25;
+    }
+
+    .swatch-name {
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+
+    .swatch-hex {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      color: var(--text-muted);
+      font-size: 11px;
+    }
+
+    .tech-note {
+      margin: 0;
+      font-size: 13.5px;
+      color: var(--text-secondary);
+    }
+
+    .tech-note strong {
+      color: var(--text-primary);
+    }
+  </style>
+</head>
+<body data-theme="light" data-mask="squircle">
+  <div class="container">
+    <header class="hero">
+      <div>
+        <div class="eyebrow">HealthOS Mobile · Vital Bloom Palette</div>
+        <h1>So sánh 3 hướng Logo vui nhộn</h1>
+        <p class="subtitle">
+          Cả 3 mẫu đều được thiết kế theo tỷ lệ 1:1 tràn viền (1024×1024 PNG) với vùng an toàn ~64% ở tâm để cắt tròn hoặc squircle trên Android mà không bị mất chi tiết.
+        </p>
+      </div>
+
+      <div class="controls" aria-label="Tùy chỉnh hiển thị xem trước">
+        <div class="control-group" role="group" aria-label="Chế độ nền">
+          <span class="control-label">Nền</span>
+          <button class="pill active" data-set-theme="light" type="button">Sáng</button>
+          <button class="pill" data-set-theme="dark" type="button">Tối</button>
+        </div>
+
+        <div class="control-group" role="group" aria-label="Khung cắt Android">
+          <span class="control-label">Khung</span>
+          <button class="pill active" data-set-mask="squircle" type="button">Squircle Android</button>
+          <button class="pill" data-set-mask="round" type="button">Tròn (Round)</button>
+          <button class="pill" data-set-mask="square" type="button">Ảnh gốc 1:1</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="grid">
+      <!-- Variant 1 -->
+      <article class="card">
+        <div class="card-header">
+          <div>
+            <span class="card-tag">Mẫu 1 · Mascot VitalOrb</span>
+            <h2>Linh vật Vital Orb</h2>
+          </div>
+        </div>
+
+        <p class="card-desc">
+          Bé giọt ngọc xanh ngọc cười tươi với má hồng san hô và chồi tim nhỏ — đồng bộ trực tiếp với thành phần <strong>VitalOrb</strong>, theo dõi nước uống và bài thở Haptic Breathing của HealthOS.
+        </p>
+
+        <div class="hero-stage">
+          <img
+            class="hero-icon"
+            src="./healthos-vital-orb-mascot.png"
+            alt="Mẫu 1 — Linh vật Vital Orb cho HealthOS Mobile"
+          />
+          <div class="home-preview">
+            <div class="home-tile">
+              <img src="./healthos-vital-orb-mascot.png" alt="Xem trước màn hình chính Mẫu 1" />
+              <span>HealthOS</span>
+            </div>
+            <div class="home-caption">Mô phỏng hiển thị trên màn hình chính Android (64 px)</div>
+          </div>
+        </div>
+
+        <div class="sizes-block">
+          <div class="sizes-title">Kiểm tra độ rõ ở kích thước nhỏ</div>
+          <div class="sizes-strip">
+            <div class="size-item">
+              <img src="./healthos-vital-orb-mascot.png" width="96" height="96" alt="96px" />
+              <span>96 px</span>
+            </div>
+            <div class="size-item">
+              <img src="./healthos-vital-orb-mascot.png" width="64" height="64" alt="64px" />
+              <span>64 px</span>
+            </div>
+            <div class="size-item">
+              <img src="./healthos-vital-orb-mascot.png" width="48" height="48" alt="48px" />
+              <span>48 px</span>
+            </div>
+            <div class="size-item">
+              <img src="./healthos-vital-orb-mascot.png" width="28" height="28" alt="28px" />
+              <span>28 px</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="file-badge">
+          <span>healthos-vital-orb-mascot.png</span>
+          <span>1024×1024 PNG</span>
+        </div>
+      </article>
+
+      <!-- Variant 2 -->
+      <article class="card">
+        <div class="card-header">
+          <div>
+            <span class="card-tag">Mẫu 2 · Mascot Trái Tim</span>
+            <h2>Linh vật Trái Tim Bác Sĩ</h2>
+          </div>
+        </div>
+
+        <p class="card-desc">
+          Trái tim san hô mũm mĩm vẫy tay chào và đeo ống nghe xanh ngọc — gợi nhắc ngay tới tính năng <strong>Đo nhịp tim PPG</strong>, <strong>Bác sĩ AI</strong>, uống thuốc đúng giờ và An toàn SOS.
+        </p>
+
+        <div class="hero-stage">
+          <img
+            class="hero-icon"
+            src="./healthos-heart-doctor-mascot.png"
+            alt="Mẫu 2 — Linh vật Trái Tim Bác Sĩ cho HealthOS Mobile"
+          />
+          <div class="home-preview">
+            <div class="home-tile">
+              <img src="./healthos-heart-doctor-mascot.png" alt="Xem trước màn hình chính Mẫu 2" />
+              <span>HealthOS</span>
+            </div>
+            <div class="home-caption">Mô phỏng hiển thị trên màn hình chính Android (64 px)</div>
+          </div>
+        </div>
+
+        <div class="sizes-block">
+          <div class="sizes-title">Kiểm tra độ rõ ở kích thước nhỏ</div>
+          <div class="sizes-strip">
+            <div class="size-item">
+              <img src="./healthos-heart-doctor-mascot.png" width="96" height="96" alt="96px" />
+              <span>96 px</span>
+            </div>
+            <div class="size-item">
+              <img src="./healthos-heart-doctor-mascot.png" width="64" height="64" alt="64px" />
+              <span>64 px</span>
+            </div>
+            <div class="size-item">
+              <img src="./healthos-heart-doctor-mascot.png" width="48" height="48" alt="48px" />
+              <span>48 px</span>
+            </div>
+            <div class="size-item">
+              <img src="./healthos-heart-doctor-mascot.png" width="28" height="28" alt="28px" />
+              <span>28 px</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="file-badge">
+          <span>healthos-heart-doctor-mascot.png</span>
+          <span>1024×1024 PNG</span>
+        </div>
+      </article>
+
+      <!-- Variant 3 -->
+      <article class="card">
+        <div class="card-header">
+          <div>
+            <span class="card-tag">Mẫu 3 · Playful Symbol</span>
+            <h2>Playful Liquid Glass</h2>
+          </div>
+        </div>
+
+        <p class="card-desc">
+          Biểu tượng không dùng mặt nhân vật — trái tim san hô kết hợp khối cầu ngọc kính mờ <strong>Liquid Glass</strong> và dải sóng xung nhịp vàng hổ phách nổi bật trên nền xanh ngọc sâu.
+        </p>
+
+        <div class="hero-stage">
+          <img
+            class="hero-icon"
+            src="./healthos-playful-glass-icon.png"
+            alt="Mẫu 3 — Biểu tượng Playful Liquid Glass cho HealthOS Mobile"
+          />
+          <div class="home-preview">
+            <div class="home-tile">
+              <img src="./healthos-playful-glass-icon.png" alt="Xem trước màn hình chính Mẫu 3" />
+              <span>HealthOS</span>
+            </div>
+            <div class="home-caption">Mô phỏng hiển thị trên màn hình chính Android (64 px)</div>
+          </div>
+        </div>
+
+        <div class="sizes-block">
+          <div class="sizes-title">Kiểm tra độ rõ ở kích thước nhỏ</div>
+          <div class="sizes-strip">
+            <div class="size-item">
+              <img src="./healthos-playful-glass-icon.png" width="96" height="96" alt="96px" />
+              <span>96 px</span>
+            </div>
+            <div class="size-item">
+              <img src="./healthos-playful-glass-icon.png" width="64" height="64" alt="64px" />
+              <span>64 px</span>
+            </div>
+            <div class="size-item">
+              <img src="./healthos-playful-glass-icon.png" width="48" height="48" alt="48px" />
+              <span>48 px</span>
+            </div>
+            <div class="size-item">
+              <img src="./healthos-playful-glass-icon.png" width="28" height="28" alt="28px" />
+              <span>28 px</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="file-badge">
+          <span>healthos-playful-glass-icon.png</span>
+          <span>1024×1024 PNG</span>
+        </div>
+      </article>
+    </main>
+
+    <section class="footer-panel" aria-label="Bảng màu và lưu ý kỹ thuật">
+      <div>
+        <h3 class="panel-title">Bảng màu Vital Bloom của HealthOS</h3>
+        <div class="swatches">
+          <div class="swatch">
+            <span class="swatch-dot" style="background:#0D6E67"></span>
+            <div class="swatch-meta">
+              <span class="swatch-name">Vital Teal</span>
+              <span class="swatch-hex">#0D6E67</span>
+            </div>
+          </div>
+          <div class="swatch">
+            <span class="swatch-dot" style="background:#14B8A6"></span>
+            <div class="swatch-meta">
+              <span class="swatch-name">Vital Good</span>
+              <span class="swatch-hex">#14B8A6</span>
+            </div>
+          </div>
+          <div class="swatch">
+            <span class="swatch-dot" style="background:#5EEAD4"></span>
+            <div class="swatch-meta">
+              <span class="swatch-name">Aqua Mint</span>
+              <span class="swatch-hex">#5EEAD4</span>
+            </div>
+          </div>
+          <div class="swatch">
+            <span class="swatch-dot" style="background:#F43F5E"></span>
+            <div class="swatch-meta">
+              <span class="swatch-name">Heart Coral</span>
+              <span class="swatch-hex">#F43F5E</span>
+            </div>
+          </div>
+          <div class="swatch">
+            <span class="swatch-dot" style="background:#F59E0B"></span>
+            <div class="swatch-meta">
+              <span class="swatch-name">Energy Amber</span>
+              <span class="swatch-hex">#F59E0B</span>
+            </div>
+          </div>
+          <div class="swatch">
+            <span class="swatch-dot" style="background:#F4FAF7"></span>
+            <div class="swatch-meta">
+              <span class="swatch-name">Soft Mint</span>
+              <span class="swatch-hex">#F4FAF7</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <h3 class="panel-title">Lưu ý kỹ thuật &amp; bước áp dụng vào Android</h3>
+        <p class="tech-note">
+          Các tệp trên là <strong>ảnh raster PNG (1024×1024)</strong> phác thảo bằng mô hình Nano Banana — chưa phải tệp vector SVG và chưa qua kiểm tra bản quyền/nhãn hiệu. Khi bạn chọn được mẫu ưng ý, mình sẽ chuyển sang bộ <strong>mipmap WebP</strong>, <strong>Android Adaptive Icon</strong> và <strong>Splash icon</strong>, đồng thời tách riêng icon đơn sắc cho thanh thông báo (status bar) và Quick Settings tile để hiển thị chuẩn trên mọi bản Android.
+        </p>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const themeBtns = document.querySelectorAll('[data-set-theme]');
+    const maskBtns = document.querySelectorAll('[data-set-mask]');
+
+    themeBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.body.dataset.theme = btn.dataset.setTheme;
+        themeBtns.forEach((b) => b.classList.toggle('active', b === btn));
+      });
+    });
+
+    maskBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.body.dataset.mask = btn.dataset.setMask;
+        maskBtns.forEach((b) => b.classList.toggle('active', b === btn));
+      });
+    });
+  </script>
+</body>
+</html>

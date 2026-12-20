@@ -3,8 +3,10 @@ package vn.uit.healthos.feature.meds
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import androidx.work.WorkManager
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -46,6 +48,10 @@ class BootReceiver : BroadcastReceiver() {
                     RescheduleWorker.schedulePeriodic(workManager)
                     RescheduleWorker.enqueueNow(workManager)
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Could not reschedule dose alarms", e)
             } finally {
                 pendingResult.finish()
             }
@@ -53,6 +59,7 @@ class BootReceiver : BroadcastReceiver() {
     }
 
     private companion object {
+        const val TAG = "BootReceiver"
         val HANDLED_ACTIONS = setOf(
             Intent.ACTION_BOOT_COMPLETED,
             Intent.ACTION_MY_PACKAGE_REPLACED,

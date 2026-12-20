@@ -285,7 +285,14 @@ class LocalClinicalPdfModelTest {
 
         assertEquals("7d", encoded.getValue("period").jsonPrimitive.content)
         assertEquals("vi", encoded.getValue("locale").jsonPrimitive.content)
+        // The DTO default stays conservative; the exporter opts in explicitly.
         assertEquals("false", encoded.getValue("include_sensitive").jsonPrimitive.content)
+        val sensitive = json.parseToJsonElement(
+            json.encodeToString(
+                ReportExportRequestBody(period = ReportPeriod.THIRTY_DAYS.apiValue, includeSensitive = true),
+            ),
+        ).jsonObject
+        assertEquals("true", sensitive.getValue("include_sensitive").jsonPrimitive.content)
         assertEquals(
             ReportExportRequestBody.DEFAULT_SECTIONS,
             encoded.getValue("sections").jsonArray.map { it.jsonPrimitive.content },
@@ -300,10 +307,13 @@ class LocalClinicalPdfModelTest {
         val revokedFiles = mutableListOf<File>()
         var uuidSeq = 0
         var pollCount = 0
+        val requestBodies = mutableListOf<ReportExportRequestBody>()
 
         val api = object : ReportsApi {
-            override suspend fun requestPdfExport(body: ReportExportRequestBody): DataEnvelope<ReportExportRequestDto> =
-                DataEnvelope(ReportExportRequestDto(id = "req-1", status = "pending", period = body.period))
+            override suspend fun requestPdfExport(body: ReportExportRequestBody): DataEnvelope<ReportExportRequestDto> {
+                requestBodies += body
+                return DataEnvelope(ReportExportRequestDto(id = "req-1", status = "pending", period = body.period))
+            }
 
             override suspend fun getPdfExportStatus(requestId: String): DataEnvelope<ReportExportRequestDto> {
                 pollCount++
@@ -331,6 +341,11 @@ class LocalClinicalPdfModelTest {
 
         assertEquals(PdfExportSource.SERVER, first.source)
         assertEquals(PdfExportSource.SERVER, second.source)
+        // The one-tap clinical export opts into sensitive sections so the server PDF
+        // matches the offline renderer (emergency profile + medication plan).
+        assertEquals(listOf("7d", "30d"), requestBodies.map { it.period })
+        assertTrue(requestBodies.all { it.includeSensitive })
+        assertTrue(requestBodies.all { "medication" in it.sections })
         assertEquals(listOf(1_000L, 1_500L, 1_000L, 1_500L), delays)
         assertNotEquals(first.file.parentFile?.name, second.file.parentFile?.name)
         assertEquals("healthos-summary-7d-2026-12-17.pdf", first.displayFileName)

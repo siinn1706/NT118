@@ -2,6 +2,9 @@
 <resources>
     <string name="ppg_camera_error">Không thể mở camera sau. Hãy đóng các ứng dụng đang dùng camera rồi thử lại.</string>
     <string name="ppg_no_flash_error">Thiết bị không có đèn flash ở camera sau nên không thể đo nhịp tim PPG.</string>
-    <string name="ppg_signal_timeout">Tín hiệu chưa đủ rõ sau 30 giây. Hãy đặt nhẹ đầu ngón tay che kín camera sau và đèn flash rồi thử lại.</string>
+    <string name="ppg_signal_timeout">Tín hiệu chưa đủ rõ để tính nhịp tim. Hãy đặt nhẹ đầu ngón tay che kín ống kính chính, giữ yên rồi thử lại.</string>
+    <string name="ppg_no_finger_timeout">Chưa nhận ra ngón tay sau 45 giây. Hãy đặt đầu ngón tay che kín ống kính chính (vòng xem trước chuyển đỏ đều) rồi thử lại.</string>
+    <string name="ppg_preview_hint">Đặt đầu ngón tay che kín ống kính chính (vòng tròn chuyển đỏ đều). Trên máy có cụm camera nằm ngang như Pixel, chỉ cần để đèn flash chiếu từ mép ngón tay, không cần che kín cả đèn flash.</string>
+    <string name="ppg_preview_content_description">Xem trước camera sau để căn ngón tay</string>
     <string name="ppg_high_hr_breathing_action">Nhịp tim hơi nhanh — Thở chậm 1 phút rồi đo lại</string>
 </resources>

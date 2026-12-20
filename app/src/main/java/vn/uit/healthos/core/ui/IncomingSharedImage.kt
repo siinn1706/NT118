@@ -275,15 +275,37 @@ object IncomingSharedImage {
         intent.action = Intent.ACTION_MAIN
     }
 
+    /**
+     * Ingests the image shared through [intent] and then strips its share extras so the share cannot replay. The
+     * extras stay in place while ingestion is cancelled (the activity was destroyed mid-copy), so a recreated
+     * activity can still read the stream from the same intent.
+     */
     suspend fun ingestFromIntent(context: Context, intent: Intent?): SharedImageIngestResult =
         withContext(Dispatchers.IO) {
             val uri = extractStreamUri(intent)
-            stripShareExtras(intent)
             if (uri == null) {
+                stripShareExtras(intent)
                 return@withContext SharedImageIngestResult.Rejected(SharedImageRejectionReason.MISSING_URI)
             }
-            ingestUri(context, uri)
+            stripAfterIngest(strip = { stripShareExtras(intent) }) { ingestUri(context, uri) }
         }
+
+    /**
+     * Runs [ingest] and calls [strip] once it has finished, whether it returned or failed, except when it was
+     * cancelled: cancellation propagates with nothing stripped.
+     */
+    internal suspend fun <T> stripAfterIngest(strip: () -> Unit, ingest: suspend () -> T): T {
+        val result = try {
+            ingest()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            strip()
+            throw e
+        }
+        strip()
+        return result
+    }
 
     suspend fun ingestUri(context: Context, uri: Uri): SharedImageIngestResult =
         withContext(Dispatchers.IO) {
