@@ -364,4 +364,27 @@ class PpgSignalProcessorTest {
         assertNotNull(bpm)
         assertTrue("Expected 69 ± 2 BPM via saturated-Red fallback, got $bpm", bpm!! in 67..71)
     }
+
+    @Test
+    fun everyRejectedFrameSaysWhichCheckStoppedIt() {
+        val processor = PpgSignalProcessor()
+        assertEquals(PpgRejectReason.NO_FINGER, processor.addSample(uncoveredSample(0.0)).rejectReason)
+        assertEquals(PpgRejectReason.COLLECTING, processor.addSample(fingerSample(0.1, freqHz = 1.2)).rejectReason)
+
+        // A covered lens with no pulse at all: the flat line the Pixel 8 run showed.
+        val flat = PpgSignalProcessor()
+        var last: PpgAnalysisSnapshot? = null
+        for (i in 0 until 300) {
+            last = flat.addSample(PpgSample(timestampMs = (i * 1_000L) / 30, value = 195.0, spatialStdDev = 6.0))
+        }
+        assertEquals(PpgQuality.LOW_QUALITY, last?.quality)
+        assertEquals(PpgRejectReason.LOW_AMPLITUDE, last?.rejectReason)
+        assertTrue(last?.signalRms != null)
+
+        val good = PpgSignalProcessor()
+        var goodSnap: PpgAnalysisSnapshot? = null
+        for (i in 0 until 450) goodSnap = good.addSample(fingerSample(i / 30.0, freqHz = 1.2))
+        assertEquals(PpgQuality.GOOD, goodSnap?.quality)
+        assertEquals(null, goodSnap?.rejectReason)
+    }
 }

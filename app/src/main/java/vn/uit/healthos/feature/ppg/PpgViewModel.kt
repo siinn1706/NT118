@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import vn.uit.healthos.BuildConfig
 import vn.uit.healthos.R
 import vn.uit.healthos.core.ui.UiText
 
@@ -53,6 +54,8 @@ internal enum class PpgTimeoutReason { NO_FINGER, WEAK_SIGNAL }
  */
 internal class PpgMeasurementSession(
     private val processor: PpgSignalProcessor = PpgSignalProcessor(),
+    /** Sees every frame with the processor's verdict; used for on-device diagnostics in debug builds. */
+    private val diagnostics: (PpgSample, PpgAnalysisSnapshot) -> Unit = { _, _ -> },
 ) {
     private var sessionStartMs: Long? = null
     private var guideIdleStartMs: Long? = null
@@ -69,6 +72,7 @@ internal class PpgMeasurementSession(
         val nowMs = sample.timestampMs
         val sessionStart = sessionStartMs ?: nowMs.also { sessionStartMs = it }
         val snap = processor.addSample(sample)
+        diagnostics(sample, snap)
 
         if (snap.quality == PpgQuality.NO_FINGER) {
             measurementStartMs = null
@@ -112,7 +116,9 @@ class PpgViewModel @Inject constructor(
 
     /** Guards [session]: frames arrive on the camera analyzer thread, commands on main. */
     private val lock = Any()
-    private val session = PpgMeasurementSession()
+    private val session = PpgMeasurementSession(
+        diagnostics = if (BuildConfig.DEBUG) PpgDiagnostics()::onFrame else { _, _ -> },
+    )
 
     private val _state = MutableStateFlow(PpgUiState())
     val state: StateFlow<PpgUiState> = _state.asStateFlow()
@@ -185,7 +191,8 @@ class PpgViewModel @Inject constructor(
                             liveBpm = if (snap.quality == PpgQuality.GOOD) snap.bpm else null,
                             confidence = snap.confidence,
                             progress = (snap.elapsedSeconds / TARGET_SECONDS).coerceIn(0f, 1f),
-                            elapsedSeconds = snap.elapsedSeconds,
+                            // Past the target the session waits for a good reading; never show "21 / 20 s".
+                            elapsedSeconds = snap.elapsedSeconds.coerceAtMost(TARGET_SECONDS),
                             waveform = snap.waveform,
                         )
                     }
