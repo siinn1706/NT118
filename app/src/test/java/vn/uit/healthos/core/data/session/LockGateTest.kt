@@ -19,10 +19,16 @@ class LockGateTest {
     }
 
     @Test
-    fun noSosBannerOutsideDispatch() {
+    fun countdownSosShowsTheBannerSoItCanStillBeCancelled() {
+        assertEquals(SosBannerMode.Interactive, sosBannerMode(LockGate.Open, SosPhase.COUNTDOWN))
+        assertEquals(SosBannerMode.ReadOnly, sosBannerMode(LockGate.Locked, SosPhase.COUNTDOWN))
+        assertEquals(SosBannerMode.None, sosBannerMode(LockGate.Unknown, SosPhase.COUNTDOWN))
+    }
+
+    @Test
+    fun noSosBannerOutsideCountdownAndDispatch() {
         listOf(LockGate.Open, LockGate.Locked, LockGate.Unknown).forEach { gate ->
             assertEquals(SosBannerMode.None, sosBannerMode(gate, null))
-            assertEquals(SosBannerMode.None, sosBannerMode(gate, SosPhase.COUNTDOWN))
             assertEquals(SosBannerMode.None, sosBannerMode(gate, SosPhase.DONE))
             assertEquals(SosBannerMode.None, sosBannerMode(gate, SosPhase.CANCELLED))
         }
