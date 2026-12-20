@@ -68,7 +68,7 @@
 | Database | PostgreSQL 16 + asyncpg | Core persistent data |
 | Cache + Queue | Redis 7 + Celery 5 | Cache, rate limits, broker, and async jobs |
 | Storage | MinIO / S3-compatible | Object storage for local development and S3-style deployments |
-| Workers | AI Worker (8001), Notification (8002), Queue Worker | Queue worker runs from backend; optional `queue-worker-service` profile in dev |
+| Workers | AI Worker (8001), Notification (8002), Queue Worker | Queue worker runs from the backend image (`queue-worker` + `queue-beat` services) |
 | Infra + Dev | Docker Compose | Local infrastructure orchestration |
 | Testing + Quality | Vitest, Playwright, Pytest, Jest | Frontend unit, E2E, backend, and mobile test surfaces |
 

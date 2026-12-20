@@ -48,12 +48,14 @@ const TARGETS = {
           "BFF_EXCHANGE_MAX_AGE_SECONDS",
           "METRICS_TOKEN",
           "METRICS_ALLOW_LOCAL",
+          "NOTIFICATION_INTERNAL_TOKEN",
         ],
       ],
       ["Service URLs", ["AI_WORKER_URL"]],
       ["AI chat", ["AI_VISION_ENABLED"]],
       ["Email", ["SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASSWORD", "SMTP_FROM", "SMTP_USE_TLS"]],
       ["SOS alert caps", ["SOS_DAILY_ALERT_CAP", "SOS_GLOBAL_HOURLY_ALERT_CAP"]],
+      ["WS smoke probe", ["WS_SMOKE_SECRET", "WS_SMOKE_USER_ID"]],
     ],
   },
   frontend: {
@@ -159,29 +161,12 @@ const TARGETS = {
       ],
     ],
   },
-  "queue-worker": {
-    path: "services/queue-worker/.env",
-    sections: [
-      ["App", ["DEBUG", "LOG_LEVEL"]],
-      ["Queues", ["REDIS_URL", "CELERY_BROKER_URL", "CELERY_RESULT_BACKEND"]],
-      ["Service URLs", ["CORE_API_URL", "AI_WORKER_URL"]],
-      [
-        "Storage",
-        [
-          "STORAGE_ENDPOINT",
-          "STORAGE_ACCESS_KEY",
-          "STORAGE_SECRET_KEY",
-          "STORAGE_BUCKET_MEALS",
-          "STORAGE_USE_SSL",
-        ],
-      ],
-    ],
-  },
   notification: {
     path: "services/notification/.env",
     sections: [
       ["App", ["DEBUG", "LOG_LEVEL"]],
       ["Service URLs", ["CORE_API_URL"]],
+      ["Security", ["NOTIFICATION_INTERNAL_TOKEN"]],
       ["Email", ["SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASSWORD", "SMTP_FROM", "SMTP_USE_TLS"]],
       ["Firebase", ["FIREBASE_PROJECT_ID", "FIREBASE_PRIVATE_KEY", "FIREBASE_CLIENT_EMAIL"]],
     ],
@@ -200,6 +185,7 @@ const TARGETS = {
           "MINIO_ROOT_PASSWORD",
           "NEXTAUTH_SECRET",
           "BFF_SHARED_SECRET",
+          "NOTIFICATION_INTERNAL_TOKEN",
         ],
       ],
     ],
@@ -217,6 +203,7 @@ const TARGETS = {
           "MINIO_ROOT_USER",
           "MINIO_ROOT_PASSWORD",
           "STORAGE_ENDPOINT",
+          "APP_URL",
           "NEXTAUTH_URL",
           "NEXTAUTH_SECRET",
           "NEXT_PUBLIC_APP_URL",
@@ -228,6 +215,8 @@ const TARGETS = {
           "DEV_BYPASS_CREDENTIALS",
           "BFF_SHARED_SECRET",
           "METRICS_TOKEN",
+          "NOTIFICATION_INTERNAL_TOKEN",
+          "WS_SMOKE_SECRET",
         ],
       ],
     ],
@@ -248,9 +237,9 @@ const TARGETS = {
 
 const TARGET_ALIASES = {
   all: Object.keys(TARGETS),
-  dev: ["backend", "frontend", "ai-worker", "queue-worker", "notification", "compose-dev"],
-  prod: ["backend", "frontend", "ai-worker", "queue-worker", "notification", "compose-prod"],
-  workers: ["ai-worker", "queue-worker", "notification"],
+  dev: ["backend", "frontend", "ai-worker", "notification", "compose-dev"],
+  prod: ["backend", "frontend", "ai-worker", "notification", "compose-prod"],
+  workers: ["ai-worker", "notification"],
 };
 
 const SECRET_KEY_PATTERN = /(SECRET|PASSWORD|TOKEN|PRIVATE|FERNET|API_KEY|CLIENT_SECRET|ACCESS_KEY)/i;
@@ -258,6 +247,9 @@ const PLACEHOLDER_PATTERN = /(change-me|replace-with|your-domain|example\.com|de
 const PROTECTED_ENV_VALUES = new Set(["production", "prod", "staging"]);
 const ANDROID_PACKAGE_RE = /^([A-Za-z][A-Za-z0-9_]*\.)+[A-Za-z][A-Za-z0-9_]*$/;
 const ANDROID_SHA256_FINGERPRINT_RE = /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const LOCALHOST_RE = /(localhost|127\.0\.0\.1|10\.0\.2\.2|\[::1\]|0\.0\.0\.0)/;
+const WS_SMOKE_SECRET_MIN_LENGTH = 32;
 // Maps legacy key names to their canonical replacements.
 // When the legacy key is present and the new key is absent/empty, the value is
 // forwarded automatically and a deprecation warning is emitted to stderr.
@@ -291,11 +283,14 @@ const BACKWARD_COMPATIBLE_DEFAULTS = {
   EXPO_PUBLIC_WEB_APP_URL: "",
   EXPO_PUBLIC_MOBILE_OAUTH_REDIRECT_URI: "",
   EXPO_PUBLIC_APP_ENV: "",
-  ANDROID_APP_LINK_PACKAGE_NAME: "com.nt208.healthos",
+  ANDROID_APP_LINK_PACKAGE_NAME: "vn.uit.healthos",
   ANDROID_APP_LINK_SHA256_CERT_FINGERPRINTS: "",
   AI_VISION_ENABLED: "true",
   SOS_DAILY_ALERT_CAP: "10",
   SOS_GLOBAL_HOURLY_ALERT_CAP: "50",
+  NOTIFICATION_INTERNAL_TOKEN: "",
+  WS_SMOKE_SECRET: "",
+  WS_SMOKE_USER_ID: "",
 };
 
 export function applyEnvDefaults(env) {
@@ -326,7 +321,12 @@ export function applyEnvDefaults(env) {
 
 // Signing secrets whose example value is public. Anyone who reaches a stack running with them, for example through
 // the dev tunnel, can mint its sessions, so a placeholder or empty value is replaced with a random one.
-export const GENERATED_SECRET_KEYS = ["SECRET_KEY", "BFF_SHARED_SECRET"];
+export const GENERATED_SECRET_KEYS = [
+  "SECRET_KEY",
+  "BFF_SHARED_SECRET",
+  "METRICS_TOKEN",
+  "NOTIFICATION_INTERNAL_TOKEN",
+];
 
 function randomSecret() {
   return randomBytes(32).toString("base64url");
@@ -444,10 +444,9 @@ export function validateEnv(env, targetNames, options = {}) {
     "ALLOWED_ORIGINS",
     "STORAGE_ACCESS_KEY",
     "STORAGE_SECRET_KEY",
-    "GOOGLE_CLIENT_SECRET",
-    "GITHUB_CLIENT_SECRET",
     "FERNET_KEY",
     "METRICS_TOKEN",
+    "NOTIFICATION_INTERNAL_TOKEN",
     "NEXTAUTH_URL",
     "NEXTAUTH_SECRET",
     "BFF_TRUSTED_ORIGINS",
@@ -456,26 +455,22 @@ export function validateEnv(env, targetNames, options = {}) {
     "MINIO_ROOT_USER",
     "MINIO_ROOT_PASSWORD",
     "NEXT_PUBLIC_APP_URL",
-    "EXPO_PUBLIC_WEB_APP_URL",
-    "EXPO_PUBLIC_MOBILE_OAUTH_REDIRECT_URI",
+    "APP_URL",
     "ANDROID_APP_LINK_PACKAGE_NAME",
     "ANDROID_APP_LINK_SHA256_CERT_FINGERPRINTS",
   ];
-  const mobileApiKey = assertAtLeastOne(
-    effectiveEnv,
-    ["EXPO_PUBLIC_API_URL", "EXPO_PUBLIC_CORE_API_URL"],
-    "Production requires EXPO_PUBLIC_API_URL (preferred) or EXPO_PUBLIC_CORE_API_URL.",
-  );
+  // An OAuth client secret is only needed for providers that are configured.
+  for (const [clientIdKey, secretKey] of [
+    ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"],
+    ["GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET"],
+  ]) {
+    if (String(effectiveEnv[clientIdKey] ?? "").trim()) prodRequired.push(secretKey);
+  }
   // Resolve canonical WS keys (applyEnvDefaults already forwarded legacy → new).
   const webWsKey = assertAtLeastOne(
     effectiveEnv,
     ["NEXT_PUBLIC_WS_URL", "NEXT_PUBLIC_CORE_WS_URL"],
     "Production requires NEXT_PUBLIC_WS_URL (preferred) or NEXT_PUBLIC_CORE_WS_URL.",
-  );
-  const mobileWsKey = assertAtLeastOne(
-    effectiveEnv,
-    ["EXPO_PUBLIC_WS_URL", "EXPO_PUBLIC_CORE_WS_URL"],
-    "Production requires EXPO_PUBLIC_WS_URL (preferred) or EXPO_PUBLIC_CORE_WS_URL.",
   );
   for (const key of prodRequired) {
     assertPresent(effectiveEnv, key);
@@ -483,34 +478,58 @@ export function validateEnv(env, targetNames, options = {}) {
   }
   assertPresent(effectiveEnv, webWsKey);
   assertNotPlaceholder(effectiveEnv, webWsKey);
-  assertPresent(effectiveEnv, mobileWsKey);
-  assertNotPlaceholder(effectiveEnv, mobileWsKey);
 
   assertMinLength(effectiveEnv, "SECRET_KEY", 32);
   assertMinLength(effectiveEnv, "BFF_SHARED_SECRET", 32);
   assertMinLength(effectiveEnv, "METRICS_TOKEN", 16);
+  assertMinLength(effectiveEnv, "NOTIFICATION_INTERNAL_TOKEN", 16);
   assertMinLength(effectiveEnv, "NEXTAUTH_SECRET", 32);
   assertNoLocalhost(effectiveEnv, "DATABASE_URL");
   assertNoLocalhost(effectiveEnv, "REDIS_URL");
   assertNoLocalhost(effectiveEnv, "ALLOWED_ORIGINS");
-  assertNoLocalhost(effectiveEnv, "EXPO_PUBLIC_MOBILE_OAUTH_REDIRECT_URI");
-  assertNoLocalhost(effectiveEnv, mobileApiKey);
   assertNoLocalhost(effectiveEnv, webWsKey);
+  assertNoLocalhost(effectiveEnv, "APP_URL");
   assertNoWildcardOrigins(effectiveEnv.ALLOWED_ORIGINS);
   assertHttps(effectiveEnv, "NEXTAUTH_URL");
   assertHttps(effectiveEnv, "NEXT_PUBLIC_APP_URL");
-  assertHttps(effectiveEnv, mobileApiKey);
-  assertHttps(effectiveEnv, "EXPO_PUBLIC_WEB_APP_URL");
-  assertHttps(effectiveEnv, "EXPO_PUBLIC_MOBILE_OAUTH_REDIRECT_URI");
+  assertHttps(effectiveEnv, "APP_URL");
   assertWss(effectiveEnv, webWsKey);
-  assertWss(effectiveEnv, mobileWsKey);
   assertAndroidPackageName(effectiveEnv.ANDROID_APP_LINK_PACKAGE_NAME);
   assertAndroidSha256Fingerprints(effectiveEnv.ANDROID_APP_LINK_SHA256_CERT_FINGERPRINTS);
-  assertMobileOAuthRedirectAllowlist(effectiveEnv);
+  assertTrustProxyEnabled(effectiveEnv);
   assertTrustedOrigins(effectiveEnv.BFF_TRUSTED_ORIGINS);
   assertCsrfGuardEnforcedInProtectedEnv(effectiveEnv);
   assertNoDevBypassInProtectedEnv(effectiveEnv);
   assertCookieTtlMatchesAccessToken(effectiveEnv);
+  assertWsSmokeProbeIsolated(effectiveEnv);
+  if (targetNames.includes("ai-worker")) assertAiProxyReachableFromContainer(effectiveEnv);
+  if (targetNames.includes("mobile")) validateMobileProdEnv(effectiveEnv);
+}
+
+// Expo build-time URLs only matter when the mobile env is rendered; the
+// native Android app ships its own URLs and the web stack does not read them.
+function validateMobileProdEnv(effectiveEnv) {
+  const mobileApiKey = assertAtLeastOne(
+    effectiveEnv,
+    ["EXPO_PUBLIC_API_URL", "EXPO_PUBLIC_CORE_API_URL"],
+    "Production requires EXPO_PUBLIC_API_URL (preferred) or EXPO_PUBLIC_CORE_API_URL.",
+  );
+  const mobileWsKey = assertAtLeastOne(
+    effectiveEnv,
+    ["EXPO_PUBLIC_WS_URL", "EXPO_PUBLIC_CORE_WS_URL"],
+    "Production requires EXPO_PUBLIC_WS_URL (preferred) or EXPO_PUBLIC_CORE_WS_URL.",
+  );
+  for (const key of ["EXPO_PUBLIC_WEB_APP_URL", "EXPO_PUBLIC_MOBILE_OAUTH_REDIRECT_URI", mobileWsKey]) {
+    assertPresent(effectiveEnv, key);
+    assertNotPlaceholder(effectiveEnv, key);
+  }
+  assertNoLocalhost(effectiveEnv, "EXPO_PUBLIC_MOBILE_OAUTH_REDIRECT_URI");
+  assertNoLocalhost(effectiveEnv, mobileApiKey);
+  assertHttps(effectiveEnv, mobileApiKey);
+  assertHttps(effectiveEnv, "EXPO_PUBLIC_WEB_APP_URL");
+  assertHttps(effectiveEnv, "EXPO_PUBLIC_MOBILE_OAUTH_REDIRECT_URI");
+  assertWss(effectiveEnv, mobileWsKey);
+  assertMobileOAuthRedirectAllowlist(effectiveEnv);
 }
 
 function isProtectedEnv(env) {
@@ -554,8 +573,39 @@ function assertMinLength(env, key, min) {
 
 function assertNoLocalhost(env, key) {
   const value = String(env[key] ?? "").toLowerCase();
-  if (/(localhost|127\.0\.0\.1|10\.0\.2\.2)/.test(value)) {
+  if (LOCALHOST_RE.test(value)) {
     throw new Error(`Production env key ${key} must not point at localhost/emulator addresses`);
+  }
+}
+
+// The BFF only trusts X-Forwarded-For when TRUST_PROXY=1; behind cloudflared
+// every request otherwise resolves to no client IP and per-IP limits fail open.
+function assertTrustProxyEnabled(env) {
+  if (String(env.TRUST_PROXY ?? "").trim() !== "1") {
+    throw new Error("Production TRUST_PROXY must be 1 (the frontend only runs behind the Cloudflare tunnel)");
+  }
+}
+
+// Inside the ai-worker container, localhost is the container itself.
+function assertAiProxyReachableFromContainer(env) {
+  const value = String(env.AI_PROXY_BASE_URL ?? "").trim().toLowerCase();
+  if (value && LOCALHOST_RE.test(value)) {
+    throw new Error(
+      "Production AI_PROXY_BASE_URL must not point at localhost: use http://host.docker.internal:20128/v1 "
+        + "for a proxy on the Docker host, or the provider's https:// URL",
+    );
+  }
+}
+
+function assertWsSmokeProbeIsolated(env) {
+  const secret = String(env.WS_SMOKE_SECRET ?? "").trim();
+  if (!secret) return;
+  if (secret.length < WS_SMOKE_SECRET_MIN_LENGTH) {
+    throw new Error(`Production WS_SMOKE_SECRET must be at least ${WS_SMOKE_SECRET_MIN_LENGTH} characters`);
+  }
+  assertNotPlaceholder(env, "WS_SMOKE_SECRET");
+  if (!UUID_RE.test(String(env.WS_SMOKE_USER_ID ?? "").trim())) {
+    throw new Error("Production WS_SMOKE_SECRET requires WS_SMOKE_USER_ID set to an isolated synthetic user's UUID");
   }
 }
 
@@ -763,7 +813,7 @@ function parseArgs(argv) {
 
 function printHelp() {
   console.log(`Usage:
-  node infra/scripts/render-env.mjs [--master infra/env/.env.master] [--target all|dev|prod|workers|backend|frontend|ai-worker|queue-worker|notification|compose-dev|compose-prod|mobile] [--check]
+  node infra/scripts/render-env.mjs [--master infra/env/.env.master] [--target all|dev|prod|workers|backend|frontend|ai-worker|notification|compose-dev|compose-prod|mobile] [--check]
 
 Examples:
   node infra/scripts/render-env.mjs --master infra/env/.env.master --target all

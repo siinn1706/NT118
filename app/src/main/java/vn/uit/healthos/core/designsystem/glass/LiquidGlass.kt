@@ -353,6 +353,8 @@ private fun backdropGlass(
         colors.shadow
     }
     val shapeBlock: () -> Shape = if (shape is LiveShape) shape::current else { { shape } }
+    // Reused across draw frames while materializing so saveLayer allocates zero Paint objects per frame.
+    val layerPaint = Paint()
     return Modifier.drawBackdrop(
         backdrop = backdrop,
         shape = shapeBlock,
@@ -414,9 +416,10 @@ private fun backdropGlass(
                 density >= 1f -> drawBackdrop()
                 density > 0f -> {
                     val canvas = drawContext.canvas
+                    layerPaint.alpha = density
                     canvas.saveLayer(
                         Rect(-size.width, -size.height, size.width * 2f, size.height * 2f),
-                        Paint().apply { alpha = density },
+                        layerPaint,
                     )
                     drawBackdrop()
                     canvas.restore()

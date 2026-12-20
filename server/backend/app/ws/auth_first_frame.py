@@ -9,6 +9,7 @@ Protocol contract (mirrored in frontend src/lib/ws-auth-protocol.ts):
   1. Client connects (no token in URL).
   2. Client sends: {"type": "auth", "ticket": "<ws_ticket>"}
   3. Server validates. Invalid -> close(4401). Timeout -> close(4401).
+     Revocation store unavailable -> close(1013), fail closed.
 """
 from __future__ import annotations
 
@@ -21,19 +22,33 @@ from typing import Optional
 
 from fastapi import WebSocket
 from jose import JWTError
+from sqlalchemy import select
 
+from app.adapters.database import AsyncSessionLocal
 from app.adapters.redis_client import get_redis
 from app.core.config import settings
 from app.core.security import JWT_BLACKLIST_PREFIX, decode_token_with_type
+from app.models.core import User
+from app.services.account_status import is_active_ban
 
 _LOGGER = logging.getLogger("healthos.ws.auth")
 
 AUTH_FRAME_TIMEOUT_SECONDS = 5.0
 AUTH_REJECTED_CLOSE_CODE = 4401
+# RFC 6455 "Try Again Later": the revocation store is unreachable, so the
+# ticket cannot be proven unrevoked. Clients should retry with backoff.
+AUTH_UNAVAILABLE_CLOSE_CODE = 1013
+_REVOCATION_CHECK_TIMEOUT_SECONDS = 1.0
 
 
 def _ts_now() -> str:
     return datetime.datetime.now(datetime.timezone.utc).isoformat()
+
+
+async def _load_user_for_ws_auth(user_id: uuid.UUID) -> User | None:
+    async with AsyncSessionLocal() as db:
+        result = await db.execute(select(User).where(User.id == user_id))
+        return result.scalar_one_or_none()
 
 
 async def authenticate_first_frame(ws: WebSocket) -> Optional[uuid.UUID]:
@@ -93,27 +108,59 @@ async def authenticate_first_frame(ws: WebSocket) -> Optional[uuid.UUID]:
             allow_legacy_access=False,
         )
         jti = payload.get("jti")
-        if jti:
-            try:
-                redis_conn = await get_redis()
-                revoked = await asyncio.wait_for(
-                    redis_conn.exists(f"{JWT_BLACKLIST_PREFIX}{jti}"),
-                    timeout=1.0,
-                )
-            except Exception as exc:  # noqa: BLE001
-                _LOGGER.warning("WS ticket revocation check unavailable: %s", exc)
-                revoked = False
-            if revoked:
-                raise JWTError("ws_ticket has been revoked")
+        if not isinstance(jti, str) or not jti:
+            raise JWTError("ws_ticket has no jti")
         user_id = uuid.UUID(payload.get("sub", ""))
     except (JWTError, ValueError, TypeError):
         await _reject(ws, "AUTH_INVALID_TOKEN", "Invalid or expired ticket.")
         return None
 
+    try:
+        redis_conn = await get_redis()
+        revoked = await asyncio.wait_for(
+            redis_conn.exists(f"{JWT_BLACKLIST_PREFIX}{jti}"),
+            timeout=_REVOCATION_CHECK_TIMEOUT_SECONDS,
+        )
+    except Exception as exc:  # noqa: BLE001 - any store failure must fail closed
+        _LOGGER.warning("WS ticket revocation check unavailable: %s", exc)
+        await _reject(
+            ws,
+            "AUTH_UNAVAILABLE",
+            "Authentication service temporarily unavailable.",
+            close_code=AUTH_UNAVAILABLE_CLOSE_CODE,
+        )
+        return None
+    if revoked:
+        await _reject(ws, "AUTH_INVALID_TOKEN", "Invalid or expired ticket.")
+        return None
+
+    user = await _load_user_for_ws_auth(user_id)
+    if user is None or user.deleted_at is not None or is_active_ban(user):
+        await _reject(ws, "AUTH_ACCOUNT_INACTIVE", "Account is not active.")
+        return None
+
+    invalidated_at = getattr(user, "tokens_invalidated_at", None)
+    if invalidated_at is not None:
+        iat_epoch = payload.get("iat")
+        cutoff_epoch = int(
+            invalidated_at.replace(
+                tzinfo=datetime.timezone.utc if invalidated_at.tzinfo is None else invalidated_at.tzinfo
+            ).timestamp()
+        )
+        if iat_epoch is not None and iat_epoch < cutoff_epoch:
+            await _reject(ws, "AUTH_TOKEN_REVOKED", "Session was revoked. Please sign in again.")
+            return None
+
     return user_id
 
 
-async def _reject(ws: WebSocket, code: str, message: str) -> None:
+async def _reject(
+    ws: WebSocket,
+    code: str,
+    message: str,
+    *,
+    close_code: int = AUTH_REJECTED_CLOSE_CODE,
+) -> None:
     try:
         await ws.send_json({
             "event": "error",
@@ -123,6 +170,6 @@ async def _reject(ws: WebSocket, code: str, message: str) -> None:
     except Exception:  # noqa: BLE001
         pass
     try:
-        await ws.close(code=AUTH_REJECTED_CLOSE_CODE)
+        await ws.close(code=close_code)
     except Exception:  # noqa: BLE001
         pass

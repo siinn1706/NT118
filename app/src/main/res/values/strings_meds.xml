@@ -19,4 +19,21 @@
     <string name="meds_add_menu">Thêm mới</string>
     <string name="meds_enable_notifications_action">Bật thông báo nhắc thuốc</string>
     <string name="meds_alarm_private_body">Mở HealthOS để xem chi tiết liều thuốc.</string>
+    <string name="meds_delete_confirm_title">Xóa lịch uống thuốc?</string>
+    <string name="meds_delete_confirm_message">Lịch uống %1$s và toàn bộ báo thức sắp tới của thuốc này sẽ bị hủy.</string>
+    <string name="meds_adherence_chart_cd">Tỷ lệ tuân thủ %1$d ngày: %2$d%%, đã uống %3$d, bỏ qua %4$d, lỡ %5$d trên %6$d liều</string>
+    <string name="meds_ocr_scan_button">Quét vỏ thuốc / đơn thuốc</string>
+    <string name="meds_ocr_sheet_title">Quét vỏ thuốc / đơn thuốc</string>
+    <string name="meds_ocr_sheet_subtitle">Nhận dạng 100% offline trên máy — ảnh sẽ tự xóa ngay sau khi trích xuất.</string>
+    <string name="meds_ocr_camera_permission_needed">Cấp quyền camera để chụp vỏ thuốc hoặc chọn ảnh có sẵn từ thư viện.</string>
+    <string name="meds_ocr_grant_camera_action">Cấp quyền camera</string>
+    <string name="meds_ocr_pick_gallery">Chọn ảnh</string>
+    <string name="meds_ocr_capture_action">Chụp nhãn</string>
+    <string name="meds_ocr_scanning">Đang đọc nhãn thuốc…</string>
+    <string name="meds_ocr_review_banner">Đã điền từ nhãn thuốc — hãy kiểm tra lại trước khi lưu</string>
+    <string name="meds_ocr_no_text">Chưa nhận diện được thông tin thuốc rõ ràng. Hãy chụp lại gần và đủ sáng hơn.</string>
+    <string name="meds_ocr_image_unreadable">Không đọc được ảnh này. Vui lòng chọn ảnh khác hoặc chụp lại.</string>
+    <string name="meds_ocr_capture_failed">Không chụp được ảnh. Hãy thử lại hoặc chọn ảnh từ thư viện.</string>
+    <string name="meds_ocr_failed">Quét nhãn thuốc thất bại. Bạn có thể thử lại hoặc nhập thủ công.</string>
+    <string name="meds_form_drops">Thuốc nhỏ</string>
 </resources>

@@ -32,6 +32,8 @@ from app.models.core import (
     User,
 )
 
+pytestmark = pytest.mark.skipif(not app_settings.database_url, reason="DATABASE_URL not set")
+
 _NOW = datetime.datetime.now(datetime.timezone.utc)
 
 
@@ -342,7 +344,7 @@ async def test_ws_conv_sync_non_member_forbidden(ws_db):
     _assert_chat_forbidden(resp, "conv:sync")
 
 
-# ── Group conv auto-accept regression tests (Phase 3 finding) ────────────────
+# ── Group conv auto-accept regression tests ──────────────────────────────────
 
 @pytest.mark.asyncio
 async def test_group_conv_require_accept_non_creator_starts_pending(ws_db):

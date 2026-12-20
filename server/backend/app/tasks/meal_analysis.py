@@ -149,13 +149,31 @@ def update_meal_status_sync(
     nutrition_result: dict | None = None,
 ) -> None:
     """Update meal record with analysis result (sync version for Celery)."""
-    from sqlalchemy import update
+    from sqlalchemy import select, update
 
+    allowed_statuses = (MealStatusEnum.PENDING, MealStatusEnum.PROCESSING)
     with get_sync_db_context() as db:
+        meal = (
+            db.execute(
+                select(Meal)
+                .where(Meal.id == meal_id, Meal.status.in_(allowed_statuses))
+                .with_for_update()
+            )
+        ).scalar_one_or_none()
+        if meal is None:
+            return
+
+        merged_result = nutrition_result
+        if isinstance(nutrition_result, dict):
+            existing_nutrition = meal.nutrition_result if isinstance(meal.nutrition_result, dict) else {}
+            if "notes" not in nutrition_result and "notes" in existing_nutrition:
+                merged_result = dict(nutrition_result)
+                merged_result["notes"] = existing_nutrition["notes"]
+
         stmt = (
             update(Meal)
-            .where(Meal.id == meal_id)
-            .values(status=status, nutrition_result=nutrition_result)
+            .where(Meal.id == meal_id, Meal.status.in_(allowed_statuses))
+            .values(status=status, nutrition_result=merged_result)
         )
         db.execute(stmt)
         db.commit()

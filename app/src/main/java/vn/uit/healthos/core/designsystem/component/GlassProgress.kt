@@ -124,13 +124,18 @@ fun GlassSpinner(
         LocalContentColor.current.isSpecified -> LocalContentColor.current
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
-    val transition = rememberInfiniteTransition(label = "glassSpinner")
-    val step by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = SPOKES.toFloat(),
-        animationSpec = infiniteRepeatable(tween(SPOKES * 100, easing = LinearEasing)),
-        label = "step",
-    )
+    val reducedMotion = LocalReducedMotion.current
+    val stepState = if (reducedMotion) {
+        null
+    } else {
+        val transition = rememberInfiniteTransition(label = "glassSpinner")
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = SPOKES.toFloat(),
+            animationSpec = infiniteRepeatable(tween(SPOKES * 100, easing = LinearEasing)),
+            label = "step",
+        )
+    }
     Canvas(
         modifier
             .size(maxOf(size, 8.dp))
@@ -139,7 +144,7 @@ fun GlassSpinner(
                 if (contentDescription != null) this.contentDescription = contentDescription
             },
     ) {
-        val head = floor(step).toInt()
+        val head = stepState?.let { floor(it.value).toInt() } ?: 0
         val radius = this.size.minDimension / 2f
         val stroke = radius * 0.22f
         for (i in 0 until SPOKES) {

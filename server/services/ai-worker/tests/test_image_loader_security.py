@@ -260,3 +260,120 @@ def test_redirect_to_private_blocked(monkeypatch: Any) -> None:
         mock_response.headers = {"location": "http://127.0.0.1/x.jpg"}
         with pytest.raises(ImageLoadError):
             load_image_from_url("https://cdn.example.com/food.jpg", timeout_seconds=5.0)
+
+
+# ── IPv4-mapped IPv6, relative redirects, DNS rebinding ──────────────────────
+
+def test_ipv4_mapped_ipv6_is_judged_as_its_ipv4_address() -> None:
+    import ipaddress
+
+    from app.services.image_loader import _is_private_ip
+
+    assert _is_private_ip(ipaddress.ip_address("::ffff:100.64.0.1"))
+    assert _is_private_ip(ipaddress.ip_address("::ffff:127.0.0.1"))
+    assert not _is_private_ip(ipaddress.ip_address("::ffff:93.184.216.34"))
+
+
+def test_rejects_ipv4_mapped_cgnat_literal(monkeypatch: Any) -> None:
+    monkeypatch.setattr(settings, "ai_allowed_image_hosts", "")
+    monkeypatch.setattr(settings, "ai_block_private_networks", True)
+    with pytest.raises(ImageLoadError):
+        load_image_from_url("http://[::ffff:100.64.0.1]/x.jpg", timeout_seconds=5.0)
+
+
+def test_relative_redirect_resolves_against_current_url(monkeypatch: Any) -> None:
+    monkeypatch.setattr(settings, "ai_allowed_image_hosts", "cdn.example.com")
+    monkeypatch.setattr(settings, "ai_block_private_networks", True)
+    monkeypatch.setattr(
+        "app.services.image_loader.socket.getaddrinfo",
+        lambda *a, **kw: _addrinfo_for("93.184.216.34"),
+    )
+    png = _make_png_bytes()
+    requested: list[str] = []
+
+    class _Resp:
+        def __init__(self, redirect: bool) -> None:
+            self.is_redirect = redirect
+            self.headers = {"location": "/meals/a.jpg"} if redirect else {"content-type": "image/png"}
+
+        def raise_for_status(self) -> None:
+            return None
+
+        def iter_bytes(self):
+            return [png]
+
+    class _Stream:
+        def __init__(self, url: str) -> None:
+            requested.append(url)
+            self.resp = _Resp(redirect=len(requested) == 1)
+
+        def __enter__(self):
+            return self.resp
+
+        def __exit__(self, *exc):
+            return False
+
+    with patch("app.services.image_loader.httpx.Client") as mock_cls:
+        mock_client = mock_cls.return_value.__enter__.return_value
+        mock_client.stream.side_effect = lambda method, url: _Stream(url)
+        result = load_image_from_url("https://cdn.example.com/uploads/x.jpg", timeout_seconds=5.0)
+
+    assert result is not None
+    assert requested == [
+        "https://cdn.example.com/uploads/x.jpg",
+        "https://cdn.example.com/meals/a.jpg",
+    ]
+
+
+def test_relative_redirect_to_disallowed_host_is_revalidated(monkeypatch: Any) -> None:
+    monkeypatch.setattr(settings, "ai_allowed_image_hosts", "cdn.example.com")
+    monkeypatch.setattr(settings, "ai_block_private_networks", True)
+    monkeypatch.setattr(
+        "app.services.image_loader.socket.getaddrinfo",
+        lambda *a, **kw: _addrinfo_for("93.184.216.34"),
+    )
+    with patch("app.services.image_loader.httpx.Client") as mock_cls:
+        mock_client = mock_cls.return_value.__enter__.return_value
+        resp = mock_client.stream.return_value.__enter__.return_value
+        resp.is_redirect = True
+        resp.headers = {"location": "//169.254.169.254/latest/meta-data"}
+        with pytest.raises(ImageLoadError):
+            load_image_from_url("https://cdn.example.com/x.jpg", timeout_seconds=5.0)
+
+
+def test_connection_is_pinned_to_validated_ip_despite_dns_rebinding(monkeypatch: Any) -> None:
+    import httpcore
+
+    monkeypatch.setattr(settings, "ai_allowed_image_hosts", "cdn.example.com")
+    monkeypatch.setattr(settings, "ai_block_private_networks", True)
+    answers = iter([_addrinfo_for("93.184.216.34"), _addrinfo_for("127.0.0.1")])
+    lookups: list[str] = []
+
+    def rebinding_dns(host, *args, **kwargs):
+        lookups.append(host)
+        return next(answers)
+
+    monkeypatch.setattr("app.services.image_loader.socket.getaddrinfo", rebinding_dns)
+    dialed: list[tuple[str, int]] = []
+
+    def fake_connect_tcp(self, host, port, timeout=None, local_address=None, socket_options=None):
+        dialed.append((host, port))
+        raise httpcore.ConnectError("test network disabled")
+
+    monkeypatch.setattr(httpcore.SyncBackend, "connect_tcp", fake_connect_tcp)
+
+    with pytest.raises(ImageLoadError):
+        load_image_from_url("https://cdn.example.com/x.jpg", timeout_seconds=5.0)
+
+    assert lookups == ["cdn.example.com"]
+    assert dialed == [("93.184.216.34", 443)]
+
+
+def test_pinned_backend_refuses_unvalidated_host() -> None:
+    import httpcore
+
+    from app.services.image_loader import _PinnedNetworkBackend
+
+    backend = _PinnedNetworkBackend("cdn.example.com", ["93.184.216.34"])
+    with pytest.raises(httpcore.ConnectError):
+        backend.connect_tcp("evil.example.net", 443)

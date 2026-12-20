@@ -53,14 +53,20 @@ interface FriendsRepository {
 
     /** Joins the conversation rooms so presence (`user.status`) of those friends reaches this client. */
     fun joinConversations(conversationIds: Collection<String>)
+
+    /** The direct conversation currently open on screen, if any. */
+    val activeConversationId: String? get() = null
 }
 
 @Singleton
 class NetworkFriendsRepository @Inject constructor(
     private val api: FriendsApi,
     private val realtime: RealtimeSocket,
+    private val activeChatTracker: ActiveDirectChatTracker,
     private val json: Json,
 ) : FriendsRepository {
+
+    override val activeConversationId: String? get() = activeChatTracker.activeConversationId.value
 
     init {
         realtime.start()

@@ -62,6 +62,13 @@ object SleepScheduleMath {
         return LocalTime.ofSecondOfDay((((median + NOON_MIN) % DAY_MIN) * 60).toLong())
     }
 
+    /**
+     * The trigger time of the next system alarm clock, or null when this app set it itself (a medication reminder is
+     * not the user's wake-up alarm).
+     */
+    fun filterWakeAlarmTriggerMs(triggerTimeMs: Long?, creatorPackage: String?, ownPackage: String): Long? =
+        triggerTimeMs?.takeIf { creatorPackage != ownPackage }
+
     /** The next alarm as a wake time, if it rings between 04:00 and 10:00; otherwise it is not a wake-up alarm. */
     fun alarmWakeTime(alarmTriggerMs: Long?, zone: ZoneId): LocalTime? {
         val time = alarmTriggerMs?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalTime() } ?: return null
@@ -126,20 +133,25 @@ class SleepScheduleResolver @Inject constructor(
      * Re-reads the last two weeks of sleep sessions from Health Connect, at most once per calendar day. Call this only
      * while the app is in the foreground. Returns true when a fresh estimate was stored.
      */
-    suspend fun refreshPhoneEstimate(today: LocalDate = LocalDate.now(), zone: ZoneId = ZoneId.systemDefault()): Boolean {
+    suspend fun refreshPhoneEstimate(
+        today: LocalDate = LocalDate.now(),
+        zone: ZoneId = ZoneId.systemDefault(),
+        force: Boolean = false,
+    ): Boolean {
         if (!preferencesRepository.current().usePhoneSleepSchedule) return false
         val stamp = today.toString()
         val prefs = coachStore.dataStore.data.first()
-        if (prefs[KEY_ESTIMATED_DAY] == stamp) return false
+        if (!force && prefs[KEY_ESTIMATED_DAY] == stamp) return false
         if (!hasPhoneSleepAccess()) return false
         val samples = runCatching { readSleepSamples(today, zone) }.getOrNull() ?: return false
         val estimate = SleepScheduleMath.estimate(samples)
         coachStore.dataStore.edit { stored ->
-            stored[KEY_ESTIMATED_DAY] = stamp
             if (estimate == null) {
+                stored.remove(KEY_ESTIMATED_DAY)
                 stored.remove(KEY_PHONE_BEDTIME)
                 stored.remove(KEY_PHONE_WAKE)
             } else {
+                stored[KEY_ESTIMATED_DAY] = stamp
                 stored[KEY_PHONE_BEDTIME] = estimate.bedtime.toSecondOfDay() / 60
                 stored[KEY_PHONE_WAKE] = estimate.wakeTime.toSecondOfDay() / 60
             }
@@ -168,7 +180,13 @@ class SleepScheduleResolver @Inject constructor(
 
     private fun nextAlarmTriggerMs(): Long? =
         runCatching {
-            (context.getSystemService(Context.ALARM_SERVICE) as AlarmManager).nextAlarmClock?.triggerTime
+            val info = (context.getSystemService(Context.ALARM_SERVICE) as AlarmManager).nextAlarmClock
+                ?: return@runCatching null
+            SleepScheduleMath.filterWakeAlarmTriggerMs(
+                triggerTimeMs = info.triggerTime,
+                creatorPackage = info.showIntent?.creatorPackage,
+                ownPackage = context.packageName,
+            )
         }.getOrNull()
 
     companion object {

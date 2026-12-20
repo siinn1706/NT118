@@ -48,6 +48,7 @@ function loadProductionEnv(overrides = {}) {
     GITHUB_CLIENT_SECRET: "github-prod-secret",
     FERNET_KEY: "4cOBF-A3G-3YXr5lLT5JaUEM7iPU2NUB9FjoWUd--ng=",
     METRICS_TOKEN: "metrics-token-0123456789",
+    NOTIFICATION_INTERNAL_TOKEN: "notif-internal-token-0123456789",
     NEXTAUTH_URL: "https://healthos.test",
     NEXTAUTH_SECRET: "nextauth-secret-0123456789abcdef012345",
     BFF_TRUSTED_ORIGINS: "https://healthos.test",
@@ -66,10 +67,25 @@ function loadProductionEnv(overrides = {}) {
     EXPO_PUBLIC_WEB_APP_URL: "https://healthos.test",
     EXPO_PUBLIC_MOBILE_OAUTH_REDIRECT_URI: "https://healthos.test/auth/oauth/mobile-callback",
     MOBILE_OAUTH_REDIRECT_URIS: "nt208://auth/oauth/callback,https://healthos.test/auth/oauth/mobile-callback",
-    ANDROID_APP_LINK_PACKAGE_NAME: "com.nt208.healthos",
+    ANDROID_APP_LINK_PACKAGE_NAME: "vn.uit.healthos",
     ANDROID_APP_LINK_SHA256_CERT_FINGERPRINTS: ANDROID_SHA256,
+    APP_URL: "https://healthos.io.vn",
+    TRUST_PROXY: "1",
+    AI_PROXY_BASE_URL: "http://host.docker.internal:20128/v1",
     ...overrides,
   });
+}
+
+// A native-Android production master: no Expo keys and no OAuth providers.
+function loadNativeAndroidProductionEnv(overrides = {}) {
+  const env = loadProductionEnv(overrides);
+  for (const key of Object.keys(env)) {
+    if (key.startsWith("EXPO_PUBLIC_") && !(key in overrides)) env[key] = "";
+  }
+  for (const key of ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET"]) {
+    if (!(key in overrides)) env[key] = "";
+  }
+  return env;
 }
 
 test("parseDotenv handles comments, inline comments, and quoted values", () => {
@@ -110,7 +126,9 @@ test("renderTargets overwrites generated env files deterministically", () => {
 });
 
 test("target aliases expand to the expected render set", () => {
-  assert.deepEqual(resolveTargetNames("workers"), ["ai-worker", "queue-worker", "notification"]);
+  assert.deepEqual(resolveTargetNames("workers"), ["ai-worker", "notification"]);
+  assert.ok(!resolveTargetNames("prod").includes("queue-worker"));
+  assert.throws(() => resolveTargetNames("queue-worker"), /Unknown target "queue-worker"/);
   assert.ok(resolveTargetNames("all").includes("compose-prod"));
 });
 
@@ -298,9 +316,101 @@ test("validateEnv rejects production mobile App Link missing from BFF allowlist"
   });
 
   assert.throws(
-    () => validateEnv(env, resolveTargetNames("prod"), { requireProdValidation: true }),
+    () => validateEnv(env, ["mobile"], { requireProdValidation: true }),
     /MOBILE_OAUTH_REDIRECT_URIS/,
   );
+});
+
+test("prod target validates a native-Android master without Expo keys or OAuth providers", () => {
+  const env = loadNativeAndroidProductionEnv();
+
+  assert.doesNotThrow(() => validateEnv(env, resolveTargetNames("prod"), { requireProdValidation: true }));
+  assert.throws(
+    () => validateEnv(env, ["mobile"], { requireProdValidation: true }),
+    /EXPO_PUBLIC_API_URL/,
+  );
+});
+
+test("Android App Link package defaults to the native app id", () => {
+  const env = loadNativeAndroidProductionEnv();
+  delete env.ANDROID_APP_LINK_PACKAGE_NAME;
+  const [frontend] = renderTargets(env, ["frontend"], makeTempRoot());
+
+  assert.match(frontend.content, /^ANDROID_APP_LINK_PACKAGE_NAME=vn\.uit\.healthos$/m);
+  assert.match(fs.readFileSync(MASTER_EXAMPLE, "utf8"), /^ANDROID_APP_LINK_PACKAGE_NAME=vn\.uit\.healthos$/m);
+});
+
+test("OAuth client secrets are required only for configured providers", () => {
+  const env = loadNativeAndroidProductionEnv({ GOOGLE_CLIENT_ID: "google-client-id.apps.googleusercontent.com" });
+
+  assert.throws(
+    () => validateEnv(env, resolveTargetNames("prod"), { requireProdValidation: true }),
+    /GOOGLE_CLIENT_SECRET/,
+  );
+  assert.doesNotThrow(() =>
+    validateEnv({ ...env, GOOGLE_CLIENT_SECRET: "google-prod-secret" }, resolveTargetNames("prod"), {
+      requireProdValidation: true,
+    }),
+  );
+});
+
+test("validateEnv rejects a production APP_URL that phones cannot open", () => {
+  for (const appUrl of ["http://localhost:3000", "http://healthos.io.vn", "https://127.0.0.1", ""]) {
+    const env = loadProductionEnv({ APP_URL: appUrl });
+    assert.throws(
+      () => validateEnv(env, resolveTargetNames("prod"), { requireProdValidation: true }),
+      /APP_URL/,
+      `APP_URL=${appUrl} should be rejected`,
+    );
+  }
+});
+
+test("validateEnv requires TRUST_PROXY=1 in production", () => {
+  for (const trustProxy of ["0", ""]) {
+    const env = loadProductionEnv({ TRUST_PROXY: trustProxy });
+    assert.throws(
+      () => validateEnv(env, ["frontend"], { requireProdValidation: true }),
+      /TRUST_PROXY must be 1/,
+    );
+  }
+});
+
+test("validateEnv rejects a localhost AI proxy for the ai-worker container", () => {
+  const env = loadProductionEnv({ AI_PROXY_BASE_URL: "http://localhost:20128/v1" });
+
+  assert.throws(
+    () => validateEnv(env, resolveTargetNames("prod"), { requireProdValidation: true }),
+    /AI_PROXY_BASE_URL.*host\.docker\.internal/,
+  );
+  assert.doesNotThrow(() => validateEnv(env, ["frontend"], { requireProdValidation: true }));
+});
+
+test("validateEnv keeps the WS smoke probe isolated and strong", () => {
+  const userId = "3f0c2b7e-8d1a-4c5b-9e6f-0a1b2c3d4e5f";
+  const strongSecret = "s".repeat(16) + "T".repeat(16);
+  const short = loadProductionEnv({ WS_SMOKE_SECRET: "too-short", WS_SMOKE_USER_ID: userId });
+  assert.throws(
+    () => validateEnv(short, ["backend"], { requireProdValidation: true }),
+    /WS_SMOKE_SECRET must be at least 32/,
+  );
+  const noUser = loadProductionEnv({ WS_SMOKE_SECRET: strongSecret, WS_SMOKE_USER_ID: "" });
+  assert.throws(
+    () => validateEnv(noUser, ["backend"], { requireProdValidation: true }),
+    /WS_SMOKE_USER_ID/,
+  );
+  const ok = loadProductionEnv({ WS_SMOKE_SECRET: strongSecret, WS_SMOKE_USER_ID: userId });
+  assert.doesNotThrow(() => validateEnv(ok, ["backend"], { requireProdValidation: true }));
+});
+
+test("compose-prod renders APP_URL and the WS smoke secret for compose substitution", () => {
+  const env = loadProductionEnv({ WS_SMOKE_SECRET: "w".repeat(40) });
+  const [composeProd] = renderTargets(env, ["compose-prod"], makeTempRoot());
+  const [backend] = renderTargets(env, ["backend"], makeTempRoot());
+
+  assert.match(composeProd.content, /^APP_URL=https:\/\/healthos\.io\.vn$/m);
+  assert.match(composeProd.content, /^WS_SMOKE_SECRET=w{40}$/m);
+  assert.match(backend.content, /^WS_SMOKE_SECRET=w{40}$/m);
+  assert.match(backend.content, /^WS_SMOKE_USER_ID=$/m);
 });
 
 test("public env keys must not look like server-side secrets", () => {
@@ -352,13 +462,17 @@ test("compose dev does not inherit local AI worker URL from bat env", () => {
 test("mobile local render blanks old emulator defaults for emulator workflows", () => {
   const root = makeTempRoot();
   const env = loadExampleEnv({
+    EXPO_PUBLIC_API_URL: "http://10.0.2.2:3000/",
     EXPO_PUBLIC_CORE_API_URL: "http://10.0.2.2:8000/",
+    EXPO_PUBLIC_WS_URL: "ws://10.0.2.2:8000/",
     EXPO_PUBLIC_CORE_WS_URL: "ws://10.0.2.2:8000/",
     EXPO_PUBLIC_WEB_APP_URL: "http://10.0.2.2:3000/",
   });
   const [mobile] = renderTargets(env, ["mobile"], root);
 
+  assert.match(mobile.content, /^EXPO_PUBLIC_API_URL=$/m);
   assert.match(mobile.content, /^EXPO_PUBLIC_CORE_API_URL=$/m);
+  assert.match(mobile.content, /^EXPO_PUBLIC_WS_URL=$/m);
   assert.match(mobile.content, /^EXPO_PUBLIC_CORE_WS_URL=$/m);
   assert.match(mobile.content, /^EXPO_PUBLIC_WEB_APP_URL=$/m);
   assert.match(mobile.content, /^EXPO_PUBLIC_MOBILE_OAUTH_REDIRECT_URI=$/m);
@@ -367,13 +481,17 @@ test("mobile local render blanks old emulator defaults for emulator workflows", 
 test("mobile local render preserves explicit LAN overrides", () => {
   const root = makeTempRoot();
   const env = loadExampleEnv({
+    EXPO_PUBLIC_API_URL: "http://192.168.1.10:3000",
     EXPO_PUBLIC_CORE_API_URL: "http://192.168.1.10:8000",
+    EXPO_PUBLIC_WS_URL: "ws://192.168.1.10:8000",
     EXPO_PUBLIC_CORE_WS_URL: "ws://192.168.1.10:8000",
     EXPO_PUBLIC_WEB_APP_URL: "http://192.168.1.10:3000",
   });
   const [mobile] = renderTargets(env, ["mobile"], root);
 
+  assert.match(mobile.content, /^EXPO_PUBLIC_API_URL=http:\/\/192\.168\.1\.10:3000$/m);
   assert.match(mobile.content, /^EXPO_PUBLIC_CORE_API_URL=http:\/\/192\.168\.1\.10:8000$/m);
+  assert.match(mobile.content, /^EXPO_PUBLIC_WS_URL=ws:\/\/192\.168\.1\.10:8000$/m);
   assert.match(mobile.content, /^EXPO_PUBLIC_CORE_WS_URL=ws:\/\/192\.168\.1\.10:8000$/m);
   assert.match(mobile.content, /^EXPO_PUBLIC_WEB_APP_URL=http:\/\/192\.168\.1\.10:3000$/m);
   assert.match(mobile.content, /^EXPO_PUBLIC_MOBILE_OAUTH_REDIRECT_URI=$/m);
@@ -397,21 +515,42 @@ test("replaces placeholder and empty signing secrets and keeps every other line"
     "# App",
     "SECRET_KEY=dev-secret-key-change-in-production-min-32-chars",
     "BFF_SHARED_SECRET=",
+    "METRICS_TOKEN=",
+    "NOTIFICATION_INTERNAL_TOKEN=",
     "SMTP_PASSWORD=dev-secret-stays",
     "",
   ].join("\r\n");
   let counter = 0;
   const { text, replaced } = replacePlaceholderSecrets(master, () => `generated-${++counter}`);
 
-  assert.deepEqual(replaced, ["SECRET_KEY", "BFF_SHARED_SECRET"]);
+  assert.deepEqual(replaced, [
+    "SECRET_KEY",
+    "BFF_SHARED_SECRET",
+    "METRICS_TOKEN",
+    "NOTIFICATION_INTERNAL_TOKEN",
+  ]);
   assert.equal(
     text,
-    ["# App", "SECRET_KEY=generated-1", "BFF_SHARED_SECRET=generated-2", "SMTP_PASSWORD=dev-secret-stays", ""].join("\r\n"),
+    [
+      "# App",
+      "SECRET_KEY=generated-1",
+      "BFF_SHARED_SECRET=generated-2",
+      "METRICS_TOKEN=generated-3",
+      "NOTIFICATION_INTERNAL_TOKEN=generated-4",
+      "SMTP_PASSWORD=dev-secret-stays",
+      "",
+    ].join("\r\n"),
   );
 });
 
 test("keeps signing secrets that were already set", () => {
-  const master = "SECRET_KEY=Zq3v9xR2mK8pL5tW1yB7nC4hD6fG0jA3sE9uI2oP\nBFF_SHARED_SECRET=Hk7Pq2Wm9Xr4Tz8Lb3Nc6Vd1Fg5Jy0Sa\n";
+  const master = [
+    "SECRET_KEY=Zq3v9xR2mK8pL5tW1yB7nC4hD6fG0jA3sE9uI2oP",
+    "BFF_SHARED_SECRET=Hk7Pq2Wm9Xr4Tz8Lb3Nc6Vd1Fg5Jy0Sa",
+    "METRICS_TOKEN=Mt9Kq2Wm9Xr4Tz8Lb3Nc6Vd1",
+    "NOTIFICATION_INTERNAL_TOKEN=Nt9Kq2Wm9Xr4Tz8Lb3Nc6Vd1",
+    "",
+  ].join("\n");
   const { text, replaced } = replacePlaceholderSecrets(master, () => "unused");
 
   assert.deepEqual(replaced, []);
@@ -419,9 +558,14 @@ test("keeps signing secrets that were already set", () => {
 });
 
 test("appends a signing secret that is missing from the master env", () => {
-  const { text, replaced } = replacePlaceholderSecrets("SECRET_KEY=Zq3v9xR2mK8pL5tW1yB7nC4hD6fG0jA3sE9uI2oP", () => "fresh");
+  const seed = [
+    "SECRET_KEY=Zq3v9xR2mK8pL5tW1yB7nC4hD6fG0jA3sE9uI2oP",
+    "METRICS_TOKEN=Mt9Kq2Wm9Xr4Tz8Lb3Nc6Vd1",
+    "NOTIFICATION_INTERNAL_TOKEN=Nt9Kq2Wm9Xr4Tz8Lb3Nc6Vd1",
+  ].join("\n");
+  const { text, replaced } = replacePlaceholderSecrets(seed, () => "fresh");
 
   assert.deepEqual(replaced, ["BFF_SHARED_SECRET"]);
-  assert.equal(text, "SECRET_KEY=Zq3v9xR2mK8pL5tW1yB7nC4hD6fG0jA3sE9uI2oP\nBFF_SHARED_SECRET=fresh\n");
+  assert.equal(text, `${seed}\nBFF_SHARED_SECRET=fresh\n`);
   assert.equal(parseDotenv(text).BFF_SHARED_SECRET, "fresh");
 });

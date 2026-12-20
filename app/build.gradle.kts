@@ -120,6 +120,11 @@ androidComponents {
             variant.signingConfig.setConfig(android.signingConfigs.getByName("debug"))
             variant.manifestPlaceholders.put("usesCleartextTraffic", "true")
         }
+        // Release already includes src/release/java by default; attach it to other non-debug variants
+        // (benchmark, nonMinifiedRelease, benchmarkRelease) so DevGraphStub compiles without duplicates.
+        if (buildType != "debug" && buildType != "release") {
+            variant.sources.java?.addStaticSourceDirectory("src/release/java")
+        }
     }
 }
 
@@ -181,6 +186,7 @@ dependencies {
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.androidx.health.connect)
+    implementation(libs.mlkit.text.recognition)
     implementation(libs.tink.android)
 
     implementation(libs.retrofit)

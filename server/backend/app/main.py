@@ -107,7 +107,14 @@ app.add_middleware(
     allow_origins=settings.allowed_origins,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Content-Type", "Authorization", "Accept", "Accept-Language", "X-Request-ID"],
+    allow_headers=[
+        "Content-Type",
+        "Authorization",
+        "Accept",
+        "Accept-Language",
+        "X-Request-ID",
+        "Idempotency-Key",
+    ],
 )
 
 
@@ -158,22 +165,38 @@ app.include_router(chat_ws_router)
 
 def _metrics_guard(request: Request) -> None:
     """Allow /metrics only from trusted sources; 404 otherwise (don't advertise existence)."""
+    import hmac
+    import ipaddress
+
+    from app.core.rate_limit import client_ip
+
     token = settings.metrics_token
-    if token and request.headers.get("X-Metrics-Token") == token:
+    provided = request.headers.get("X-Metrics-Token") or ""
+    if token and hmac.compare_digest(provided, token):
         return
     resolved = getattr(settings, "resolved_runtime_env", None)
     runtime_env = resolved() if callable(resolved) else getattr(settings, "app_env", "development")
     if str(runtime_env).strip().lower() in {"production", "staging"}:
         raise HTTPException(status_code=404)
     if settings.metrics_allow_local:
-        client_host = request.client.host if request.client else ""
-        if (
-            client_host in {"127.0.0.1", "::1", "localhost"}
-            or client_host.startswith("10.")
-            or client_host.startswith("172.")
-            or client_host.startswith("192.168.")
-        ):
+        resolved_ip = client_ip(request) or ""
+        if resolved_ip == "localhost":
             return
+        try:
+            addr = ipaddress.ip_address(resolved_ip)
+        except ValueError:
+            addr = None
+        if addr is not None:
+            local_nets = (
+                ipaddress.ip_network("127.0.0.0/8"),
+                ipaddress.ip_network("::1/128"),
+                ipaddress.ip_network("10.0.0.0/8"),
+                ipaddress.ip_network("172.16.0.0/12"),
+                ipaddress.ip_network("192.168.0.0/16"),
+                ipaddress.ip_network("fc00::/7"),
+            )
+            if any(addr.version == net.version and addr in net for net in local_nets):
+                return
     raise HTTPException(status_code=404)
 
 
@@ -330,7 +353,25 @@ async def websocket_endpoint(ws: WebSocket) -> None:
                 })
                 continue
 
-            # Delegate all event handling to the chat router module
+            # Handshake and heartbeat frames never touch the database, so they are
+            # answered before a session is opened: they keep working when Postgres
+            # is slow or unreachable and do not take a pool slot per heartbeat.
+            if event_type == "client:hello":
+                await manager.send_to_ws(ws, {
+                    "event": "server:hello",
+                    "payload": {
+                        "serverTime": ts_now(),
+                        "heartbeatIntervalMs": manager.HEARTBEAT_INTERVAL * 1000,
+                        "userId": user_id_str,
+                    },
+                    "timestamp": ts_now(),
+                })
+                continue
+            if event_type == "pong":
+                manager.record_pong(ws)
+                continue
+
+            # Delegate all other event handling to the chat router module
             async with AsyncSessionLocal() as db:
                 await handle_ws_event(
                     ws=ws,

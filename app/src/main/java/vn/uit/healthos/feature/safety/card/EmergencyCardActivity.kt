@@ -1,5 +1,6 @@
 package vn.uit.healthos.feature.safety.card
 
+import vn.uit.healthos.core.data.session.AppLockManager
 import vn.uit.healthos.core.data.session.AppPreferencesRepository
 import vn.uit.healthos.core.designsystem.component.GlassIconButton
 import vn.uit.healthos.feature.safety.SafetyGlassRoot
@@ -13,10 +14,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import android.app.KeyguardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Image
@@ -45,12 +47,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import vn.uit.healthos.R
 import vn.uit.healthos.core.designsystem.component.BentoCard
@@ -59,20 +64,54 @@ import vn.uit.healthos.feature.safety.SafetyLocalState
 import vn.uit.healthos.feature.safety.SafetyPreferences
 import javax.inject.Inject
 
-internal enum class EmergencyCardLockAction { SHOW, REQUEST_UNLOCK }
+internal enum class EmergencyCardLockAction { SHOW, REQUEST_UNLOCK, REQUIRE_APP_LOCK }
 
 internal object EmergencyCardLockPolicy {
-    fun decide(showWhenLockedEnabled: Boolean, isKeyguardLocked: Boolean): EmergencyCardLockAction =
-        if (showWhenLockedEnabled || !isKeyguardLocked) {
-            EmergencyCardLockAction.SHOW
-        } else {
-            EmergencyCardLockAction.REQUEST_UNLOCK
-        }
+    fun decide(
+        showWhenLockedEnabled: Boolean,
+        isKeyguardLocked: Boolean,
+        appLockEnabled: Boolean = false,
+    ): EmergencyCardLockAction = when {
+        showWhenLockedEnabled -> EmergencyCardLockAction.SHOW
+        isKeyguardLocked -> EmergencyCardLockAction.REQUEST_UNLOCK
+        appLockEnabled -> EmergencyCardLockAction.REQUIRE_APP_LOCK
+        else -> EmergencyCardLockAction.SHOW
+    }
+
+    fun shouldUseFlagSecure(
+        showWhenLockedEnabled: Boolean,
+        appLockEnabled: Boolean,
+    ): Boolean = appLockEnabled && !showWhenLockedEnabled
+
+    fun shouldRelock(
+        showWhenLockedEnabled: Boolean,
+        appLockEnabled: Boolean,
+        isAppLocked: Boolean,
+        isKeyguardLocked: Boolean = false,
+    ): Boolean = when {
+        showWhenLockedEnabled -> false
+        isKeyguardLocked -> true
+        appLockEnabled && isAppLocked -> true
+        else -> false
+    }
+
+    fun decideOnResume(
+        showWhenLockedEnabled: Boolean,
+        isKeyguardLocked: Boolean,
+        appLockEnabled: Boolean,
+        isAppLocked: Boolean,
+        currentlyUnlocked: Boolean,
+    ): EmergencyCardLockAction = when {
+        showWhenLockedEnabled -> EmergencyCardLockAction.SHOW
+        isKeyguardLocked -> EmergencyCardLockAction.REQUEST_UNLOCK
+        appLockEnabled && (isAppLocked || !currentlyUnlocked) -> EmergencyCardLockAction.REQUIRE_APP_LOCK
+        else -> EmergencyCardLockAction.SHOW
+    }
 }
 
 /** Emergency Health Card with QR code and one-tap ICE call; shows over lock screen only when opted in. */
 @AndroidEntryPoint
-class EmergencyCardActivity : ComponentActivity() {
+class EmergencyCardActivity : FragmentActivity() {
 
     @Inject
     lateinit var safetyPreferences: SafetyPreferences
@@ -80,66 +119,218 @@ class EmergencyCardActivity : ComponentActivity() {
     @Inject
     lateinit var preferencesRepository: AppPreferencesRepository
 
+    @Inject
+    lateinit var appLockManager: AppLockManager
+
+    private var unlocked by mutableStateOf(false)
+    private var showWhenLockedState by mutableStateOf(false)
+    private var appLockEnabledState by mutableStateOf(true)
+    private var authInProgress = false
+    private var gateJob: Job? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        // The card stays hidden until the lock-screen opt-in is read. Until then the window is not allowed over the
-        // keyguard either, so nothing flashes on a locked screen.
-        var unlocked by mutableStateOf(false)
+        // Apply lock-screen visibility synchronously in onCreate so WindowManager allows a cold start over
+        // the keyguard (e.g. from the Quick Settings tile) without waiting for DataStore.
+        val tileHint = intent.getBooleanExtra(EXTRA_SHOW_WHEN_LOCKED, false)
+        val syncShowWhenLocked = safetyPreferences.showCardOnLockScreenSync(fallback = tileHint)
+        showWhenLockedState = syncShowWhenLocked
+        setShowWhenLocked(syncShowWhenLocked)
+        setTurnScreenOn(syncShowWhenLocked)
+        if (!syncShowWhenLocked) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
 
+        // Immediately hide card content whenever app lock engages (e.g. returning after inactivity timeout)
+        // and prompt for authentication again if the activity is already started.
         lifecycleScope.launch {
-            val showWhenLocked = safetyPreferences.current().showCardOnLockScreen
-            setShowWhenLocked(showWhenLocked)
-            setTurnScreenOn(showWhenLocked)
-
-            val keyguard = getSystemService(KeyguardManager::class.java)
-            val action = EmergencyCardLockPolicy.decide(
-                showWhenLockedEnabled = showWhenLocked,
-                isKeyguardLocked = keyguard?.isKeyguardLocked == true,
-            )
-            when {
-                action == EmergencyCardLockAction.SHOW -> unlocked = true
-                keyguard == null -> finish()
-                else -> keyguard.requestDismissKeyguard(
-                    this@EmergencyCardActivity,
-                    object : KeyguardManager.KeyguardDismissCallback() {
-                        override fun onDismissSucceeded() {
-                            unlocked = true
-                        }
-
-                        override fun onDismissCancelled() {
-                            finish()
-                        }
-
-                        override fun onDismissError() {
-                            finish()
-                        }
-                    },
-                )
+            appLockManager.isLocked.collect { locked ->
+                if (
+                    locked &&
+                    EmergencyCardLockPolicy.shouldRelock(
+                        showWhenLockedEnabled = showWhenLockedState,
+                        appLockEnabled = appLockEnabledState,
+                        isAppLocked = true,
+                    )
+                ) {
+                    unlocked = false
+                    if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) && !authInProgress) {
+                        evaluateLockGate()
+                    }
+                }
             }
         }
 
         setContent {
             SafetyGlassRoot(preferencesRepository, alert = false) {
-                if (unlocked) {
+                val isAppLocked by appLockManager.isLocked.collectAsStateWithLifecycle()
+                val canShowCard = unlocked && !EmergencyCardLockPolicy.shouldRelock(
+                    showWhenLockedEnabled = showWhenLockedState,
+                    appLockEnabled = appLockEnabledState,
+                    isAppLocked = isAppLocked,
+                )
+                if (canShowCard) {
                     val local by safetyPreferences.state.collectAsStateWithLifecycle(initialValue = SafetyLocalState())
                     EmergencyCardScreen(
                         local = local,
+                        onCallIce = ::dialEmergencyContact,
                         onClose = { finish() },
                     )
                 }
             }
         }
     }
+
+    override fun onStart() {
+        super.onStart()
+        val keyguardLocked = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
+        if (
+            EmergencyCardLockPolicy.shouldRelock(
+                showWhenLockedEnabled = showWhenLockedState,
+                appLockEnabled = appLockEnabledState,
+                isAppLocked = appLockManager.isLocked.value,
+                isKeyguardLocked = keyguardLocked,
+            )
+        ) {
+            unlocked = false
+        }
+        evaluateLockGate()
+    }
+
+    private fun evaluateLockGate() {
+        if (authInProgress) return
+        gateJob?.cancel()
+        gateJob = lifecycleScope.launch {
+            val showWhenLocked = safetyPreferences.current().showCardOnLockScreen
+            val appLockEnabled = preferencesRepository.preferences.first().appLockEnabled
+            showWhenLockedState = showWhenLocked
+            appLockEnabledState = appLockEnabled
+            setShowWhenLocked(showWhenLocked)
+            setTurnScreenOn(showWhenLocked)
+            if (EmergencyCardLockPolicy.shouldUseFlagSecure(showWhenLocked, appLockEnabled)) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            } else {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            }
+
+            val keyguard = getSystemService(KeyguardManager::class.java)
+            val isKeyguardLocked = keyguard?.isKeyguardLocked == true
+            val isAppLocked = appLockManager.isLocked.value
+            if (
+                EmergencyCardLockPolicy.shouldRelock(
+                    showWhenLockedEnabled = showWhenLocked,
+                    appLockEnabled = appLockEnabled,
+                    isAppLocked = isAppLocked,
+                    isKeyguardLocked = isKeyguardLocked,
+                )
+            ) {
+                unlocked = false
+            }
+
+            val action = EmergencyCardLockPolicy.decideOnResume(
+                showWhenLockedEnabled = showWhenLocked,
+                isKeyguardLocked = isKeyguardLocked,
+                appLockEnabled = appLockEnabled,
+                isAppLocked = isAppLocked,
+                currentlyUnlocked = unlocked,
+            )
+            when (action) {
+                EmergencyCardLockAction.SHOW -> unlocked = true
+                EmergencyCardLockAction.REQUEST_UNLOCK -> {
+                    unlocked = false
+                    if (keyguard == null) {
+                        finish()
+                    } else {
+                        authInProgress = true
+                        keyguard.requestDismissKeyguard(
+                            this@EmergencyCardActivity,
+                            object : KeyguardManager.KeyguardDismissCallback() {
+                                override fun onDismissSucceeded() {
+                                    authInProgress = false
+                                    if (appLockEnabled && appLockManager.isLocked.value) {
+                                        evaluateLockGate()
+                                    } else {
+                                        unlocked = true
+                                    }
+                                }
+
+                                override fun onDismissCancelled() {
+                                    authInProgress = false
+                                    finish()
+                                }
+
+                                override fun onDismissError() {
+                                    authInProgress = false
+                                    finish()
+                                }
+                            },
+                        )
+                    }
+                }
+                EmergencyCardLockAction.REQUIRE_APP_LOCK -> {
+                    unlocked = false
+                    if (!appLockManager.canAuthenticate(this@EmergencyCardActivity)) {
+                        finish()
+                    } else {
+                        authInProgress = true
+                        appLockManager.authenticate(
+                            activity = this@EmergencyCardActivity,
+                            title = getString(R.string.lock_prompt_title),
+                            subtitle = getString(R.string.lock_prompt_subtitle),
+                            onSuccess = {
+                                authInProgress = false
+                                unlocked = true
+                            },
+                            onError = {
+                                authInProgress = false
+                                finish()
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun dialEmergencyContact(phone: String) {
+        val dial = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$phone"))
+        val keyguard = getSystemService(KeyguardManager::class.java)
+        if (keyguard?.isKeyguardLocked == true) {
+            keyguard.requestDismissKeyguard(
+                this,
+                object : KeyguardManager.KeyguardDismissCallback() {
+                    override fun onDismissSucceeded() {
+                        runCatching { startActivity(dial) }
+                    }
+                },
+            )
+        } else {
+            runCatching { startActivity(dial) }
+        }
+    }
+
+    companion object {
+        const val EXTRA_SHOW_WHEN_LOCKED = "extra_show_when_locked"
+
+        /**
+         * Opens the card in its own task (the activity declares an empty task affinity), so bringing the
+         * singleTask MainActivity forward from a shortcut or the launcher never clears the card off the stack.
+         */
+        fun openIntent(context: Context, showWhenLocked: Boolean? = null): Intent =
+            Intent(context, EmergencyCardActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .apply { if (showWhenLocked != null) putExtra(EXTRA_SHOW_WHEN_LOCKED, showWhenLocked) }
+    }
 }
 
 @Composable
 private fun EmergencyCardScreen(
     local: SafetyLocalState,
+    onCallIce: (String) -> Unit,
     onClose: () -> Unit,
 ) {
-    val context = LocalContext.current
     val qrBitmap = remember(local.shareUrl) {
         local.shareUrl?.let { QrGenerator.generate(it, sizePx = 560) }
     }
@@ -236,10 +427,7 @@ private fun EmergencyCardScreen(
                         R.string.safety_call_ice,
                         local.cardPrimaryContactName.ifBlank { local.cardPrimaryContactPhone },
                     ),
-                    onClick = {
-                        val dial = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${local.cardPrimaryContactPhone}"))
-                        runCatching { context.startActivity(dial) }
-                    },
+                    onClick = { onCallIce(local.cardPrimaryContactPhone) },
                     leadingIcon = Icons.Rounded.Call,
                     modifier = Modifier.fillMaxWidth(),
                 )

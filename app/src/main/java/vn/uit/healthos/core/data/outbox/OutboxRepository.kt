@@ -48,6 +48,9 @@ class OutboxRepository @Inject constructor(
     /** Whether an item queued with [dedupeKey] is still waiting to be sent. */
     suspend fun isQueued(dedupeKey: String): Boolean = dao.hasDedupeKey(dedupeKey)
 
+    /** Whether any pending outbox item of [type] carries [payloadToken] (e.g. a date-scoped hydration prefix). */
+    suspend fun hasPending(type: String, payloadToken: String): Boolean = dao.hasPendingWithToken(type, payloadToken)
+
     suspend fun deleteSosEmailForEvent(eventId: String) {
         dao.deleteByTypeAndEvent(
             type = "sos.email",

@@ -47,7 +47,8 @@ import vn.uit.healthos.core.designsystem.component.GlassIconButton
 import vn.uit.healthos.core.designsystem.component.PlainButton
 import vn.uit.healthos.core.designsystem.glass.LocalInsideGlass
 import vn.uit.healthos.core.network.ApiImageLoaderEntryPoint
-import vn.uit.healthos.core.network.isApiImageUrl
+import vn.uit.healthos.core.network.isChatAttachmentUrl
+import vn.uit.healthos.core.network.resolveApiImageUrl
 import androidx.compose.foundation.background
 
 data class ChatMessageUi(
@@ -105,8 +106,9 @@ fun MessageBubble(
                 }.getOrNull()
             }
             Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                message.attachmentUrls.forEach { url ->
-                    if (apiImageLoader != null && isApiImageUrl(url, BuildConfig.HEALTHOS_BASE_URL)) {
+                message.attachmentUrls.forEach { rawUrl ->
+                    val url = resolveApiImageUrl(rawUrl, BuildConfig.HEALTHOS_BASE_URL)
+                    if (apiImageLoader != null && isChatAttachmentUrl(url, BuildConfig.HEALTHOS_BASE_URL)) {
                         AsyncImage(
                             model = url,
                             imageLoader = apiImageLoader.imageLoader,

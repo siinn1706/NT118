@@ -3,6 +3,7 @@
 import * as React from "react"
 import { Avatar as AvatarPrimitive } from "radix-ui"
 
+import { normalizeApiMediaUrl } from "@/lib/media-url"
 import { cn } from "@/lib/utils"
 
 function Avatar({
@@ -28,12 +29,15 @@ function Avatar({
 function AvatarImage({
   className,
   referrerPolicy = "no-referrer",
+  src,
   ...props
 }: React.ComponentProps<typeof AvatarPrimitive.Image>) {
+  const normalizedSrc = typeof src === "string" ? normalizeApiMediaUrl(src) : src
   return (
     <AvatarPrimitive.Image
       data-slot="avatar-image"
       referrerPolicy={referrerPolicy}
+      src={normalizedSrc}
       className={cn("aspect-square size-full", className)}
       {...props}
     />

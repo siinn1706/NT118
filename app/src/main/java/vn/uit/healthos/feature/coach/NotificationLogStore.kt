@@ -29,4 +29,20 @@ internal object NotificationLogStore {
         }
         return decision
     }
+
+    /**
+     * After a clock rollback that left [NotificationLog.lastSentAtMs] in the future relative to [nowMs], clears it and
+     * the moments recorded as sent, so the rolled-back day can send again instead of reporting them as already sent or
+     * over the daily limit. A log whose last send is not in the future is left untouched.
+     */
+    suspend fun resetFutureLastSent(dataStore: DataStore<Preferences>, json: Json, nowMs: Long) {
+        dataStore.edit { stored ->
+            val raw = stored[LOG_KEY] ?: return@edit
+            val log = runCatching { json.decodeFromString(NotificationLog.serializer(), raw) }.getOrNull()
+                ?: return@edit
+            if (log.lastSentAtMs > nowMs) {
+                stored[LOG_KEY] = json.encodeToString(NotificationLog.serializer(), log.copy(lastSentAtMs = 0L, sentMoments = emptyList()))
+            }
+        }
+    }
 }

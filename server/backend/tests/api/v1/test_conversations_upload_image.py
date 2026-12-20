@@ -1,13 +1,11 @@
 """Contract checks for chat image attachment upload, serving, and ownership."""
 from __future__ import annotations
 
-import io
 import uuid
 from types import SimpleNamespace
 
 import pytest
 import pytest_asyncio
-from botocore.exceptions import ClientError
 from httpx import ASGITransport, AsyncClient
 from pydantic import ValidationError
 from sqlalchemy.dialects import postgresql
@@ -169,18 +167,18 @@ async def test_get_chat_attachment_serves_member_and_blocks_wrong_conv_or_non_me
         _ScalarResult(SimpleNamespace(id=conv_id, type=ConversationTypeEnum.AI)),
     ]
 
-    class _FakeS3:
-        def get_object(self, Bucket, Key):
-            assert Key == own_key
-            return {"Body": io.BytesIO(PNG_BYTES), "ContentType": "image/png"}
+    def fake_read(bucket, key):
+        assert key == own_key
+        return PNG_BYTES, "image/png"
 
-    monkeypatch.setattr(conv_ep, "get_storage_client", lambda: _FakeS3())
+    monkeypatch.setattr(conv_ep, "read_object_with_meta", fake_read)
 
     res = await client.get(f"/v1/conversations/{conv_id}/attachments/{own_key}")
     assert res.status_code == 200
     assert res.content == PNG_BYTES
     assert res.headers["content-type"] == "image/png"
     assert "private" in res.headers["cache-control"]
+    assert res.headers["x-content-type-options"] == "nosniff"
 
     # Wrong conversation key returns 404.
     fake_db._results = [
@@ -206,12 +204,11 @@ async def test_get_legacy_chat_attachment_looks_up_only_the_referencing_message(
     conv_id = uuid.uuid4()
     legacy_key = f"chat-images/{fake_user.id}/{uuid.uuid4()}.png"
 
-    class _FakeS3:
-        def get_object(self, Bucket, Key):
-            assert Key == legacy_key
-            return {"Body": io.BytesIO(PNG_BYTES), "ContentType": "image/png"}
+    def fake_read(bucket, key):
+        assert key == legacy_key
+        return PNG_BYTES, "image/png"
 
-    monkeypatch.setattr(conv_ep, "get_storage_client", lambda: _FakeS3())
+    monkeypatch.setattr(conv_ep, "read_object_with_meta", fake_read)
 
     fake_db._results = [
         _ScalarResult(SimpleNamespace(id=conv_id, type=ConversationTypeEnum.AI)),
@@ -245,13 +242,51 @@ async def test_get_chat_attachment_returns_404_when_storage_missing(authed_clien
         _ScalarResult(SimpleNamespace(id=conv_id, type=ConversationTypeEnum.AI)),
     ]
 
-    class _MissingS3:
-        def get_object(self, Bucket, Key):
-            raise ClientError({"Error": {"Code": "NoSuchKey"}}, "GetObject")
+    def missing_read(bucket, key):
+        raise FileNotFoundError(key)
 
-    monkeypatch.setattr(conv_ep, "get_storage_client", lambda: _MissingS3())
+    monkeypatch.setattr(conv_ep, "read_object_with_meta", missing_read)
     res = await client.get(f"/v1/conversations/{conv_id}/attachments/{key}")
     assert res.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_get_chat_attachment_returns_503_when_storage_unavailable(authed_client, monkeypatch):
+    client, fake_user, fake_db = authed_client
+    conv_id = uuid.uuid4()
+    key = f"chat-images/{fake_user.id}/{conv_id}/{uuid.uuid4()}.png"
+    fake_db._results = [
+        _ScalarResult(SimpleNamespace(id=conv_id, type=ConversationTypeEnum.AI)),
+    ]
+
+    def broken_read(bucket, key):
+        raise RuntimeError("Storage read failed: connection refused")
+
+    monkeypatch.setattr(conv_ep, "read_object_with_meta", broken_read)
+    res = await client.get(f"/v1/conversations/{conv_id}/attachments/{key}")
+    assert res.status_code == 503
+    body = res.json()
+    error_payload = body.get("detail", body)
+    assert error_payload["error"]["code"] == "STORAGE_UNAVAILABLE"
+
+
+@pytest.mark.asyncio
+async def test_get_chat_attachment_downgrades_unexpected_content_type(authed_client, monkeypatch):
+    client, fake_user, fake_db = authed_client
+    conv_id = uuid.uuid4()
+    key = f"chat-images/{fake_user.id}/{conv_id}/{uuid.uuid4()}.png"
+    fake_db._results = [
+        _ScalarResult(SimpleNamespace(id=conv_id, type=ConversationTypeEnum.AI)),
+    ]
+    monkeypatch.setattr(
+        conv_ep, "read_object_with_meta", lambda bucket, key: (b"<script>alert(1)</script>", "text/html")
+    )
+
+    res = await client.get(f"/v1/conversations/{conv_id}/attachments/{key}")
+    assert res.status_code == 200
+    assert res.headers["content-type"] == "application/octet-stream"
+    assert res.headers["content-disposition"].startswith("attachment;")
+    assert res.headers["x-content-type-options"] == "nosniff"
 
 
 def test_attachment_dto_rejects_javascript_and_arbitrary_relative_urls():

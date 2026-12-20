@@ -55,6 +55,31 @@ class _FakeRedis:
     async def ttl(self, key: str):
         return self.ttls.get(key, -1)
 
+    async def incr(self, key: str) -> int:
+        value = int(self.values.get(key, "0")) + 1
+        self.values[key] = str(value)
+        return value
+
+    async def expire(self, key: str, ttl: int) -> bool:
+        self.ttls[key] = ttl
+        return True
+
+    async def eval(self, _script: str, _numkeys: int, key: str, ttl_arg: str):
+        raw = self.values.get(key)
+        if not raw:
+            return -1
+        data = json.loads(raw)
+        attempts = int(data.get("attempts_left", 0)) - 1
+        if attempts <= 0:
+            self.values.pop(key, None)
+            self.ttls.pop(key, None)
+            return 0
+        data["attempts_left"] = attempts
+        self.values[key] = json.dumps(data)
+        if self.ttls.get(key, -1) <= 0:
+            self.ttls[key] = int(ttl_arg)
+        return attempts
+
 
 def _fake_request():
     return SimpleNamespace(

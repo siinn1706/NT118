@@ -21,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.database import get_db
 from app.adapters.redis_client import get_redis
-from app.core.rate_limit import client_ip
+from app.core.rate_limit import _INCR_WITH_WINDOW_TTL_LUA, client_ip
 from app.exceptions import ApiException
 from app.models.audit import AuditEventTypeEnum
 from app.models.core import NotificationKindEnum
@@ -51,9 +51,7 @@ router = APIRouter(prefix="/public/emergency", tags=["Emergency Card (Public)"])
 
 async def _enforce_public_rate_limit(redis: Redis, ip_truncated: str) -> None:
     key = _RATE_LIMIT_KEY.format(ip=ip_truncated)
-    current = await redis.incr(key)
-    if current == 1:
-        await redis.expire(key, _RATE_LIMIT_WINDOW_S)
+    current = int(await redis.eval(_INCR_WITH_WINDOW_TTL_LUA, 1, key, str(_RATE_LIMIT_WINDOW_S)))
     if current > _RATE_LIMIT_MAX:
         ttl = await redis.ttl(key)
         retry_after = max(60, int(ttl) if ttl and ttl > 0 else _RATE_LIMIT_WINDOW_S)

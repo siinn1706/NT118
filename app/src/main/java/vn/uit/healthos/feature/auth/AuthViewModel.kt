@@ -218,8 +218,23 @@ class AuthViewModel @Inject constructor(
         _state.update { it.copy(errorMessage = null, fieldErrors = emptyMap()) }
     }
 
+    /** Resets stale forgot-password verification state when entering the forgot-password flow fresh. */
+    fun startForgotPassword() {
+        _state.update {
+            it.copy(
+                resetOtpVerified = false,
+                resetToken = null,
+                resetNewPassword = "",
+                resetConfirmPassword = "",
+                errorMessage = null,
+                fieldErrors = emptyMap(),
+            )
+        }
+    }
+
     fun signIn() {
         val s = _state.value
+        if (s.loading) return
         val errors = mutableMapOf<String, String>()
         if (s.identifier.isBlank()) errors["identifier"] = "EMPTY"
         if (s.password.isEmpty()) errors["password"] = "EMPTY"
@@ -228,8 +243,8 @@ class AuthViewModel @Inject constructor(
             return
         }
 
+        _state.update { it.copy(loading = true, errorMessage = null, fieldErrors = emptyMap()) }
         viewModelScope.launch {
-            _state.update { it.copy(loading = true, errorMessage = null, fieldErrors = emptyMap()) }
             when (val result = repository.login(s.identifier, s.password)) {
                 is ApiResult.Success -> {
                     when (val outcome = result.data) {
@@ -250,31 +265,33 @@ class AuthViewModel @Inject constructor(
                         }
                     }
                 }
-                is ApiResult.Failure -> applyFailure(result.error)
+                is ApiResult.Failure -> applyFailure(result.error, AuthForm.SIGN_IN)
             }
         }
     }
 
     fun verifyMfa() {
         val s = _state.value
+        if (s.loading) return
         if (s.mfaCode.trim().length < 6) {
             _state.update { it.copy(fieldErrors = mapOf("mfa" to "INVALID_CODE")) }
             return
         }
+        _state.update { it.copy(loading = true, errorMessage = null, fieldErrors = emptyMap()) }
         viewModelScope.launch {
-            _state.update { it.copy(loading = true, errorMessage = null, fieldErrors = emptyMap()) }
             when (val result = repository.verifyMfa(s.mfaChallengeId, s.mfaCode)) {
                 is ApiResult.Success -> {
                     _state.update { it.copy(loading = false, mfaCode = "", password = "") }
                     emitPostAuthRoute(result.data.onboardingStatus)
                 }
-                is ApiResult.Failure -> applyFailure(result.error)
+                is ApiResult.Failure -> applyFailure(result.error, AuthForm.MFA)
             }
         }
     }
 
     fun requestSignUpOtp() {
         val s = _state.value
+        if (s.loading) return
         val errors = mutableMapOf<String, String>()
         if (s.displayName.isBlank()) errors["name"] = "EMPTY"
         if (s.username.trim().length < 3) errors["username"] = "TOO_SHORT"
@@ -288,8 +305,8 @@ class AuthViewModel @Inject constructor(
             return
         }
 
+        _state.update { it.copy(loading = true, errorMessage = null, fieldErrors = emptyMap()) }
         viewModelScope.launch {
-            _state.update { it.copy(loading = true, errorMessage = null, fieldErrors = emptyMap()) }
             when (
                 val result = repository.requestSignupOtp(
                     email = s.email,
@@ -311,19 +328,21 @@ class AuthViewModel @Inject constructor(
                     startResendCooldown()
                     _events.send(AuthNavEvent.ToOtp)
                 }
-                is ApiResult.Failure -> applyFailure(result.error)
+                is ApiResult.Failure -> applyFailure(result.error, AuthForm.SIGN_UP)
             }
         }
     }
 
     fun requestResetOtp() {
-        val email = _state.value.resetEmail.trim()
+        val s = _state.value
+        if (s.loading) return
+        val email = s.resetEmail.trim()
         if (!isValidEmail(email)) {
             _state.update { it.copy(fieldErrors = mapOf("resetEmail" to "INVALID_EMAIL")) }
             return
         }
+        _state.update { it.copy(loading = true, errorMessage = null, fieldErrors = emptyMap()) }
         viewModelScope.launch {
-            _state.update { it.copy(loading = true, errorMessage = null, fieldErrors = emptyMap()) }
             when (val result = repository.requestResetOtp(email)) {
                 is ApiResult.Success -> {
                     _state.update {
@@ -340,7 +359,7 @@ class AuthViewModel @Inject constructor(
                     startResendCooldown()
                     _events.send(AuthNavEvent.ToOtp)
                 }
-                is ApiResult.Failure -> applyFailure(result.error)
+                is ApiResult.Failure -> applyFailure(result.error, AuthForm.FORGOT_EMAIL)
             }
         }
     }
@@ -348,8 +367,8 @@ class AuthViewModel @Inject constructor(
     fun resendOtp() {
         val s = _state.value
         if (s.otpResendSeconds > 0 || s.loading) return
+        _state.update { it.copy(loading = true, errorMessage = null) }
         viewModelScope.launch {
-            _state.update { it.copy(loading = true, errorMessage = null) }
             val result = when (s.otpPurpose) {
                 OtpPurpose.SIGNUP -> repository.requestSignupOtp(
                     email = s.otpEmail,
@@ -364,19 +383,20 @@ class AuthViewModel @Inject constructor(
                     _state.update { it.copy(loading = false, debugOtpHint = result.data.otp) }
                     startResendCooldown()
                 }
-                is ApiResult.Failure -> applyFailure(result.error)
+                is ApiResult.Failure -> applyFailure(result.error, AuthForm.OTP)
             }
         }
     }
 
     fun verifyOtp() {
         val s = _state.value
+        if (s.loading) return
         if (s.otpCode.length != 6) {
             _state.update { it.copy(fieldErrors = mapOf("otp" to "INVALID_OTP")) }
             return
         }
+        _state.update { it.copy(loading = true, errorMessage = null, fieldErrors = emptyMap()) }
         viewModelScope.launch {
-            _state.update { it.copy(loading = true, errorMessage = null, fieldErrors = emptyMap()) }
             when (s.otpPurpose) {
                 OtpPurpose.SIGNUP -> {
                     when (val res = repository.verifySignupOtp(s.otpEmail, s.otpCode)) {
@@ -384,7 +404,7 @@ class AuthViewModel @Inject constructor(
                             _state.update { it.copy(loading = false, otpCode = "", signUpPassword = "") }
                             emitPostAuthRoute(res.data.onboardingStatus)
                         }
-                        is ApiResult.Failure -> applyFailure(res.error)
+                        is ApiResult.Failure -> applyFailure(res.error, AuthForm.OTP)
                     }
                 }
                 OtpPurpose.RESET_PASSWORD -> {
@@ -412,7 +432,7 @@ class AuthViewModel @Inject constructor(
                                 _events.send(AuthNavEvent.ToResetNewPassword)
                             }
                         }
-                        is ApiResult.Failure -> applyFailure(res.error)
+                        is ApiResult.Failure -> applyFailure(res.error, AuthForm.OTP)
                     }
                 }
             }
@@ -421,6 +441,7 @@ class AuthViewModel @Inject constructor(
 
     fun submitResetPassword() {
         val s = _state.value
+        if (s.loading) return
         val errors = mutableMapOf<String, String>()
         if (!s.resetPasswordChecklist.allSatisfied) errors["resetNewPassword"] = "WEAK_PASSWORD"
         if (s.resetConfirmPassword != s.resetNewPassword) errors["resetConfirmPassword"] = "MISMATCH"
@@ -438,8 +459,8 @@ class AuthViewModel @Inject constructor(
             }
             return
         }
+        _state.update { it.copy(loading = true, errorMessage = null, fieldErrors = emptyMap()) }
         viewModelScope.launch {
-            _state.update { it.copy(loading = true, errorMessage = null, fieldErrors = emptyMap()) }
             when (val res = repository.resetPassword(s.otpEmail, s.resetNewPassword, token)) {
                 is ApiResult.Success -> when (val outcome = res.data) {
                     is LoginOutcome.SignedIn -> {
@@ -482,7 +503,7 @@ class AuthViewModel @Inject constructor(
                             )
                         }
                     } else {
-                        applyFailure(res.error)
+                        applyFailure(res.error, AuthForm.RESET_PASSWORD)
                     }
                 }
             }
@@ -497,14 +518,54 @@ class AuthViewModel @Inject constructor(
         }
     }
 
-    private fun applyFailure(error: ApiError) {
+    private enum class AuthForm {
+        SIGN_IN,
+        SIGN_UP,
+        OTP,
+        MFA,
+        FORGOT_EMAIL,
+        RESET_PASSWORD,
+    }
+
+    private fun applyFailure(error: ApiError, form: AuthForm) {
+        val mapped = error.fieldErrors.entries.associate { (rawKey, _) ->
+            mapBackendFieldKey(rawKey, form) to "INVALID"
+        }
         _state.update {
             it.copy(
                 loading = false,
                 errorMessage = error.toUiText(),
                 // Server field messages are English prose; the screens only need to know which field failed.
-                fieldErrors = error.fieldErrors.mapValues { "INVALID" },
+                fieldErrors = mapped,
             )
+        }
+    }
+
+    private fun mapBackendFieldKey(key: String, form: AuthForm): String = when (form) {
+        AuthForm.SIGN_IN -> when (key) {
+            "email", "username" -> "identifier"
+            else -> key
+        }
+        AuthForm.SIGN_UP -> when (key) {
+            "password" -> "signUpPassword"
+            else -> key
+        }
+        AuthForm.OTP -> when (key) {
+            "code", "otp" -> "otp"
+            else -> key
+        }
+        AuthForm.MFA -> when (key) {
+            "code", "mfa_code", "mfa" -> "mfa"
+            else -> key
+        }
+        AuthForm.FORGOT_EMAIL -> when (key) {
+            "email" -> "resetEmail"
+            else -> key
+        }
+        AuthForm.RESET_PASSWORD -> when (key) {
+            "new_password", "password" -> "resetNewPassword"
+            "email" -> "resetEmail"
+            else -> key
         }
     }
 

@@ -70,3 +70,36 @@ def sanitize_response_filename(filename: str | None, fallback: str = "download")
     if not safe:
         return fallback
     return safe[:128]
+
+
+INLINE_SAFE_DOCUMENT_MIME_TYPES = frozenset(
+    {"image/jpeg", "image/png", "image/webp", "application/pdf"}
+)
+
+
+def stored_file_response_headers(
+    stored_mime: str | None,
+    *,
+    allowed_inline: frozenset[str],
+    filename: str | None,
+    fallback_filename: str,
+    cache_control: str,
+) -> tuple[str, dict[str, str]]:
+    """Media type + headers for streaming a stored object back to its owner.
+
+    Only MIME types in `allowed_inline` are served with their own type and an
+    inline disposition; anything else (including `text/html` planted in the
+    bucket) is downgraded to `application/octet-stream` + attachment so the
+    browser never renders it. `nosniff` is always set.
+    """
+    mime = normalize_content_type(stored_mime)
+    safe_name = sanitize_response_filename(filename, fallback=fallback_filename)
+    headers = {
+        "Cache-Control": cache_control,
+        "X-Content-Type-Options": "nosniff",
+    }
+    if mime in allowed_inline:
+        headers["Content-Disposition"] = f'inline; filename="{safe_name}"'
+        return mime, headers
+    headers["Content-Disposition"] = f'attachment; filename="{safe_name}"'
+    return "application/octet-stream", headers

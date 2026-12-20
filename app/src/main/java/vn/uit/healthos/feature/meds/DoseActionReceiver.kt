@@ -8,7 +8,9 @@ import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import vn.uit.healthos.core.data.session.TokenStore
 import javax.inject.Inject
 
 /** Pure mapping from notification action to (outboxType, newCacheStatus, payload). */
@@ -43,12 +45,15 @@ fun mapDoseAction(
     else -> null
 }
 
-/** Handles notification actions offline-first through [MedsRepository.recordDoseAction]. */
+/** Handles notification actions offline-first through [MedsRepository.recordDoseActionById]. */
 @AndroidEntryPoint
 class DoseActionReceiver : BroadcastReceiver() {
 
     @Inject
     lateinit var repository: MedsRepository
+
+    @Inject
+    lateinit var tokenStore: TokenStore
 
     override fun onReceive(context: Context, intent: Intent) {
         val action = intent.action ?: return
@@ -59,17 +64,8 @@ class DoseActionReceiver : BroadcastReceiver() {
         val pendingResult = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                // Used only when the dose is no longer cached; the repository prefers the cached row.
-                val fallback = DoseCacheEntity(
-                    occurrenceId = occurrenceId,
-                    reminderId = reminderId,
-                    planId = "",
-                    planName = intent.getStringExtra(DoseAlarmScheduler.EXTRA_PLAN_NAME).orEmpty(),
-                    strength = intent.getStringExtra(DoseAlarmScheduler.EXTRA_STRENGTH),
-                    scheduledAtMs = System.currentTimeMillis(),
-                    status = DoseStatus.PENDING.wire,
-                )
-                repository.recordDoseAction(fallback, action)
+                if (tokenStore.tokens.first() == null) return@launch
+                repository.recordDoseActionById(occurrenceId, action)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

@@ -214,7 +214,7 @@ enum class PillStyle(@param:DrawableRes val background: Int) {
     SOS(R.drawable.widget_pill_sos_bg),
 }
 
-/** Capsule button; an empty [text] gives an icon-only button, so pass a [contentDescription] for it. */
+/** Capsule button with a >= 48dp touch target; an empty [text] gives an icon-only button, so pass [contentDescription]. */
 @Composable
 internal fun PillButton(
     text: String,
@@ -230,9 +230,16 @@ internal fun PillButton(
         PillStyle.CHIP -> WidgetColors.onChip
         PillStyle.SOS -> WidgetColors.onSos
     }
-    var pill = modifier
+    val iconOnly = text.isEmpty()
+    val baseSize = if (iconOnly) {
+        GlanceModifier.size(MIN_TOUCH_TARGET)
+    } else {
+        GlanceModifier.height(MIN_TOUCH_TARGET)
+    }
+    var pill = baseSize
+        .then(modifier)
         .background(ImageProvider(style.background))
-        .padding(horizontal = 12.dp, vertical = 7.dp)
+        .padding(horizontal = if (iconOnly) 0.dp else 14.dp, vertical = if (iconOnly) 0.dp else 8.dp)
         .clickable(onClick)
     if (contentDescription != null) pill = pill.semantics { this.contentDescription = contentDescription }
     Row(
@@ -256,6 +263,8 @@ internal fun PillButton(
         }
     }
 }
+
+private val MIN_TOUCH_TARGET = 48.dp
 
 /** Progress ring with a centred value, drawn as a bitmap because Glance has no determinate circular indicator. */
 @Composable

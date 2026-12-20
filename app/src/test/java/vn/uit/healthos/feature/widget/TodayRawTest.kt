@@ -17,4 +17,12 @@ class TodayRawTest {
     @Test fun serverWaterAheadNeedsADashboardFetchedToday() {
         assertFalse(serverWaterAhead(null, java.time.LocalDate.of(2026, 12, 14), 500))
     }
+
+    @Test fun serverWaterAheadPreservesBaselineWhenNoLocalDrinkToday() {
+        val day = java.time.LocalDate.of(2026, 12, 14)
+        // Server baseline > 0 with no local drink today -> serverWaterAhead stays true.
+        assertTrue(serverWaterAhead(null, day, localHydrationMl = 1_000, serverBaselineMl = 1_000, lastLocalDrinkToday = null))
+        // Once the user drinks locally today, serverWaterAhead clears.
+        assertFalse(serverWaterAhead(null, day, localHydrationMl = 1_250, serverBaselineMl = 1_000, lastLocalDrinkToday = 999L))
+    }
 }

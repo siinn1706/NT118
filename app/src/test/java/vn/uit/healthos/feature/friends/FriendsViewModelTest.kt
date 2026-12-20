@@ -59,6 +59,7 @@ class FriendsViewModelTest {
         val joined = mutableListOf<String>()
         val unfriended = mutableListOf<String>()
         var friendsCalls = 0
+        override var activeConversationId: String? = null
 
         override suspend fun friends(): ApiResult<List<FriendDto>> {
             friendsCalls++
@@ -350,5 +351,29 @@ class FriendsViewModelTest {
         repository.updates.emit(FriendsUpdate.Reconnected)
         advanceUntilIdle()
         assertEquals(2, repository.friendsCalls)
+    }
+
+    @Test
+    fun `incoming message in currently open conversation updates preview without incrementing unread`() = runTest {
+        val repository = FakeRepository().apply {
+            friends = ApiResult.Success(listOf(friend("an"), friend("binh")))
+            activeConversationId = "conv-an"
+        }
+        val vm = FriendsViewModel(repository)
+        advanceUntilIdle()
+
+        repository.updates.emit(
+            FriendsUpdate.Message(RealtimeMessage(id = "m-open", conversationId = "conv-an", senderId = "an", content = "Đang chat")),
+        )
+        repository.updates.emit(
+            FriendsUpdate.Message(RealtimeMessage(id = "m-bg", conversationId = "conv-binh", senderId = "binh", content = "Chào")),
+        )
+        advanceUntilIdle()
+
+        val an = vm.state.value.friends.first { it.userId == "an" }
+        val binh = vm.state.value.friends.first { it.userId == "binh" }
+        assertEquals("Đang chat", an.lastMessage)
+        assertEquals(0, an.unread)
+        assertEquals(1, binh.unread)
     }
 }

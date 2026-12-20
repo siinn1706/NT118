@@ -1,6 +1,7 @@
 """User preferences endpoints — GET/PATCH /preferences/me."""
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.database import get_db
@@ -78,23 +79,9 @@ async def get_preferences(
     return UserPreferenceResponse(data=data)
 
 
-@router.patch("/me", response_model=UserPreferenceResponse)
-async def update_preferences(
-    body: UserPreferenceUpdate,
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-) -> UserPreferenceResponse:
-    """Upsert user preferences. Only provided fields are updated."""
-    result = await db.execute(
-        select(UserPreference).where(UserPreference.user_id == current_user.id)
-    )
-    pref = result.scalar_one_or_none()
-
-    if pref is None:
-        pref = UserPreference(user_id=current_user.id)
-        db.add(pref)
-
+def _apply_preference_updates(pref: UserPreference, body: UserPreferenceUpdate) -> None:
     update_data = body.model_dump(exclude_unset=True)
+    clear_sleep_schedule = bool(update_data.pop("clear_sleep_schedule", False))
     appearance_update = update_data.pop("appearance", None) or {}
     sleep_update = update_data.pop("sleep_schedule", None) or {}
     for field, value in update_data.items():
@@ -110,7 +97,9 @@ async def update_preferences(
         pref.appearance = {**current, **appearance_changes}
 
     sleep_changes = {k: v for k, v in sleep_update.items() if v is not None}
-    if sleep_changes:
+    if clear_sleep_schedule:
+        pref.sleep_schedule = None
+    elif sleep_changes:
         current_sleep = pref.sleep_schedule if isinstance(pref.sleep_schedule, dict) else {}
         merged = {**current_sleep, **sleep_changes}
         if not (merged.get("bedtime") and merged.get("wake_time")):
@@ -123,6 +112,38 @@ async def update_preferences(
             )
         pref.sleep_schedule = merged
 
-    await db.commit()
+
+@router.patch("/me", response_model=UserPreferenceResponse)
+async def update_preferences(
+    body: UserPreferenceUpdate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> UserPreferenceResponse:
+    """Upsert user preferences. Only provided fields are updated."""
+    result = await db.execute(
+        select(UserPreference).where(UserPreference.user_id == current_user.id)
+    )
+    pref = result.scalar_one_or_none()
+    created = pref is None
+
+    if pref is None:
+        pref = UserPreference(user_id=current_user.id)
+        db.add(pref)
+
+    _apply_preference_updates(pref, body)
+
+    try:
+        await db.commit()
+    except IntegrityError:
+        if not created:
+            raise
+        await db.rollback()
+        retry_result = await db.execute(
+            select(UserPreference).where(UserPreference.user_id == current_user.id)
+        )
+        pref = retry_result.scalar_one()
+        _apply_preference_updates(pref, body)
+        await db.commit()
+
     await db.refresh(pref)
     return UserPreferenceResponse(data=_pref_to_data(pref))

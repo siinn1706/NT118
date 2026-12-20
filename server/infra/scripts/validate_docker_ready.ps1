@@ -96,14 +96,12 @@ if ($Scope -eq "all") {
     Test-FileRequired -Path (Join-Path $RepoRoot "frontend\Dockerfile") -Category "dockerfile" -Critical $true
     Test-FileRequired -Path (Join-Path $RepoRoot "services\ai-worker\Dockerfile") -Category "dockerfile" -Critical $true
     Test-FileRequired -Path (Join-Path $RepoRoot "services\notification\Dockerfile") -Category "dockerfile" -Critical $true
-    Test-FileRequired -Path (Join-Path $RepoRoot "services\queue-worker\Dockerfile") -Category "dockerfile" -Critical $true
 
     # Service env files required by compose env_file
     Test-FileRequired -Path (Join-Path $RepoRoot "backend\.env") -Category "env" -Critical $true
     Test-FileRequired -Path (Join-Path $RepoRoot "frontend\.env.local") -Category "env" -Critical $true
     Test-FileRequired -Path (Join-Path $RepoRoot "services\ai-worker\.env") -Category "env" -Critical $true
     Test-FileRequired -Path (Join-Path $RepoRoot "services\notification\.env") -Category "env" -Critical $true
-    Test-FileRequired -Path (Join-Path $RepoRoot "services\queue-worker\.env") -Category "env" -Critical $true
 }
 
 if (Test-Path $ComposeEnvFile) {

@@ -9,6 +9,7 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.adapters.storage import serialize_avatar_url
 from app.exceptions import ApiException, NotFoundException
 from app.models.audit import AuditEventTypeEnum
 from app.models.core import RefreshTokenSession, User, UserProfile
@@ -59,10 +60,15 @@ def _account_status(user: User, now: datetime) -> Literal["active", "banned", "d
     return "active"
 
 
-def _profile_summary(profile: UserProfile | None) -> AdminProfileSummary | None:
+def _profile_summary(
+    profile: UserProfile | None,
+    *,
+    user_id: uuid.UUID | None = None,
+) -> AdminProfileSummary | None:
     if profile is None:
         return None
     gender = profile.gender.value if hasattr(profile.gender, "value") else profile.gender
+    owner_id = user_id or getattr(profile, "user_id", None)
     return AdminProfileSummary(
         full_name=profile.full_name,
         date_of_birth=profile.date_of_birth,
@@ -72,7 +78,7 @@ def _profile_summary(profile: UserProfile | None) -> AdminProfileSummary | None:
         weight_kg=profile.weight_kg,
         phone=profile.phone,
         address=profile.address,
-        avatar_url=profile.avatar_url,
+        avatar_url=serialize_avatar_url(owner_id, profile.avatar_url) if owner_id else profile.avatar_url,
     )
 
 
@@ -146,7 +152,7 @@ async def _detail(
     base = _list_item(user, roles, current_subscription)
     return AdminUserDetail(
         **base.model_dump(),
-        profile_summary=_profile_summary(user.profile),
+        profile_summary=_profile_summary(user.profile, user_id=user.id),
         subscription=current_subscription,
         login_session_summary=session_summary,
         account_status=_account_status(user, now),

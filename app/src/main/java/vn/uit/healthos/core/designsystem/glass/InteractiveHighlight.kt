@@ -71,6 +71,14 @@ class InteractiveHighlight(
     private val positionAnimation = Animatable(Offset.Zero, Offset.VectorConverter, Offset.VisibilityThreshold)
     private var startPosition = Offset.Zero
 
+    /** Per-instance shader and brush reused across draw frames without per-frame allocations. */
+    private val glowShader: RuntimeShader? by lazy(LazyThreadSafetyMode.NONE) {
+        if (isRuntimeShaderSupported()) RuntimeShader(GLOW_SHADER_SOURCE) else null
+    }
+    private val glowBrush: ShaderBrush? by lazy(LazyThreadSafetyMode.NONE) {
+        glowShader?.let { ShaderBrush(it.asComposeShader()) }
+    }
+
     /** 0 at rest, 1 while the finger is down (springs between). */
     val pressProgress: Float get() = pressProgressAnimation.value
 
@@ -81,7 +89,8 @@ class InteractiveHighlight(
         val progress = pressProgressAnimation.value
         if (progress > 0f) {
             val shader = glowShader
-            if (shader != null) {
+            val brush = glowBrush
+            if (shader != null && brush != null) {
                 drawRect(Color.White.copy(alpha = 0.08f * progress * intensity), blendMode = BlendMode.Plus)
                 val center = position(size, positionAnimation.value)
                 shader.setFloatUniform("size", size.width, size.height)
@@ -92,7 +101,7 @@ class InteractiveHighlight(
                     center.x.fastCoerceIn(0f, size.width),
                     center.y.fastCoerceIn(0f, size.height),
                 )
-                drawRect(ShaderBrush(shader.asComposeShader()), blendMode = BlendMode.Plus)
+                drawRect(brush, blendMode = BlendMode.Plus)
             } else {
                 drawRect(Color.White.copy(alpha = 0.25f * progress * intensity), blendMode = BlendMode.Plus)
             }
@@ -160,11 +169,7 @@ class InteractiveHighlight(
     }
 
     private companion object {
-        /** One shader for every highlight: uniforms are copied when a draw is recorded, so sharing is safe. */
-        val glowShader: RuntimeShader? by lazy {
-            if (isRuntimeShaderSupported()) {
-                RuntimeShader(
-                    """
+        const val GLOW_SHADER_SOURCE = """
 uniform float2 size;
 layout(color) uniform half4 color;
 uniform float radius;
@@ -174,12 +179,7 @@ half4 main(float2 coord) {
     float dist = distance(coord, position);
     float intensity = smoothstep(radius, radius * 0.5, dist);
     return color * intensity;
-}""",
-                )
-            } else {
-                null
-            }
-        }
+}"""
     }
 }
 

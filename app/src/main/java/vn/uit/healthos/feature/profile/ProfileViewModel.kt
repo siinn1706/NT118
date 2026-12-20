@@ -3,6 +3,8 @@ package vn.uit.healthos.feature.profile
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -12,6 +14,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import vn.uit.healthos.R
 import vn.uit.healthos.core.data.session.AppPreferences
 import vn.uit.healthos.core.data.session.AppPreferencesRepository
 import vn.uit.healthos.core.designsystem.theme.AccentPreset
@@ -21,7 +24,18 @@ import vn.uit.healthos.core.network.toUiText
 import vn.uit.healthos.core.ui.CacheFirstLoader
 import vn.uit.healthos.core.ui.UiText
 import vn.uit.healthos.feature.auth.AuthRepository
+import vn.uit.healthos.feature.profile.report.ExportedPdfResult
+import vn.uit.healthos.feature.profile.report.HealthReportPdfExporter
+import vn.uit.healthos.feature.profile.report.ReportPeriod
 import javax.inject.Inject
+
+sealed interface ReportExportUiState {
+    data object Hidden : ReportExportUiState
+    data class Selecting(val period: ReportPeriod = ReportPeriod.SEVEN_DAYS) : ReportExportUiState
+    data class Exporting(val period: ReportPeriod) : ReportExportUiState
+    data class Ready(val result: ExportedPdfResult) : ReportExportUiState
+    data class Failed(val period: ReportPeriod, val message: UiText) : ReportExportUiState
+}
 
 data class ProfileUiState(
     val profile: UserProfileDto? = null,
@@ -33,6 +47,7 @@ data class ProfileUiState(
     /** A background refresh over the cached profile is running. */
     val refreshing: Boolean = false,
     val loggingOut: Boolean = false,
+    val reportExport: ReportExportUiState = ReportExportUiState.Hidden,
     val error: UiText? = null,
 )
 
@@ -45,6 +60,7 @@ class ProfileViewModel @Inject constructor(
     private val profileRepository: ProfileRepository,
     private val authRepository: AuthRepository,
     private val preferencesRepository: AppPreferencesRepository,
+    private val reportPdfExporter: HealthReportPdfExporter,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(ProfileUiState())
@@ -54,6 +70,8 @@ class ProfileViewModel @Inject constructor(
 
     private val _events = Channel<ProfileEvent>(Channel.BUFFERED)
     val events: Flow<ProfileEvent> = _events.receiveAsFlow()
+
+    private var reportExportJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -130,9 +148,55 @@ class ProfileViewModel @Inject constructor(
         }
     }
 
+    fun openReportExport() {
+        reportExportJob?.cancel()
+        _state.update { it.copy(reportExport = ReportExportUiState.Selecting(ReportPeriod.SEVEN_DAYS)) }
+    }
+
+    fun selectReportPeriod(period: ReportPeriod) {
+        _state.update { current ->
+            when (current.reportExport) {
+                is ReportExportUiState.Selecting,
+                is ReportExportUiState.Failed,
+                -> current.copy(reportExport = ReportExportUiState.Selecting(period))
+                else -> current
+            }
+        }
+    }
+
+    fun exportHealthReport(period: ReportPeriod) {
+        reportExportJob?.cancel()
+        reportExportJob = viewModelScope.launch {
+            _state.update { it.copy(reportExport = ReportExportUiState.Exporting(period)) }
+            try {
+                val result = reportPdfExporter.export(period)
+                _state.update { it.copy(reportExport = ReportExportUiState.Ready(result)) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _state.update {
+                    it.copy(
+                        reportExport = ReportExportUiState.Failed(
+                            period = period,
+                            message = UiText.Res(R.string.report_pdf_export_failed),
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    fun dismissReportExport() {
+        reportExportJob?.cancel()
+        reportExportJob = null
+        _state.update { it.copy(reportExport = ReportExportUiState.Hidden) }
+    }
+
     fun signOut() {
+        reportExportJob?.cancel()
+        reportExportJob = null
         viewModelScope.launch {
-            _state.update { it.copy(loggingOut = true) }
+            _state.update { it.copy(loggingOut = true, reportExport = ReportExportUiState.Hidden) }
             authRepository.logout()
             _state.update { it.copy(loggingOut = false) }
             _events.send(ProfileEvent.SignedOut)

@@ -27,6 +27,9 @@ class CoachTickReceiver : BroadcastReceiver() {
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
+                if (intent.action in CLOCK_CHANGE_ACTIONS) {
+                    coachRepository.onClockChanged()
+                }
                 coachRepository.recomputeLocal()
             } catch (e: CancellationException) {
                 throw e
@@ -40,6 +43,7 @@ class CoachTickReceiver : BroadcastReceiver() {
 
     private companion object {
         const val TAG = "CoachTick"
+        val CLOCK_CHANGE_ACTIONS = setOf(Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED)
         val HANDLED_ACTIONS = setOf(
             CoachTickScheduler.ACTION_TICK,
             Intent.ACTION_TIME_CHANGED,

@@ -38,7 +38,14 @@ class NutritionTargetRestorer @Inject constructor(
         val profile = (profileRepository.getProfile() as? ApiResult.Success)?.data ?: return@withLock
         val targetWeight = (profileRepository.getHealthGoal() as? ApiResult.Success)?.data?.targetWeightKg
         val activity = ActivityLevel.entries.firstOrNull { it.key == prefs.activityLevel } ?: ActivityLevel.MODERATE
-        val targets = estimateNutritionTargets(profile, targetWeight, activity, LocalDate.now()) ?: return@withLock
+        val explicitGoal = GoalDirection.entries.firstOrNull { it.key == prefs.goalDirection }
+        val targets = estimateNutritionTargets(
+            profile = profile,
+            targetWeightKg = targetWeight,
+            activity = activity,
+            today = LocalDate.now(),
+            explicitGoal = explicitGoal,
+        ) ?: return@withLock
         preferences.setNutritionTargets(
             dailyCalorieTarget = targets.dailyCalories,
             targetWeightKg = targets.targetWeightKg?.toFloat(),
@@ -54,13 +61,14 @@ fun estimateNutritionTargets(
     targetWeightKg: Double?,
     activity: ActivityLevel,
     today: LocalDate,
+    explicitGoal: GoalDirection? = null,
 ): NutritionTargets? {
     val weight = profile.weightKg?.takeIf { it > 0 } ?: return null
     val height = profile.heightCm?.takeIf { it > 0 } ?: return null
     val birthDate = profile.dateOfBirth?.let { runCatching { LocalDate.parse(it.take(10)) }.getOrNull() } ?: return null
     val age = Period.between(birthDate, today).years.takeIf { it > 0 } ?: return null
     val sex = BiologicalSex.entries.firstOrNull { it.apiValue == profile.gender } ?: BiologicalSex.OTHER
-    val goal = when {
+    val goal = explicitGoal ?: when {
         targetWeightKg == null -> GoalDirection.MAINTAIN
         targetWeightKg < weight - GOAL_TOLERANCE_KG -> GoalDirection.LOSE
         targetWeightKg > weight + GOAL_TOLERANCE_KG -> GoalDirection.GAIN

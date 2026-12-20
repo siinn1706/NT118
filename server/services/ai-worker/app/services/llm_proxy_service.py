@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import time
+import unicodedata
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -58,6 +60,36 @@ _HEALTH_ADVICE_UNSAFE_MARKERS = (
     "tăng liều",
     "giảm liều",
 )
+
+_DIAGNOSIS_DISCLAIMER_RE = re.compile(
+    r"\b(?:khong|not|cannot|can't)\s+(?:(?:the|phai|a)\s+)?(?:chan\s+doan|diagnos\w*)\b",
+    re.I,
+)
+
+_UNSAFE_MEDICAL_RE = re.compile(
+    r"(?:"
+    r"\bdiagnos\w*"
+    r"|\bprescri\w*"
+    r"|\b(?:start|stop|change)\s+medication\b"
+    r"|\b(?:increase|decrease)\s+dose\b"
+    r"|\bchan\s+doan\b"
+    r"|\bke\s+(?:don|toa)\b"
+    r"|\bbat\s+dau\s+thuoc\b"
+    r"|\bbo\s+thuoc\b"
+    r"|\bngung\s+(?:(?:uong|dung)\s+)?thuoc\b"
+    r"|\b(?:doi|tang|giam)\s+lieu\b"
+    r"|\b\d+(?:[.,]\d+)?\s*(?:mg|mcg|vien|pill|tablet)s?\b"
+    r")",
+    re.I,
+)
+
+_MIN_RETRY_REMAINING_SECONDS = 1.0
+
+
+def _normalize_safety_text(value: str) -> str:
+    decomposed = unicodedata.normalize("NFKD", value.replace("đ", "d").replace("Đ", "D"))
+    stripped = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+    return " ".join(stripped.lower().split())
 
 
 class LlmProxyUnavailableError(RuntimeError):
@@ -523,21 +555,23 @@ Nguyên tắc bắt buộc:
 """
 
 _EXERCISE_JSON_SCHEMA = """\
-Trả về JSON array thuần theo schema:
-[
-  {{
-    "id": "string kebab-case",
-    "type": "warning | tip | goal | success",
-    "icon": "Dumbbell | Flame | Heart | Footprints | Moon | Zap | Target | CheckCircle | Lightbulb",
-    "title": "Tiêu đề ngắn",
-    "message": "Mô tả cụ thể 2-3 câu",
-    "priority": 1,
-    "duration_minutes": 30,
-    "intensity": "low | medium | high",
-    "category": "cardio | strength | flexibility | balance"
-  }}
-]
-Trả về tối đa {count} phần tử, sắp xếp theo priority tăng dần.
+Trả về một JSON object thuần theo schema:
+{{
+  "suggestions": [
+    {{
+      "id": "string kebab-case",
+      "type": "warning | tip | goal | success",
+      "icon": "Dumbbell | Flame | Heart | Footprints | Moon | Zap | Target | CheckCircle | Lightbulb",
+      "title": "Tiêu đề ngắn",
+      "message": "Mô tả cụ thể 2-3 câu",
+      "priority": 1,
+      "duration_minutes": 30,
+      "intensity": "low | medium | high",
+      "category": "cardio | strength | flexibility | balance"
+    }}
+  ]
+}}
+Mảng "suggestions" có tối đa {count} phần tử, sắp xếp theo priority tăng dần.
 """
 
 
@@ -594,6 +628,10 @@ def _is_unsupported_response_format_error(exc: Exception) -> bool:
     )
 
 
+def _now_monotonic() -> float:
+    return time.monotonic()
+
+
 async def complete_json(
     *,
     system_prompt: str,
@@ -604,6 +642,7 @@ async def complete_json(
     deadline_seconds: float | None = None,
     retry_without_response_format: bool = True,
 ) -> Any:
+    started = _now_monotonic()
     try:
         text = await _complete_text(
             system_prompt=system_prompt,
@@ -617,13 +656,19 @@ async def complete_json(
     except RuntimeError as exc:
         if not retry_without_response_format or not _is_unsupported_response_format_error(exc):
             raise
+        retry_deadline = deadline_seconds
+        if deadline_seconds is not None:
+            remaining = deadline_seconds - (_now_monotonic() - started)
+            if remaining < _MIN_RETRY_REMAINING_SECONDS:
+                raise
+            retry_deadline = remaining
         text = await _complete_text(
             system_prompt=system_prompt,
             user_message=user_message,
             temperature=temperature,
             max_tokens=max_tokens,
             extra_body=extra_body,
-            deadline_seconds=deadline_seconds,
+            deadline_seconds=retry_deadline,
         )
     return json.loads(_strip_markdown_fence(text))
 
@@ -640,13 +685,17 @@ async def generate_exercise_suggestions(
         user_message=(
             f"Dữ liệu sức khoẻ từ database người dùng (locale={locale}):\n{ctx_json}\n\n"
             f"Yêu cầu output:\n{_EXERCISE_JSON_SCHEMA.format(count=count)}\n\n"
-            "Chỉ trả về JSON array thuần, bắt đầu bằng [ và kết thúc bằng ]."
+            'Chỉ trả về JSON object thuần dạng {"suggestions": [...]}.'
         ),
         temperature=0.4,
         max_tokens=1024,
     )
+    # `complete_json` requests `response_format=json_object`, so compliant
+    # providers return an object; a bare array is still accepted.
+    if isinstance(suggestions, dict) and isinstance(suggestions.get("suggestions"), list):
+        suggestions = suggestions["suggestions"]
     if not isinstance(suggestions, list):
-        raise ValueError(f"Expected JSON array, got: {type(suggestions)}")
+        raise ValueError(f"Expected a suggestions list, got: {type(suggestions)}")
 
     valid = []
     allowed_types = {"warning", "tip", "goal", "success"}
@@ -708,8 +757,10 @@ def _contains_health_advice_unsafe_text(value: dict[str, Any]) -> bool:
     for action in actions:
         if isinstance(action, dict):
             parts.append(action.get("label"))
-    text = " ".join(str(part or "") for part in parts).lower()
-    return any(marker in text for marker in _HEALTH_ADVICE_UNSAFE_MARKERS)
+    text = " ".join(str(part or "") for part in parts)
+    normalized = _normalize_safety_text(text)
+    cleaned = _DIAGNOSIS_DISCLAIMER_RE.sub(" ", normalized)
+    return bool(_UNSAFE_MEDICAL_RE.search(cleaned))
 
 
 def _default_health_advice_action(locale: str) -> dict[str, str]:
@@ -817,7 +868,7 @@ async def generate_health_advice(
             temperature=0.5,
             max_tokens=200,
             deadline_seconds=_COACH_DEADLINE_SECONDS,
-            retry_without_response_format=False,
+            retry_without_response_format=True,
         )
         return _normalize_health_advice(result, locale, dominant_signal)
     result = await complete_json(

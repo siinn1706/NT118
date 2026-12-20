@@ -116,7 +116,7 @@ def test_health_advice_endpoint_maps_parse_errors(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_coach_surface_uses_short_prompt_deadline_and_no_retry(monkeypatch):
+async def test_coach_surface_uses_short_prompt_deadline_and_allows_retry(monkeypatch):
     captured: dict[str, Any] = {}
 
     async def fake_complete_json(**kwargs: Any) -> dict[str, Any]:
@@ -135,7 +135,7 @@ async def test_coach_surface_uses_short_prompt_deadline_and_no_retry(monkeypatch
     assert result["title"] == "Uống nước nhé"
     assert "Smart Coach" in captured["system_prompt"]
     assert captured["deadline_seconds"] == 2.5
-    assert captured["retry_without_response_format"] is False
+    assert captured["retry_without_response_format"] is True
 
 
 @pytest.mark.asyncio
@@ -160,3 +160,93 @@ async def test_complete_json_does_not_retry_when_disabled(monkeypatch):
 
     assert len(calls) == 1
     assert calls[0]["deadline_seconds"] == 2.5
+
+
+@pytest.mark.asyncio
+async def test_complete_json_retries_without_response_format_when_budget_remains(monkeypatch):
+    calls: list[dict[str, Any]] = []
+    clock = iter([100.0, 100.5])  # 2.0s remaining (>= 1.0s)
+
+    monkeypatch.setattr(llm_proxy_service, "_now_monotonic", lambda: next(clock))
+
+    async def fake_complete_text(**kwargs: Any) -> str:
+        calls.append(kwargs)
+        if len(calls) == 1:
+            raise llm_proxy_service.LlmProxyUnsupportedResponseFormatError("response_format unsupported")
+        return '{"title": "Uống nước", "body": "Hãy uống một cốc nước."}'
+
+    monkeypatch.setattr(llm_proxy_service, "_complete_text", fake_complete_text)
+
+    result = await llm_proxy_service.complete_json(
+        system_prompt="s",
+        user_message="u",
+        temperature=0.1,
+        max_tokens=10,
+        deadline_seconds=2.5,
+        retry_without_response_format=True,
+    )
+
+    assert result["title"] == "Uống nước"
+    assert len(calls) == 2
+    assert calls[0]["response_format"] == {"type": "json_object"}
+    assert "response_format" not in calls[1]
+    assert calls[1]["deadline_seconds"] == pytest.approx(2.0)
+
+
+@pytest.mark.asyncio
+async def test_complete_json_skips_retry_when_remaining_deadline_under_1s(monkeypatch):
+    calls: list[dict[str, Any]] = []
+    clock = iter([100.0, 101.8])  # 0.7s remaining (< 1.0s)
+
+    monkeypatch.setattr(llm_proxy_service, "_now_monotonic", lambda: next(clock))
+
+    async def fake_complete_text(**kwargs: Any) -> str:
+        calls.append(kwargs)
+        raise llm_proxy_service.LlmProxyUnsupportedResponseFormatError("response_format unsupported")
+
+    monkeypatch.setattr(llm_proxy_service, "_complete_text", fake_complete_text)
+
+    with pytest.raises(llm_proxy_service.LlmProxyUnsupportedResponseFormatError):
+        await llm_proxy_service.complete_json(
+            system_prompt="s",
+            user_message="u",
+            temperature=0.1,
+            max_tokens=10,
+            deadline_seconds=2.5,
+            retry_without_response_format=True,
+        )
+
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "This looks like a diagnosis of hypertension.",
+        "I am prescribing medication for you.",
+        "Hãy kê toa mới và uống 500 mg mỗi tối.",
+        "Bạn có thể bỏ thuốc hoặc ngừng uống thuốc hôm nay.",
+        "Take 2 tablets before bed.",
+        "Uống thêm 1 viên sau ăn.",
+    ],
+)
+def test_unsafe_medical_regex_blocks_stems_and_dosages(body: str):
+    assert llm_proxy_service._contains_health_advice_unsafe_text(
+        {"title": "Gợi ý", "body": body, "actions": []}
+    )
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "Thông tin này không chẩn đoán bệnh, hãy tham khảo bác sĩ.",
+        "Ứng dụng không thể chẩn đoán y khoa.",
+        "This note is not a diagnosis; check in with a clinician.",
+        "HealthOS cannot diagnose conditions.",
+        "We can't diagnose medical issues.",
+    ],
+)
+def test_unsafe_medical_regex_allows_negation_disclaimers(body: str):
+    assert not llm_proxy_service._contains_health_advice_unsafe_text(
+        {"title": "Lưu ý", "body": body, "actions": []}
+    )

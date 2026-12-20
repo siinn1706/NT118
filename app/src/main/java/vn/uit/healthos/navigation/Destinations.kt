@@ -21,8 +21,14 @@ import vn.uit.healthos.R
 @Serializable data object HomeRoute
 @Serializable data object MealsRoute
 
-/** [prompt] prefills the chat composer (for example from the Ask AI widget); it is never sent automatically. */
-@Serializable data class ChatRoute(val prompt: String? = null)
+/**
+ * [prompt] prefills the chat composer (for example from the Ask AI widget); it is never sent automatically.
+ * [sharedImagePath] carries a validated isolated path in `cacheDir/shared/` from Android Share Target.
+ */
+@Serializable data class ChatRoute(
+    val prompt: String? = null,
+    val sharedImagePath: String? = null,
+)
 
 @Serializable data object MedsRoute
 @Serializable data object MeRoute

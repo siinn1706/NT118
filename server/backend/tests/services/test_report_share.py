@@ -265,6 +265,29 @@ class _FakeCounterRedis:
     async def ttl(self, key):
         return self.ttls.get(key, -1)
 
+    async def eval(self, _script, _numkeys, key, *args):
+        if len(args) == 3:
+            limit, window, cost = int(args[0]), int(args[1]), int(args[2])
+            current = self.values.get(key, 0)
+            ttl = self.ttls.get(key, -1)
+            if current > 0 and ttl < 0:
+                self.ttls[key] = window
+                ttl = window
+            if limit >= 0 and current + cost > limit:
+                return [0, current, window if ttl < 0 else ttl]
+            next_val = current + cost
+            self.values[key] = next_val
+            if next_val == cost or self.ttls.get(key, -1) < 0:
+                self.ttls[key] = window
+                ttl = window
+            return [1, next_val, ttl]
+        window = int(args[0])
+        next_val = self.values.get(key, 0) + 1
+        self.values[key] = next_val
+        if next_val == 1 or self.ttls.get(key, -1) < 0:
+            self.ttls[key] = window
+        return next_val
+
 
 def test_share_rate_limit_counts_messages_not_only_requests():
     from app.api.v1.endpoints import reports as reports_endpoints

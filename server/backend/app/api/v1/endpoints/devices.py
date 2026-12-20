@@ -287,7 +287,9 @@ async def ingest_health_data(
     # presenting the same Idempotency-Key header cannot cross-replay each
     # other's data and re-posting a different body always gets a fresh slot.
     scoped_key = build_scoped_ingest_key(current_user.id, device_id, raw_body)
-    idem_result = await idem_svc.acquire_or_wait(redis, scoped_key, idem_scope)
+    idem_result = await idem_svc.acquire_or_wait(
+        redis, scoped_key, idem_scope, user_id=current_user.id
+    )
     record_idempotency_outcome(idem_scope, idem_result.outcome.value)
     if idem_result.outcome == IdempotencyOutcome.REPLAY and idem_result.payload is not None:
         record_health_sync_outcome("health_connect", "replay")
@@ -310,7 +312,7 @@ async def ingest_health_data(
     try:
         body_json = _json.loads(raw_body) if raw_body else {}
     except Exception as exc:
-        await idem_svc.release(redis, scoped_key, idem_scope)
+        await idem_svc.release(redis, scoped_key, idem_scope, user_id=current_user.id)
         raise ApiException(
             status_code=status.HTTP_400_BAD_REQUEST,
             code="INVALID_JSON",
@@ -320,7 +322,7 @@ async def ingest_health_data(
     try:
         batch = HealthIngestBatch.model_validate(body_json)
     except Exception as exc:
-        await idem_svc.release(redis, scoped_key, idem_scope)
+        await idem_svc.release(redis, scoped_key, idem_scope, user_id=current_user.id)
         raise ApiException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             code="VALIDATION_FAILED",
@@ -328,11 +330,15 @@ async def ingest_health_data(
         ) from exc
 
     # ── Resolve the device (404 if it doesn't belong to the caller) ──
-    device = await _load_user_device(db, current_user.id, device_id)
+    try:
+        device = await _load_user_device(db, current_user.id, device_id)
+    except Exception:
+        await idem_svc.release(redis, scoped_key, idem_scope, user_id=current_user.id)
+        raise
     try:
         batch = sync_svc.validate_ingest_batch(device, batch)
     except ValueError as exc:
-        await idem_svc.release(redis, scoped_key, idem_scope)
+        await idem_svc.release(redis, scoped_key, idem_scope, user_id=current_user.id)
         raise ApiException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             code="VALIDATION_FAILED",
@@ -376,7 +382,7 @@ async def ingest_health_data(
                 commit=False,
             )
             await db.commit()  # persist failure state in one shot
-            await idem_svc.release(redis, scoped_key, idem_scope)
+            await idem_svc.release(redis, scoped_key, idem_scope, user_id=current_user.id)
             raise ApiException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 code="INGEST_FAILED",
@@ -417,14 +423,18 @@ async def ingest_health_data(
         )
         envelope = HealthIngestResponse(data=result)
         await idem_svc.store(
-            redis, scoped_key, idem_scope, envelope.model_dump(mode="json")
+            redis,
+            scoped_key,
+            idem_scope,
+            envelope.model_dump(mode="json"),
+            user_id=current_user.id,
         )
         return envelope
     except ApiException:
         raise
     except Exception:
         # Unhandled — release the slot so retry isn't permanently stuck.
-        await idem_svc.release(redis, scoped_key, idem_scope)
+        await idem_svc.release(redis, scoped_key, idem_scope, user_id=current_user.id)
         raise
 
 

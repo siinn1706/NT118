@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="shortcut_meal_snap"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_meal"
+        android:shortcutShortLabel="@string/shortcut_meal_snap_short"
+        android:shortcutLongLabel="@string/shortcut_meal_snap_long">
+        <intent
+            android:action="vn.uit.healthos.action.WIDGET_OPEN.meal_snap"
+            android:targetPackage="vn.uit.healthos"
+            android:targetClass="vn.uit.healthos.MainActivity">
+            <extra
+                android:name="vn.uit.healthos.extra.WIDGET_DESTINATION"
+                android:value="meal_snap" />
+        </intent>
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="shortcut_ppg"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_ppg"
+        android:shortcutShortLabel="@string/shortcut_ppg_short"
+        android:shortcutLongLabel="@string/shortcut_ppg_long">
+        <intent
+            android:action="vn.uit.healthos.action.WIDGET_OPEN.ppg"
+            android:targetPackage="vn.uit.healthos"
+            android:targetClass="vn.uit.healthos.MainActivity">
+            <extra
+                android:name="vn.uit.healthos.extra.WIDGET_DESTINATION"
+                android:value="ppg" />
+        </intent>
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="shortcut_safety"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_safety"
+        android:shortcutShortLabel="@string/shortcut_safety_short"
+        android:shortcutLongLabel="@string/shortcut_safety_long">
+        <intent
+            android:action="vn.uit.healthos.action.WIDGET_OPEN.safety"
+            android:targetPackage="vn.uit.healthos"
+            android:targetClass="vn.uit.healthos.MainActivity">
+            <extra
+                android:name="vn.uit.healthos.extra.WIDGET_DESTINATION"
+                android:value="safety" />
+        </intent>
+    </shortcut>
+</shortcuts>

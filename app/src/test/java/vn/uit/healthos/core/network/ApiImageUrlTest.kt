@@ -52,15 +52,39 @@ class ApiImageUrlTest {
     }
 
     @Test
-    fun isApiImageUrlMatchesOnlyConfiguredOriginAndAttachmentPath() {
+    fun isChatAttachmentUrlMatchesOnlyConfiguredOriginAndAttachmentPath() {
         val baseUrl = "http://10.0.2.2:8000/"
-        assertTrue(isApiImageUrl("http://10.0.2.2:8000/v1/conversations/1/attachments/a.png", baseUrl))
-        assertFalse(isApiImageUrl("https://evil.example.com/v1/conversations/1/attachments/a.png", baseUrl))
-        assertFalse(isApiImageUrl("http://10.0.2.2:9000/v1/conversations/1/attachments/a.png", baseUrl))
-        assertFalse(isApiImageUrl("content://media/external/1", baseUrl))
-        assertFalse(isApiImageUrl("http://10.0.2.2:8000/v1/users/me", baseUrl))
-        assertFalse(isApiImageUrl("http://10.0.2.2:8000/v1/conversations/1/attachments/", baseUrl))
-        assertFalse(isApiImageUrl("http://10.0.2.2:8000/v1/conversations/1/messages", baseUrl))
+        assertTrue(isChatAttachmentUrl("http://10.0.2.2:8000/v1/conversations/1/attachments/a.png", baseUrl))
+        assertFalse(isChatAttachmentUrl("https://evil.example.com/v1/conversations/1/attachments/a.png", baseUrl))
+        assertFalse(isChatAttachmentUrl("http://10.0.2.2:9000/v1/conversations/1/attachments/a.png", baseUrl))
+        assertFalse(isChatAttachmentUrl("content://media/external/1", baseUrl))
+        assertFalse(isChatAttachmentUrl("http://10.0.2.2:8000/v1/users/me", baseUrl))
+        assertFalse(isChatAttachmentUrl("http://10.0.2.2:8000/v1/conversations/1/attachments/", baseUrl))
+        assertFalse(isChatAttachmentUrl("http://10.0.2.2:8000/v1/conversations/1/messages", baseUrl))
+        // Chat bubbles must never send bearer tokens to meal or avatar routes, even via traversal.
+        assertFalse(isChatAttachmentUrl("http://10.0.2.2:8000/v1/meals/meal-1/image", baseUrl))
+        assertFalse(isChatAttachmentUrl("http://10.0.2.2:8000/v1/users/user-1/avatar", baseUrl))
+        assertFalse(isChatAttachmentUrl("http://10.0.2.2:8000/v1/users/user-1/avatar?v=abc123", baseUrl))
+        assertFalse(
+            isChatAttachmentUrl("http://10.0.2.2:8000/v1/conversations/1/attachments/../../../meals/m1/image", baseUrl),
+        )
+    }
+
+    @Test
+    fun isTrustedApiImageUrlMatchesMealImagesAndUserAvatarsOnly() {
+        val baseUrl = "https://api.healthos.example.com/"
+        assertTrue(isTrustedApiImageUrl("https://api.healthos.example.com/v1/meals/meal-42/image", baseUrl))
+        assertTrue(isTrustedApiImageUrl("https://api.healthos.example.com/v1/meals/meal-42/image?v=1", baseUrl))
+        assertTrue(isTrustedApiImageUrl("https://api.healthos.example.com/v1/users/u-99/avatar", baseUrl))
+        assertTrue(isTrustedApiImageUrl("https://api.healthos.example.com/v1/users/u-99/avatar?v=deadbeef", baseUrl))
+
+        assertFalse(isTrustedApiImageUrl("https://evil.example.com/v1/meals/meal-42/image", baseUrl))
+        assertFalse(isTrustedApiImageUrl("http://api.healthos.example.com/v1/users/u-99/avatar", baseUrl))
+        assertFalse(isTrustedApiImageUrl("https://api.healthos.example.com/v1/conversations/1/attachments/a.png", baseUrl))
+        assertFalse(isTrustedApiImageUrl("https://api.healthos.example.com/v1/users/me", baseUrl))
+        assertFalse(isTrustedApiImageUrl("https://api.healthos.example.com/v1/meals/meal-42/image/extra", baseUrl))
+        assertFalse(isTrustedApiImageUrl("https://api.healthos.example.com/v1/users/u-99/avatar/extra", baseUrl))
+        assertFalse(isTrustedApiImageUrl("https://api.healthos.example.com/v1/meals/../../users/me", baseUrl))
     }
 
     @Test

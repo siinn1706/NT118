@@ -119,6 +119,7 @@ services:
       CELERY_BROKER_URL: redis://:${REDIS_PASSWORD:-healthos_dev_pass}@redis:6379/2
       DEBUG: "true"
       BFF_SHARED_SECRET: ${BFF_SHARED_SECRET:-dev-bff-secret-change-in-production}
+      NOTIFICATION_INTERNAL_TOKEN: ${NOTIFICATION_INTERNAL_TOKEN:-}
     depends_on:
       postgres:
         condition: service_healthy
@@ -162,6 +163,7 @@ services:
       STORAGE_ACCESS_KEY: ${MINIO_ROOT_USER:-minioadmin}
       STORAGE_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}
       DEBUG: "true"
+      NOTIFICATION_INTERNAL_TOKEN: ${NOTIFICATION_INTERNAL_TOKEN:-}
     depends_on:
       redis:
         condition: service_healthy
@@ -230,6 +232,7 @@ services:
     environment:
       CORE_API_URL: http://core-be:8000
       DEBUG: "true"
+      NOTIFICATION_INTERNAL_TOKEN: ${NOTIFICATION_INTERNAL_TOKEN:-}
     depends_on:
       core-be:
         condition: service_healthy
@@ -277,36 +280,6 @@ services:
       interval: 15s
       timeout: 5s
       retries: 10
-
-  # â”€â”€â”€ Queue Worker Service (experimental v2 worker) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-  queue-worker-service:
-    profiles: ["experimental-workers"]
-    build:
-      context: ../../services/queue-worker
-      dockerfile: Dockerfile
-      target: dev
-    restart: unless-stopped
-    env_file:
-      - ../../services/queue-worker/.env
-    environment:
-      CELERY_BROKER_URL: redis://:${REDIS_PASSWORD:-healthos_dev_pass}@redis:6379/2
-      CELERY_RESULT_BACKEND: redis://:${REDIS_PASSWORD:-healthos_dev_pass}@redis:6379/2
-      CORE_API_URL: http://core-be:8000
-      AI_WORKER_URL: http://ai-worker:8001
-      STORAGE_ENDPOINT: http://minio:9000
-      DEBUG: "true"
-    depends_on:
-      redis:
-        condition: service_healthy
-      core-be:
-        condition: service_healthy
-      ai-worker:
-        condition: service_healthy
-      notification:
-        condition: service_healthy
-    volumes:
-      - ../../services/queue-worker:/app
-    command: celery -A app.celery_app worker --loglevel=info --pool=solo
 
 volumes:
   postgres_data:

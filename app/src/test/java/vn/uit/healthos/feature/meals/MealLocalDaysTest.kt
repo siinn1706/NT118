@@ -90,6 +90,31 @@ class MealLocalDaysTest {
     fun mealWithUnparseableTimestampIsLeftOut() {
         val meals = listOf(meal("bad", "garbage", 100.0))
         assertEquals(emptyList<MealResponseDto>(), MealLocalDays.withinLocalDays(meals, today, today, saigon))
-        assertEquals(emptyList<CalorieSummaryPointDto>(), MealLocalDays.dailyCalories(meals, today, today, saigon))
+        assertEquals(emptyList<CalorieSummaryPointDto>(), MealLocalDays.dailyCalories(meals, today.minusDays(6), today, saigon))
+    }
+
+    @Test
+    fun weeklyCaloriesIncludeUnsyncedOfflinePendingMealsWithoutDoubleCounting() {
+        val synced = listOf(
+            meal("a", "2026-11-22T10:00:00Z", 400.0),
+            meal("b", "2026-11-23T01:00:00Z", 500.0),
+        )
+        val pending = listOf(
+            // Already synced copy of "b" (same name & timestamp) -> must not double count.
+            PendingMealEntity("p-dup", "Món b", 500.0, "lunch", "2026-11-23", "2026-11-23T01:00:00Z"),
+            // Offline-only meal today -> must appear in both todayTotalCalories and weeklyCalories.
+            PendingMealEntity("p-offline", "Bánh mì", 350.0, "snack", "2026-11-23", "2026-11-23T04:00:00Z"),
+        )
+
+        val day = mealsDayOf(synced, pending, today, saigon)
+
+        assertEquals(850.0, day.todayTotalCalories, 0.0)
+        assertEquals(
+            listOf(
+                CalorieSummaryPointDto(date = "2026-11-22", totalCalories = 400.0),
+                CalorieSummaryPointDto(date = "2026-11-23", totalCalories = 850.0),
+            ),
+            day.weeklyCalories,
+        )
     }
 }

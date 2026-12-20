@@ -30,7 +30,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import vn.uit.healthos.R
-import vn.uit.healthos.feature.meds.DEFAULT_MED_TZID
 import vn.uit.healthos.feature.meds.DoseCacheEntity
 import java.time.Instant
 import java.time.ZoneId
@@ -64,14 +63,15 @@ class NextDoseWidget : GlanceAppWidget() {
             endMs = nowMs + NextDoseSelector.LOOKAHEAD_MS,
         )
         return combine(entryPoint.todaySnapshotRepository().observeAccess(), doses) { access, cached ->
-            WidgetPrivacy.gate(access) { NextDoseSelector.select(cached, System.currentTimeMillis(), MED_ZONE) }
+            WidgetPrivacy.gate(access) {
+                NextDoseSelector.select(cached, System.currentTimeMillis(), ZoneId.systemDefault())
+            }
         }.distinctUntilChanged()
     }
 
     companion object {
         val ROW = DpSize(180.dp, 40.dp)
         val LIST = DpSize(180.dp, 110.dp)
-        internal val MED_ZONE: ZoneId = ZoneId.of(DEFAULT_MED_TZID)
     }
 }
 
@@ -82,7 +82,7 @@ class NextDoseWidgetReceiver : GlanceAppWidgetReceiver() {
 private val TIME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
 private fun formatTime(ms: Long): String =
-    Instant.ofEpochMilli(ms).atZone(NextDoseWidget.MED_ZONE).toLocalTime().format(TIME_FORMAT)
+    Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).toLocalTime().format(TIME_FORMAT)
 
 private fun DoseCacheEntity.title(fallback: String): String =
     listOf(planName.ifBlank { fallback }, strength.orEmpty()).filter { it.isNotBlank() }.joinToString(" ")
@@ -111,13 +111,15 @@ private fun NextDoseContent(agenda: DoseAgenda, list: Boolean) {
             }
             if (list && agenda.laterToday.isNotEmpty()) {
                 Spacer(GlanceModifier.height(8.dp))
-                CaptionText(context.getString(R.string.widget_dose_later))
-                agenda.laterToday.forEach { dose ->
-                    Spacer(GlanceModifier.height(2.dp))
-                    CaptionText(
-                        "${formatTime(NextDoseSelector.dueAtMs(dose))}  ${dose.title(fallbackName)}",
-                        color = WidgetColors.onPanel,
-                    )
+                Column(modifier = GlanceModifier.fillMaxWidth()) {
+                    CaptionText(context.getString(R.string.widget_dose_later))
+                    agenda.laterToday.forEach { dose ->
+                        Spacer(GlanceModifier.height(2.dp))
+                        CaptionText(
+                            "${formatTime(NextDoseSelector.dueAtMs(dose))}  ${dose.title(fallbackName)}",
+                            color = WidgetColors.onPanel,
+                        )
+                    }
                 }
             }
         }

@@ -39,13 +39,22 @@ class SosAlertService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val event = sosController.restore()
-        startForegroundWithOptionalLocation(
+        val baseType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+        } else {
+            0
+        }
+        val started = startForegroundWithOptionalLocation(
             service = this,
             notificationId = SosNotifications.SOS_NOTIFICATION_ID,
             notification = SosNotifications.forService(this, event),
-            baseType = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
+            baseType = baseType,
             withLocation = intent != null && locationProvider.hasPermission(),
         )
+        if (!started) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         if (event == null || !event.isActive) {
             finish(event)
             return START_NOT_STICKY
@@ -96,8 +105,9 @@ class SosAlertService : Service() {
 
 /**
  * Starts [service] in the foreground with [baseType], adding the `location` type when requested so an SOS started
- * while the app is visible keeps GPS access after the app goes to the background. If the system refuses location
- * (no while-in-use grant, e.g. a sticky restart), it falls back to [baseType] alone.
+ * while the app is visible keeps GPS access after the app goes to the background. Uses the 4-arg [ServiceCompat]
+ * helper on API 29+ so [withLocation] = false never triggers the manifest `location` type on API 29–33. Returns
+ * false if even the [baseType] fallback is refused so the caller can stop cleanly without crashing.
  */
 internal fun startForegroundWithOptionalLocation(
     service: Service,
@@ -105,12 +115,7 @@ internal fun startForegroundWithOptionalLocation(
     notification: Notification,
     baseType: Int,
     withLocation: Boolean,
-) {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-        // Before Android 14 the manifest types apply and a missing while-in-use grant only limits access.
-        service.startForeground(notificationId, notification)
-        return
-    }
+): Boolean {
     if (withLocation) {
         try {
             ServiceCompat.startForeground(
@@ -119,10 +124,21 @@ internal fun startForegroundWithOptionalLocation(
                 notification,
                 baseType or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION,
             )
-            return
+            return true
         } catch (e: SecurityException) {
             Log.w("ForegroundStart", "Location foreground type refused; continuing without it", e)
+        } catch (e: IllegalStateException) {
+            Log.w("ForegroundStart", "Location foreground type not allowed; continuing without it", e)
         }
     }
-    ServiceCompat.startForeground(service, notificationId, notification, baseType)
+    return try {
+        ServiceCompat.startForeground(service, notificationId, notification, baseType)
+        true
+    } catch (e: SecurityException) {
+        Log.w("ForegroundStart", "Foreground service start refused", e)
+        false
+    } catch (e: IllegalStateException) {
+        Log.w("ForegroundStart", "Foreground service start not allowed", e)
+        false
+    }
 }

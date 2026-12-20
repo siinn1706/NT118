@@ -7,14 +7,20 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import vn.uit.healthos.BuildConfig
 import vn.uit.healthos.R
@@ -23,8 +29,11 @@ import vn.uit.healthos.core.network.ApiResult
 import vn.uit.healthos.core.network.SseException
 import vn.uit.healthos.core.network.resolveApiImageUrl
 import vn.uit.healthos.core.network.toUiText
+import vn.uit.healthos.core.ui.IncomingSharedImage
 import vn.uit.healthos.core.ui.UiText
 import vn.uit.healthos.feature.meals.ImageDownscaler
+import vn.uit.healthos.feature.meds.MedsRepository
+import java.io.File
 import java.util.Locale
 import java.util.UUID
 import javax.inject.Inject
@@ -42,7 +51,12 @@ data class ReminderDraftUi(
     val type: String = "medicine",
     val repeat: String = "daily",
     val note: String = "",
+    val errorMessage: UiText? = null,
 )
+
+private val REMINDER_TIME_REGEX = Regex("^([01]\\d|2[0-3]):[0-5]\\d$")
+
+internal fun isValidReminderTime(raw: String): Boolean = REMINDER_TIME_REGEX.matches(raw.trim())
 
 data class ChatUiState(
     val conversationId: String? = null,
@@ -76,14 +90,42 @@ internal fun mergeLatestPage(shown: List<ChatMessageUi>, latest: List<ChatMessag
 }
 
 @HiltViewModel
-class ChatViewModel @Inject constructor(
+class ChatViewModel internal constructor(
     private val repository: ChatRepository,
     private val json: Json,
-    @param:ApplicationContext private val appContext: Context,
+    private val appContext: Context,
+    private val downscalePhoto: suspend (Context, Uri) -> ByteArray? = ImageDownscaler::downscaleToJpegBytes,
+    private val downscaleManagedShareFile: suspend (Context, File) -> ByteArray? = { ctx, file ->
+        ImageDownscaler.downscaleToJpegBytes(ctx, Uri.fromFile(file))
+    },
+    private val resolveManagedShareFile: (File?, String) -> File? = { cacheDir, path ->
+        cacheDir?.let { IncomingSharedImage.resolveExistingManagedShareFile(it, path) }
+    },
+    private val deleteManagedShareFile: (File?, File) -> Boolean = { cacheDir, file ->
+        cacheDir?.let { IncomingSharedImage.deleteTempFile(it, file) } ?: false
+    },
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val onMedicineReminderCreated: suspend () -> Unit = {},
 ) : ViewModel() {
+
+    @Inject
+    constructor(
+        repository: ChatRepository,
+        json: Json,
+        @ApplicationContext appContext: Context,
+        medsRepository: MedsRepository,
+    ) : this(
+        repository = repository,
+        json = json,
+        appContext = appContext,
+        onMedicineReminderCreated = { medsRepository.refreshAndReschedule() },
+    )
 
     private val _state = MutableStateFlow(restoredState(repository.session.value))
     val state: StateFlow<ChatUiState> = _state.asStateFlow()
+
+    /** Isolated shared-image paths waiting until `conversationId != null` and no upload is in flight (`[RT#6]`). */
+    private val pendingSharedImages = MutableStateFlow<List<File>>(emptyList())
 
     private var streamJob: Job? = null
     private var failedSend: PendingSend? = null
@@ -103,6 +145,39 @@ class ChatViewModel @Inject constructor(
                     val id = s.conversationId ?: return@collect
                     repository.rememberSession(ChatSession(id, s.messages, s.hasMoreHistory, s.nextCursor, s.syncedAtMs ?: 0L))
                 }
+        }
+        // Drain any shared image queued during cold start as soon as conversationId resolves and upload slot is free.
+        viewModelScope.launch {
+            combine(
+                _state.map { Triple(it.conversationId, it.uploadingImage, it.pendingAttachments.size) }.distinctUntilChanged(),
+                pendingSharedImages,
+            ) { (convId, uploading, attachedCount), queue ->
+                if (convId != null && !uploading && queue.isNotEmpty()) {
+                    queue.first() to attachedCount
+                } else {
+                    null
+                }
+            }.collect { next ->
+                val (file, attachedCount) = next ?: return@collect
+                var dequeued = false
+                pendingSharedImages.update { list ->
+                    if (list.firstOrNull() == file) {
+                        dequeued = true
+                        list.drop(1)
+                    } else {
+                        list
+                    }
+                }
+                if (!dequeued) return@collect
+                if (attachedCount >= MAX_CHAT_ATTACHMENTS) {
+                    withContext(NonCancellable + ioDispatcher) {
+                        deleteManagedShareFile(runCatching { appContext.cacheDir }.getOrNull(), file)
+                    }
+                    _state.update { it.copy(errorMessage = UiText.Res(R.string.chat_attachment_limit)) }
+                } else {
+                    attachSharedFileInternal(file)
+                }
+            }
         }
         if (repository.session.value == null) loadConversation()
     }
@@ -198,6 +273,23 @@ class ChatViewModel @Inject constructor(
         _state.update { it.copy(inputText = value, errorMessage = null, infoMessage = null) }
     }
 
+    /**
+     * Queues a validated shared image (`cacheDir/shared/shared_<uuid>.img`) for attachment. If `conversationId` is not
+     * loaded yet (cold start), it stays queued until `loadConversation()` resolves, then uploads automatically and
+     * deletes the temp file only after upload completes (`[RT#6]`).
+     */
+    fun enqueueSharedImage(imagePath: String) {
+        val cacheDir = runCatching { appContext.cacheDir }.getOrNull()
+        val file = resolveManagedShareFile(cacheDir, imagePath)
+        if (file == null) {
+            _state.update { it.copy(errorMessage = UiText.Res(R.string.chat_attachment_unreadable)) }
+            return
+        }
+        pendingSharedImages.update { queue ->
+            if (queue.any { it.path == file.path }) queue else queue + file
+        }
+    }
+
     fun attachPhoto(context: Context, uri: Uri) {
         val current = _state.value
         if (current.uploadingImage) return
@@ -207,9 +299,10 @@ class ChatViewModel @Inject constructor(
             _state.update { it.copy(errorMessage = UiText.Res(R.string.chat_attachment_limit)) }
             return
         }
+        // Mark uploading synchronously so back-to-back calls cannot launch concurrent uploads.
+        _state.update { it.copy(uploadingImage = true, errorMessage = null) }
         viewModelScope.launch {
-            _state.update { it.copy(uploadingImage = true, errorMessage = null) }
-            val bytes = ImageDownscaler.downscaleToJpegBytes(context, uri)
+            val bytes = downscalePhoto(context, uri)
             if (bytes == null) {
                 _state.update {
                     it.copy(uploadingImage = false, errorMessage = UiText.Res(R.string.chat_attachment_unreadable))
@@ -224,6 +317,52 @@ class ChatViewModel @Inject constructor(
                 }
                 is ApiResult.Failure -> _state.update {
                     it.copy(uploadingImage = false, errorMessage = res.error.toUiText())
+                }
+            }
+        }
+    }
+
+    private fun attachSharedFileInternal(managedShareFile: File) {
+        val current = _state.value
+        val convId = current.conversationId
+        if (current.uploadingImage || convId == null) {
+            // Re-queue if state raced; the collector will retry as soon as the slot frees up.
+            pendingSharedImages.update { listOf(managedShareFile) + it }
+            return
+        }
+        val cacheDir = runCatching { appContext.cacheDir }.getOrNull()
+        if (current.pendingAttachments.size >= MAX_CHAT_ATTACHMENTS) {
+            viewModelScope.launch(NonCancellable + ioDispatcher) {
+                deleteManagedShareFile(cacheDir, managedShareFile)
+            }
+            _state.update { it.copy(errorMessage = UiText.Res(R.string.chat_attachment_limit)) }
+            return
+        }
+        // Flip uploadingImage synchronously so the collector waits for this upload before draining any next queued image.
+        _state.update { it.copy(uploadingImage = true, errorMessage = null) }
+        viewModelScope.launch {
+            try {
+                val bytes = downscaleManagedShareFile(appContext, managedShareFile)
+                if (bytes == null) {
+                    _state.update {
+                        it.copy(uploadingImage = false, errorMessage = UiText.Res(R.string.chat_attachment_unreadable))
+                    }
+                    return@launch
+                }
+                when (val res = repository.uploadImage(bytes, conversationId = convId)) {
+                    is ApiResult.Success -> _state.update { cur ->
+                        // The temp file is deleted right after upload completes, so rely on the uploaded server URL.
+                        val updated = (cur.pendingAttachments + PendingChatAttachment(res.data, previewUri = null))
+                            .take(MAX_CHAT_ATTACHMENTS)
+                        cur.copy(uploadingImage = false, pendingAttachments = updated)
+                    }
+                    is ApiResult.Failure -> _state.update {
+                        it.copy(uploadingImage = false, errorMessage = res.error.toUiText())
+                    }
+                }
+            } finally {
+                withContext(NonCancellable + ioDispatcher) {
+                    deleteManagedShareFile(cacheDir, managedShareFile)
                 }
             }
         }
@@ -249,7 +388,9 @@ class ChatViewModel @Inject constructor(
             id = "local-u-${UUID.randomUUID()}",
             isUser = true,
             content = text.ifBlank { appContext.getString(R.string.chat_image_sent) },
-            attachmentUrls = pending.map { it.previewUri ?: it.attachment.url },
+            attachmentUrls = pending.map {
+                it.previewUri ?: resolveApiImageUrl(it.attachment.url, BuildConfig.HEALTHOS_BASE_URL)
+            },
         )
         val attachmentDtos = pending.map { it.attachment }
         val attachmentIds = pending.mapNotNull { it.attachment.id?.takeIf(String::isNotBlank) }
@@ -449,28 +590,54 @@ class ChatViewModel @Inject constructor(
 
     fun saveQuickReminder() {
         val draft = _state.value.reminderDraft ?: return
-        if (draft.title.isBlank()) return
+        if (_state.value.savingReminder) return
+        val trimmedTitle = draft.title.trim()
+        if (trimmedTitle.isEmpty()) return
+        val trimmedTime = draft.time.trim()
+        if (!isValidReminderTime(trimmedTime)) {
+            _state.update {
+                it.copy(
+                    reminderDraft = draft.copy(errorMessage = UiText.Res(R.string.meds_error_time_format)),
+                )
+            }
+            return
+        }
         viewModelScope.launch {
-            _state.update { it.copy(savingReminder = true) }
+            _state.update { it.copy(savingReminder = true, reminderDraft = draft.copy(errorMessage = null)) }
             val res = repository.createQuickReminder(
                 QuickReminderCreateBody(
                     type = draft.type,
-                    title = draft.title.trim(),
-                    time = draft.time.trim(),
+                    title = trimmedTitle,
+                    time = trimmedTime,
                     repeat = draft.repeat,
                     note = draft.note.trim().ifBlank { null },
                 ),
             )
             when (res) {
-                is ApiResult.Success -> _state.update {
-                    it.copy(
-                        savingReminder = false,
-                        reminderDraft = null,
-                        infoMessage = UiText.Res(R.string.chat_reminder_created, listOf(res.data.time)),
-                    )
+                is ApiResult.Success -> {
+                    if (draft.type == "medicine") {
+                        try {
+                            onMedicineReminderCreated()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            // Local reminder was still created on server; periodic reschedule will pick it up.
+                        }
+                    }
+                    _state.update {
+                        it.copy(
+                            savingReminder = false,
+                            reminderDraft = null,
+                            infoMessage = UiText.Res(R.string.chat_reminder_created, listOf(res.data.time)),
+                        )
+                    }
                 }
                 is ApiResult.Failure -> _state.update {
-                    it.copy(savingReminder = false, errorMessage = res.error.toUiText())
+                    it.copy(
+                        savingReminder = false,
+                        reminderDraft = it.reminderDraft?.copy(errorMessage = res.error.toUiText()),
+                        errorMessage = res.error.toUiText(),
+                    )
                 }
             }
         }
@@ -478,6 +645,12 @@ class ChatViewModel @Inject constructor(
 
     override fun onCleared() {
         streamJob?.cancel()
+        val remaining = pendingSharedImages.value
+        pendingSharedImages.value = emptyList()
+        if (remaining.isNotEmpty()) {
+            val cacheDir = runCatching { appContext.cacheDir }.getOrNull()
+            remaining.forEach { file -> deleteManagedShareFile(cacheDir, file) }
+        }
         super.onCleared()
     }
 

@@ -6,12 +6,19 @@ import android.content.Context
 import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
 import com.google.android.gms.location.LocationServices
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
+import dagger.hilt.components.SingletonComponent
+import dagger.multibindings.IntoSet
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.math.BigDecimal
 import java.math.RoundingMode
+import vn.uit.healthos.core.data.session.UserDataCleanup
+import vn.uit.healthos.feature.coach.CoachTrigger
 import vn.uit.healthos.feature.widget.TodaySnapshotRepository
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -38,6 +45,7 @@ class ClimateRepository @Inject constructor(
     private val forecastApi: OpenMeteoForecastApi,
     private val airQualityApi: OpenMeteoAirQualityApi,
     private val todaySnapshotRepository: TodaySnapshotRepository,
+    private val coachTrigger: CoachTrigger,
 ) {
     @Volatile
     private var cached: ClimateConditions? = null
@@ -54,6 +62,11 @@ class ClimateRepository @Inject constructor(
         return coarse || fine
     }
 
+    /** Clears the in-memory weather snapshot on sign-out or account switch. */
+    fun clearCache() {
+        cached = null
+    }
+
     /** Returns cached conditions if < 1 hour old, otherwise fetches from Open-Meteo. Null on error or no permission. */
     suspend fun getConditions(forceRefresh: Boolean = false): ClimateConditions? {
         val now = System.currentTimeMillis()
@@ -64,6 +77,9 @@ class ClimateRepository @Inject constructor(
         if (!hasLocationPermission()) return existing
         val rawCoords = lastKnownCoordinates() ?: return existing
         val (lat, lon) = coarsenCoordinates(rawCoords.first, rawCoords.second)
+
+        val previousHot = (existing?.apparentTempC ?: Double.NEGATIVE_INFINITY) >= ClimateCoach.HEAT_THRESHOLD_C
+        val previousWarning = existing?.let { ClimateCoach.evaluate(it, weightKg = null).outdoorWarning }
 
         return runCatching {
             coroutineScope {
@@ -80,10 +96,15 @@ class ClimateRepository @Inject constructor(
                     fetchedAtMs = now,
                 )
             }
-        }.getOrNull()?.also {
-            cached = it
+        }.getOrNull()?.also { fresh ->
+            cached = fresh
             // Background work runs in a fresh process with no in-memory cache, so keep the reading on disk too.
-            runCatching { todaySnapshotRepository.rememberClimate(it) }
+            runCatching { todaySnapshotRepository.rememberClimate(fresh) }
+            val newHot = fresh.apparentTempC >= ClimateCoach.HEAT_THRESHOLD_C
+            val newWarning = ClimateCoach.evaluate(fresh, weightKg = null).outdoorWarning
+            if (existing == null || previousHot != newHot || previousWarning != newWarning) {
+                coachTrigger.poke()
+            }
         } ?: existing
     }
 
@@ -107,4 +128,13 @@ class ClimateRepository @Inject constructor(
     private companion object {
         const val CACHE_TTL_MS = 60 * 60_000L
     }
+}
+
+@Module
+@InstallIn(SingletonComponent::class)
+object ClimateCleanupModule {
+    @Provides
+    @IntoSet
+    fun provideClimateCleanup(repository: ClimateRepository): UserDataCleanup =
+        UserDataCleanup { repository.clearCache() }
 }

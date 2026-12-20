@@ -1,6 +1,6 @@
 # HealthOS - Master Env Validation (Windows PowerShell)
 # Verifies generated .env files match infra/env/.env.master without writing files.
-# Usage: .\infra\scripts\check-env.ps1 [-Target all|dev|prod|workers|backend|frontend|ai-worker|queue-worker|notification|compose-dev|compose-prod|mobile]
+# Usage: .\infra\scripts\check-env.ps1 [-Target all|dev|prod|workers|backend|frontend|ai-worker|notification|compose-dev|compose-prod|mobile]
 
 param(
     [string]$Target = "all",

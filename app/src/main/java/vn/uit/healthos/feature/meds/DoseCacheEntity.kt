@@ -44,6 +44,9 @@ interface DoseCacheDao {
     @Query("SELECT * FROM dose_cache WHERE occurrenceId = :occurrenceId LIMIT 1")
     suspend fun getById(occurrenceId: String): DoseCacheEntity?
 
+    @Query("SELECT * FROM dose_cache")
+    suspend fun getAll(): List<DoseCacheEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(items: List<DoseCacheEntity>)
 

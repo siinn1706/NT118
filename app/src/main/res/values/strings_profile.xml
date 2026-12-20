@@ -38,4 +38,45 @@
     <string name="settings_add_widget_hint">Chọn một widget để ghim lên màn hình chính.</string>
     <string name="settings_add_widget_unsupported">Trình khởi chạy này không cho ứng dụng ghim widget. Hãy nhấn giữ màn hình chính, chọn Widget rồi tìm HealthOS.</string>
     <string name="settings_add_widget_failed">Không ghim được widget này. Hãy thử thêm từ màn hình chính.</string>
+
+    <!-- Health Connect Hub -->
+    <string name="hc_settings_section">Liên kết Health Connect</string>
+    <string name="hc_settings_unavailable_title">Health Connect chưa khả dụng</string>
+    <string name="hc_settings_unavailable_subtitle">Thiết bị này không hỗ trợ Health Connect. Bước chân và đo nhịp tim vẫn hoạt động bình thường trên máy.</string>
+    <string name="hc_settings_update_required_subtitle">Cần cài đặt hoặc cập nhật ứng dụng Health Connect để đồng bộ dữ liệu sức khỏe.</string>
+    <string name="hc_settings_link_title">Bật đồng bộ cho tài khoản này</string>
+    <string name="hc_settings_link_subtitle">Đọc bước chân, nhịp tim, giấc ngủ và ghi PPG, nước uống khi mở app (tách biệt theo tài khoản)</string>
+    <string name="hc_settings_permissions_title">Quản lý quyền truy cập</string>
+    <string name="hc_settings_permissions_count">%1$d/%2$d quyền</string>
+    <string name="hc_settings_permissions_grant_subtitle">Chạm để cấp quyền giấc ngủ, bước chân, nhịp tim và nước uống</string>
+    <string name="hc_settings_permissions_manage_subtitle">Đã cấp đủ quyền — chạm để quản lý trong Health Connect</string>
+    <string name="hc_settings_sync_now">Đồng bộ ngay</string>
+    <string name="hc_settings_syncing">Đang đồng bộ Health Connect…</string>
+    <string name="hc_settings_last_sync">Đồng bộ gần nhất: %1$s</string>
+    <string name="hc_settings_never_synced">Chưa đồng bộ lần nào</string>
+    <string name="hc_settings_sync_disabled_hint">Bật liên kết và cấp quyền để đồng bộ</string>
+    <string name="hc_settings_sync_success">Đã đồng bộ Health Connect thành công.</string>
+    <string name="hc_settings_sync_skipped">Chưa có dữ liệu mới hoặc chưa cấp quyền đọc.</string>
+    <string name="hc_settings_sync_failed">Không đồng bộ được Health Connect. Hãy thử lại.</string>
+
+    <!-- One-tap Clinical Health Summary PDF -->
+    <string name="profile_export_pdf_title">Xuất báo cáo sức khỏe (PDF)</string>
+    <string name="profile_export_pdf_subtitle">Tóm tắt 7 hoặc 30 ngày để chia sẻ hoặc in cho bác sĩ</string>
+    <string name="report_pdf_dialog_title">Xuất báo cáo sức khỏe (PDF)</string>
+    <string name="report_pdf_dialog_select_message">Chọn khoảng thời gian tổng hợp chỉ số sinh hoạt, thuốc và nhịp tim để mang theo khi khám bệnh.</string>
+    <string name="report_pdf_period_7d">7 ngày</string>
+    <string name="report_pdf_period_30d">30 ngày</string>
+    <string name="report_pdf_export_action">Xuất PDF</string>
+    <string name="report_pdf_exporting_title">Đang tạo báo cáo PDF…</string>
+    <string name="report_pdf_exporting_message">Đang tải bản máy chủ (tối đa 6 giây), tự động dựng trên thiết bị nếu ngoại tuyến.</string>
+    <string name="report_pdf_ready_title">Báo cáo PDF đã sẵn sàng</string>
+    <string name="report_pdf_ready_server">Bản PDF đầy đủ từ máy chủ (%1$s · %2$s).</string>
+    <string name="report_pdf_ready_local_offline">Bản PDF tóm tắt dựng trên thiết bị do đang ngoại tuyến (%1$s · %2$s).</string>
+    <string name="report_pdf_ready_local_fallback">Bản PDF tóm tắt dựng nhanh trên thiết bị (%1$s · %2$s).</string>
+    <string name="report_pdf_share_action">Chia sẻ</string>
+    <string name="report_pdf_print_action">In / Lưu PDF</string>
+    <string name="report_pdf_share_chooser_title">Chia sẻ báo cáo sức khỏe PDF</string>
+    <string name="report_pdf_export_failed">Không tạo được báo cáo PDF. Hãy kiểm tra bộ nhớ trống rồi thử lại.</string>
+    <string name="report_pdf_share_unavailable">Không tìm thấy ứng dụng hỗ trợ chia sẻ tệp PDF trên thiết bị.</string>
+    <string name="report_pdf_print_unavailable">Không thể mở trình in PDF trên thiết bị này.</string>
 </resources>

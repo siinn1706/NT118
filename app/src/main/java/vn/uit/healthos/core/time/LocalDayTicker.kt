@@ -16,9 +16,10 @@ import java.time.ZonedDateTime
  * can wake hours late. The wall clock is therefore re-read at least every [MAX_DAY_CHECK_INTERVAL_MS].
  * Day rows are keyed with [ZoneId.systemDefault], so the ticker uses the same zone by default.
  */
-fun localDayTicker(zone: ZoneId = ZoneId.systemDefault()): Flow<LocalDate> = flow {
+fun localDayTicker(zone: ZoneId? = null): Flow<LocalDate> = flow {
     while (true) {
-        val now = ZonedDateTime.now(zone)
+        val activeZone = zone ?: ZoneId.systemDefault()
+        val now = ZonedDateTime.now(activeZone)
         emit(now.toLocalDate())
         delay(nextDayCheckDelayMs(now))
     }

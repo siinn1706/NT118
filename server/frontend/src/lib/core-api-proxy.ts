@@ -504,6 +504,7 @@ const BINARY_SAFE_RESPONSE_HEADERS = [
   "content-disposition",
   "etag",
   "last-modified",
+  "x-content-type-options",
 ] as const;
 
 function pickBinaryHeaders(upstreamHeaders: Headers): Headers {
@@ -512,6 +513,8 @@ function pickBinaryHeaders(upstreamHeaders: Headers): Headers {
     const value = upstreamHeaders.get(name);
     if (value) out.set(name, value);
   }
+  // Stored files are user-uploaded; never let the browser sniff them into HTML.
+  out.set("x-content-type-options", "nosniff");
   return out;
 }
 

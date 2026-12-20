@@ -13,7 +13,16 @@ from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.models.core import HealthMetric, Meal, MetricTypeEnum, Reminder, ReminderTypeEnum, User
+from app.models.core import (
+    HealthMetric,
+    Meal,
+    MetricTypeEnum,
+    Reminder,
+    ReminderOccurrence,
+    ReminderOccurrenceStatusEnum,
+    ReminderTypeEnum,
+    User,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -65,6 +74,9 @@ def _avg(values: list[float]) -> float:
 
 
 def _safe_stats(values: list[float], unit: str) -> dict:
+    # `has_data` / `sample_count` let renderers distinguish "no samples in the
+    # period" from a genuine zero reading; the numeric fields stay 0 for
+    # backward compatibility with clients that only read `average`.
     if not values:
         return {
             "average": 0,
@@ -73,6 +85,8 @@ def _safe_stats(values: list[float], unit: str) -> dict:
             "trend": "stable",
             "change_percent": 0,
             "unit": unit,
+            "has_data": False,
+            "sample_count": 0,
         }
 
     avg = _avg(values)
@@ -99,6 +113,8 @@ def _safe_stats(values: list[float], unit: str) -> dict:
         "trend": trend,
         "change_percent": change,
         "unit": unit,
+        "has_data": True,
+        "sample_count": len(values),
     }
 
 
@@ -387,24 +403,69 @@ def _section_status(alerts: list[dict]) -> str:
     return "normal"
 
 
+async def _medication_adherence_by_day(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    period: str,
+) -> dict[str, tuple[int, int]]:
+    """Return `{date_iso: (taken, scheduled)}` for days that had doses due.
+
+    Only past medicine occurrences inside the report window are counted.
+    System-cancelled doses (plan paused/archived) are excluded from both sides
+    so they never depress adherence; `pending`/`fired` rows in the past count
+    as missed, matching `services.medications.compute_adherence`.
+    """
+    start = _period_start(period)
+    now = _utc_now()
+    rows = (
+        await db.execute(
+            select(ReminderOccurrence.scheduled_at, ReminderOccurrence.status)
+            .join(Reminder, Reminder.id == ReminderOccurrence.reminder_id)
+            .where(
+                Reminder.user_id == user_id,
+                Reminder.type == ReminderTypeEnum.MEDICINE,
+                ReminderOccurrence.scheduled_at >= start,
+                ReminderOccurrence.scheduled_at < now,
+                ReminderOccurrence.status != ReminderOccurrenceStatusEnum.CANCELLED.value,
+            )
+        )
+    ).all()
+    per_day: dict[str, list[int]] = defaultdict(lambda: [0, 0])
+    for scheduled_at, occurrence_status in rows:
+        bucket = per_day[scheduled_at.date().isoformat()]
+        bucket[1] += 1
+        if occurrence_status == ReminderOccurrenceStatusEnum.DONE.value:
+            bucket[0] += 1
+    return {day: (taken, scheduled) for day, (taken, scheduled) in per_day.items()}
+
+
 async def get_health_report(
     db: AsyncSession,
     user: User,
     period: str,
+    *,
+    include_ai_summary: bool = True,
 ) -> dict:
     if period not in REPORT_PERIOD_DAYS:
         period = "7d"
 
     metrics = await _metrics_in_period(db, user.id, period)
     meals = await _meals_in_period(db, user.id, period)
-    reminders = (
-        await db.execute(
-            select(Reminder).where(
-                Reminder.user_id == user.id,
-                Reminder.type == ReminderTypeEnum.MEDICINE,
-            )
+    adherence_by_day = await _medication_adherence_by_day(db, user.id, period)
+    legacy_reminders: list[Reminder] = []
+    if not adherence_by_day:
+        # Accounts that predate materialized occurrences only have the rule
+        # rows; fall back to their archive flag as a coarse single value.
+        legacy_reminders = list(
+            (
+                await db.execute(
+                    select(Reminder).where(
+                        Reminder.user_id == user.id,
+                        Reminder.type == ReminderTypeEnum.MEDICINE,
+                    )
+                )
+            ).scalars().all()
         )
-    ).scalars().all()
 
     heart_rate_points = _daily_metric_series(metrics, MetricTypeEnum.HEART_RATE, period)
     sys_points = _daily_metric_series(metrics, MetricTypeEnum.BLOOD_PRESSURE_SYSTOLIC, period)
@@ -512,11 +573,13 @@ async def get_health_report(
 
     bmi_data: list[dict] = []
     bmi_values: list[float] = []
-    if user.profile and user.profile.height_cm and user.profile.height_cm > 0:
+    profile = user.profile
+    height_cm = float(profile.height_cm) if profile and profile.height_cm and profile.height_cm > 0 else None
+    if height_cm is not None:
         for item in weight_points:
             value = item["value"]
             if value > 0:
-                bmi = value / ((user.profile.height_cm / 100) ** 2)
+                bmi = value / ((height_cm / 100) ** 2)
                 bmi_values.append(float(bmi))
                 bmi_data.append(
                     {
@@ -525,6 +588,24 @@ async def get_health_report(
                         "value2": value,
                     }
                 )
+    if not bmi_values:
+        # Devices that sync BMI directly (no weight rows in the window).
+        for item in _daily_metric_series(metrics, MetricTypeEnum.BMI, period):
+            if item["value"] > 0:
+                bmi_values.append(float(item["value"]))
+                bmi_data.append({"date": item["date"], "value": item["value"]})
+    if not bmi_values and height_cm is not None and profile and profile.weight_kg and profile.weight_kg > 0:
+        # Same fallback as the on-device clinical PDF: profile height + weight.
+        weight_kg = float(profile.weight_kg)
+        bmi = weight_kg / ((height_cm / 100) ** 2)
+        bmi_values.append(float(bmi))
+        bmi_data.append(
+            {
+                "date": _utc_now().date().isoformat(),
+                "value": round(bmi, 2),
+                "value2": weight_kg,
+            }
+        )
     bmi_alerts: list[dict] = []
     if bmi_values and bmi_values[-1] >= 25:
         bmi_alerts.append(
@@ -542,15 +623,33 @@ async def get_health_report(
             }
         )
 
-    medication_data = [
-        {"date": date, "value": 0}
-        for date in _date_range(period)
-    ]
+    # Only days with doses actually due enter the series; padding the other
+    # days with 0 would turn a perfect week into ~14% adherence.
+    medication_data: list[dict] = []
+    medication_values: list[float] = []
+    adherence: int | None = None
+    if adherence_by_day:
+        for date_key in _date_range(period):
+            counts = adherence_by_day.get(date_key)
+            if counts is None:
+                continue
+            taken, scheduled = counts
+            day_percent = round((taken / scheduled) * 100)
+            medication_data.append(
+                {"date": date_key, "value": day_percent, "taken": taken, "scheduled": scheduled}
+            )
+            medication_values.append(float(day_percent))
+        total_taken = sum(taken for taken, _ in adherence_by_day.values())
+        total_scheduled = sum(scheduled for _, scheduled in adherence_by_day.values())
+        if total_scheduled > 0:
+            adherence = round((total_taken / total_scheduled) * 100)
+    elif legacy_reminders:
+        done_count = len([item for item in legacy_reminders if item.done])
+        adherence = round((done_count / len(legacy_reminders)) * 100)
+        medication_data.append({"date": _utc_now().date().isoformat(), "value": adherence})
+        medication_values.append(float(adherence))
     medication_alerts: list[dict] = []
-    if reminders:
-        done_count = len([item for item in reminders if item.done])
-        adherence = round((done_count / len(reminders)) * 100) if reminders else 0
-        medication_data[-1]["value"] = adherence
+    if adherence is not None:
         if adherence < 80:
             medication_alerts.append(
                 {
@@ -625,7 +724,7 @@ async def get_health_report(
             "summary": "MEDICATION",
             "status": _section_status(medication_alerts),
             "data": medication_data,
-            "stats": _safe_stats([float(item["value"]) for item in medication_data], "%"),
+            "stats": _medication_stats(medication_values, adherence),
             "alerts": medication_alerts,
         },
     ]
@@ -652,9 +751,59 @@ async def get_health_report(
     }
 
     # ── AI summary (best-effort, never blocks the report) ──────────────
-    report["ai_summary"] = await _get_report_ai_summary(report, user.id)
+    # The PDF worker never renders the summary, so it opts out of the AI call.
+    if include_ai_summary:
+        report["ai_summary"] = await _get_report_ai_summary(report, user.id)
 
     return report
+
+
+def _medication_stats(daily_values: list[float], overall: int | None) -> dict:
+    """Stats for the adherence section; `average` is the dose-weighted total."""
+    stats = _safe_stats(daily_values, "%")
+    if overall is not None and stats["has_data"]:
+        stats["average"] = overall
+    return stats
+
+
+async def get_hydration_summary(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    period: str,
+) -> dict:
+    """Daily water intake totals (ml) for the report window.
+
+    Returns `{"has_data", "days_logged", "average_ml", "total_ml"}`; the
+    average is over logged days only so unlogged days do not read as 0 ml.
+    """
+    period = _normalize_period(period)
+    start = _period_start(period)
+    rows = (
+        await db.execute(
+            select(HealthMetric.recorded_at, HealthMetric.value).where(
+                and_(
+                    HealthMetric.user_id == user_id,
+                    HealthMetric.metric_type == MetricTypeEnum.HYDRATION_ML,
+                    HealthMetric.recorded_at >= start,
+                    HealthMetric.is_deleted.is_(False),
+                )
+            )
+        )
+    ).all()
+    per_day: dict[str, float] = defaultdict(float)
+    for recorded_at, value in rows:
+        if value is None or float(value) <= 0:
+            continue
+        per_day[recorded_at.date().isoformat()] += float(value)
+    if not per_day:
+        return {"has_data": False, "days_logged": 0, "average_ml": 0, "total_ml": 0}
+    total = sum(per_day.values())
+    return {
+        "has_data": True,
+        "days_logged": len(per_day),
+        "average_ml": round(total / len(per_day)),
+        "total_ml": round(total),
+    }
 
 
 _REPORT_SUMMARY_CACHE_TTL = 3600  # 1 hour

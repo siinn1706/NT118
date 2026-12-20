@@ -27,30 +27,39 @@ import vn.uit.healthos.core.designsystem.component.GlassSpinner
 import vn.uit.healthos.core.designsystem.glass.GlassStyle
 import vn.uit.healthos.core.designsystem.glass.liquidGlass
 import vn.uit.healthos.core.designsystem.theme.LocalVitalColors
+import vn.uit.healthos.core.ui.TrustedApiImage
 
-/** Round initial badge standing in for a profile photo; [online] adds the presence dot. Decorative for TalkBack. */
+/** Round profile photo with an initial badge fallback; [online] adds the presence dot. Decorative for TalkBack. */
 @Composable
 internal fun InitialAvatar(
     name: String,
     modifier: Modifier = Modifier,
     size: Dp = 44.dp,
     online: Boolean = false,
+    avatarUrl: String? = null,
 ) {
     val initial = name.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?"
     Box(modifier.size(size).clearAndSetSemantics {}) {
-        Box(
+        TrustedApiImage(
+            url = avatarUrl,
+            contentDescription = null,
             modifier = Modifier
                 .size(size)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primaryContainer),
-            contentAlignment = Alignment.Center,
+                .clip(CircleShape),
         ) {
-            Text(
-                text = initial,
-                style = if (size >= 48.dp) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onPrimaryContainer,
-            )
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = initial,
+                    style = if (size >= 48.dp) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+            }
         }
         if (online) {
             Box(

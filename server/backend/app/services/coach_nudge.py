@@ -20,6 +20,7 @@ from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters import redis_client
+from app.core.rate_limit import _INCR_WITH_WINDOW_TTL_LUA
 from app.models.core import Meal, User
 from app.schemas.coach import (
     CoachActionType,
@@ -35,6 +36,8 @@ from app.services.dashboard_ai_advice import (
     _call_ai_worker_health_advice,
     _disclaimer,
     _sanitize_profile,
+    contains_unsafe_medical_text,
+    normalize_safety_text,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -69,24 +72,33 @@ _ACTION_BY_MOMENT: dict[CoachMoment, CoachActionType] = {
 _URL_RE = re.compile(r"(https?:|www\.|\b[a-z0-9-]+\.(com|vn|net|org|io|app|me|ly)\b)", re.I)
 _EMAIL_RE = re.compile(r"\S+@\S+")
 _PHONE_RE = re.compile(r"\+?\d[\d\s().-]{5,}\d")
+_ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_NUMERIC_RANGE_RE = re.compile(r"^\d{1,3}(?:\.\d{3})+\s*-\s*\d{1,3}(?:\.\d{3})+$")
 
 
 def normalize_text(value: str) -> str:
     """Lower-case, strip diacritics and map đ→d so 'ngung thuoc' matches 'ngừng thuốc'."""
-    decomposed = unicodedata.normalize("NFKD", value.replace("đ", "d").replace("Đ", "D"))
-    stripped = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
-    return " ".join(stripped.lower().split())
+    return normalize_safety_text(value)
 
 
 _NORMALIZED_UNSAFE_MARKERS = tuple(normalize_text(marker) for marker in _UNSAFE_TEXT_MARKERS)
 
 
+def _contains_phone_number(text: str) -> bool:
+    for match in _PHONE_RE.finditer(text):
+        candidate = match.group(0).strip()
+        if _ISO_DATE_RE.fullmatch(candidate) or _NUMERIC_RANGE_RE.fullmatch(candidate):
+            continue
+        if sum(ch.isdigit() for ch in candidate) >= 8:
+            return True
+    return False
+
+
 def is_safe_copy(title: str, body: str) -> bool:
     text = f"{title} {body}"
-    if _URL_RE.search(text) or _EMAIL_RE.search(text) or _PHONE_RE.search(text):
+    if _URL_RE.search(text) or _EMAIL_RE.search(text) or _contains_phone_number(text):
         return False
-    normalized = normalize_text(text)
-    return not any(marker in normalized for marker in _NORMALIZED_UNSAFE_MARKERS)
+    return not contains_unsafe_medical_text(text)
 
 
 def is_valid_copy(title: str, body: str) -> bool:
@@ -206,9 +218,7 @@ async def _llm_budget_allows(user_id: uuid.UUID) -> bool:
         redis = await redis_client.get_redis()
         for window, limit in ((3600, _LLM_HOURLY_MAX), (86400, _LLM_DAILY_MAX)):
             key = f"rate:coach_nudge_llm:{window}:{user_id}"
-            count = int(await redis.incr(key))
-            if count == 1:
-                await redis.expire(key, window)
+            count = int(await redis.eval(_INCR_WITH_WINDOW_TTL_LUA, 1, key, str(window)))
             if count > limit:
                 return False
         return True

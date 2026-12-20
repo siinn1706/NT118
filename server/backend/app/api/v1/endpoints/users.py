@@ -1,9 +1,10 @@
 """Users endpoints."""
+import asyncio
 import uuid
 from datetime import datetime, timezone
 from typing import Optional
 
-from fastapi import APIRouter, Depends, File, Request, UploadFile, status
+from fastapi import APIRouter, Depends, File, Request, Response, UploadFile, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -14,9 +15,16 @@ from redis.asyncio import Redis
 
 from app.adapters.database import get_db
 from app.adapters.redis_client import get_redis
-from app.adapters.storage import upload_file
+from app.adapters.storage import (
+    parse_owned_avatar_object,
+    parse_relative_avatar_proxy_user_id,
+    read_object_with_meta,
+    serialize_avatar_url,
+    upload_file,
+)
 from app.core.config import settings
 from app.core.security import (
+    JWT_BLACKLIST_PREFIX,
     get_current_user,
     get_current_user_for_restore,
     http_bearer,
@@ -38,16 +46,22 @@ from app.schemas.data_export import (
 )
 from app.services import account_deletion as deletion_svc
 from app.services import data_export as export_svc
+from app.services import rbac as rbac_svc
 from app.services.account_deletion import AlreadyPendingDeletion, IdentityCheckFailed
 from app.services.audit import audit
 from app.services.data_export import ExportRateLimited
 from app.services.security_logging import log_resource_access_denied
+from app.services.user_visibility import discoverable_user_clause
 from app.services.otp import (
+    OTP_MAX_ATTEMPTS,
+    clear_otp_attempts,
     decrement_attempts,
     get_latest_active_otp,
-    hash_otp_code,
     mark_otp_consumed,
+    otp_attempt_over_limit,
+    otp_hash_matches,
     redis_getdel_compat,
+    reserve_otp_attempt,
 )
 from app.services.upload_security import (
     UploadTooLargeError,
@@ -95,7 +109,9 @@ def _to_current_user_response(current_user: User) -> CurrentUserResponse:
             email=current_user.email,
             username=current_user.username,
             display_name=current_user.display_name,
-            avatar_url=profile.avatar_url if profile is not None else None,
+            avatar_url=serialize_avatar_url(current_user.id, profile.avatar_url)
+            if profile is not None
+            else None,
             onboarding_status=current_user.onboarding_status,
             onboarding_completed_at=current_user.onboarding_completed_at.isoformat()
             if current_user.onboarding_completed_at
@@ -239,6 +255,19 @@ async def update_current_user_profile(
             setattr(profile, field, contacts)
         elif field == "medical_info":
             setattr(profile, field, _merge_medical_info(profile.medical_info, value))
+        elif field == "avatar_url" and isinstance(value, str):
+            proxy_uid = parse_relative_avatar_proxy_user_id(value)
+            if proxy_uid is not None:
+                if proxy_uid != str(current_user.id):
+                    raise ApiException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        code="INVALID_AVATAR_URL",
+                        message="avatar_url cannot reference another user's avatar.",
+                    )
+                # Preserve the stored MinIO backing URL when the client echoes
+                # back the serialized proxy path on a profile PATCH round-trip.
+                continue
+            setattr(profile, field, value)
         else:
             setattr(profile, field, value)
 
@@ -377,6 +406,78 @@ async def get_data_export_download(
     )
 
 
+@router.get(
+    "/me/export/{request_id}/file",
+    responses={
+        200: {"content": {"application/gzip": {}}, "description": "The export archive bytes."},
+        401: {"model": ErrorResponse},
+        404: {"model": ErrorResponse},
+        410: {"model": ErrorResponse},
+        503: {"model": ErrorResponse},
+    },
+    summary="Stream a completed data export archive through the authenticated API.",
+)
+async def get_data_export_file(
+    request_id: uuid.UUID,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    from app.adapters.storage import is_safe_storage_key
+    from app.models.core import DataExportStatusEnum
+
+    req = await export_svc.get_request(db, current_user.id, request_id)
+    if req is None:
+        await log_resource_access_denied(
+            user_id=current_user.id,
+            module="users",
+            resource_id=str(request_id),
+            http_method="GET",
+            route="/users/me/export/{request_id}/file",
+        )
+        raise ApiException(status_code=status.HTTP_404_NOT_FOUND, code="NOT_FOUND", message="Export request not found.")
+    if req.status != DataExportStatusEnum.COMPLETED.value:
+        raise ApiException(status_code=status.HTTP_404_NOT_FOUND, code="EXPORT_NOT_READY", message="Export is not complete yet.")
+    now = datetime.now(timezone.utc)
+    if req.expires_at is not None and req.expires_at <= now:
+        raise ApiException(status_code=status.HTTP_410_GONE, code="EXPORT_EXPIRED", message="Download link has expired.")
+    if not req.bucket or not req.key or not is_safe_storage_key(req.key):
+        raise ApiException(status_code=status.HTTP_404_NOT_FOUND, code="NOT_FOUND", message="Export archive is missing.")
+
+    try:
+        payload, _ = await asyncio.to_thread(read_object_with_meta, req.bucket, req.key)
+    except FileNotFoundError as exc:
+        raise ApiException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="NOT_FOUND",
+            message="Export archive not found in storage.",
+        ) from exc
+    except RuntimeError as exc:
+        raise ApiException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            code="STORAGE_UNAVAILABLE",
+            message="Export storage is temporarily unavailable.",
+        ) from exc
+
+    await audit(
+        db=db,
+        event_type=AuditEventTypeEnum.DATA_EXPORT_DOWNLOADED,
+        user_id=current_user.id,
+        request=request,
+        details={"request_id": str(req.id), "via": "file_proxy"},
+    )
+    await db.commit()
+    return Response(
+        content=payload,
+        media_type="application/gzip",
+        headers={
+            "Content-Disposition": f'attachment; filename="healthos-export-{req.id}.tar.gz"',
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
 # ─── Account soft delete + restore ───────────────────────────────────────
 
 
@@ -420,16 +521,25 @@ async def soft_delete_account(
     otp_verified = False
     if not user_has_password:
         if body.otp_code:
+            otp_email = current_user.email.strip().lower()
+            # Reserve this attempt before comparing so parallel guesses cannot
+            # all pass a read-only gate.
+            attempt = await reserve_otp_attempt(redis, "delete_account", otp_email)
+            if otp_attempt_over_limit(attempt):
+                raise ApiException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, code="OTP_LOCKED", message="Too many incorrect OTP attempts. Please request a new code.")
             otp_record = await get_latest_active_otp(
-                db=db, email=current_user.email, purpose="delete_account"
+                db=db, email=otp_email, purpose="delete_account"
             )
             if otp_record is None or otp_record.attempts_left <= 0:
                 raise ApiException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, code="OTP_INVALID", message="OTP expired or invalid.")
-            if hash_otp_code(body.otp_code) != otp_record.code_hash:
+            if not otp_hash_matches(otp_record.code_hash, body.otp_code):
                 await decrement_attempts(db, otp_record)
                 await db.commit()
+                if attempt >= OTP_MAX_ATTEMPTS:
+                    raise ApiException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, code="OTP_LOCKED", message="Too many incorrect OTP attempts. Please request a new code.")
                 raise ApiException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, code="OTP_INVALID", message="OTP expired or invalid.")
             await mark_otp_consumed(db, otp_record)
+            await clear_otp_attempts(redis, "delete_account", otp_email)
             otp_verified = True
         else:
             verified_key = f"auth:otp:delete_account_verified:{current_user.email}"
@@ -503,24 +613,67 @@ async def soft_delete_account(
     status_code=status.HTTP_200_OK,
     responses={
         401: {"model": ErrorResponse},
+        403: {"model": ErrorResponse},
         404: {"model": ErrorResponse},
+        503: {"model": ErrorResponse},
     },
     summary="Cancel a pending deletion (restore the account).",
 )
 async def restore_account(
     request: Request,
-    user: User = Depends(get_current_user_for_restore),
+    caller: tuple[User, dict] = Depends(get_current_user_for_restore),
     db: AsyncSession = Depends(get_db),
+    redis: Redis = Depends(get_redis),
 ) -> dict:
+    """Cancel a pending deletion inside the 30-day grace period.
+
+    Authenticated with the ``restore_ticket`` returned in the
+    ``ACCOUNT_PENDING_DELETION`` error of the sign-in flows. The ticket is
+    single-use: its ``jti`` is blacklisted before the restore commits, and the
+    user's token cutoff moves forward so no other outstanding ticket survives.
+    The client signs in again afterwards to obtain a normal session.
+    """
+    user, claims = caller
     if user.deleted_at is None:
         raise ApiException(status_code=status.HTTP_404_NOT_FOUND, code="NOT_PENDING_DELETION", message="Account is not in a deletion state.")
+    now = datetime.now(timezone.utc)
+    purge_at = user.purge_at
+    if purge_at is not None:
+        purge_at_aware = purge_at if purge_at.tzinfo is not None else purge_at.replace(tzinfo=timezone.utc)
+        if purge_at_aware <= now:
+            raise ApiException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                code="ACCOUNT_DELETED",
+                message="The restore window for this account has closed.",
+            )
+
+    jti = str(claims.get("jti") or "")
+    ttl = max(1, int(claims.get("exp", 0) - now.timestamp()))
+    # Burn the ticket atomically: SET NX succeeds for exactly one concurrent
+    # caller, so a ticket can never restore twice.
+    try:
+        burned = await redis.set(f"{JWT_BLACKLIST_PREFIX}{jti}", "1", ex=ttl, nx=True)
+    except Exception as exc:
+        raise ApiException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            code="SERVICE_UNAVAILABLE",
+            message="Service temporarily unavailable. Please try again later.",
+        ) from exc
+    if not burned:
+        raise ApiException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            code="AUTH_TOKEN_REVOKED",
+            message="Token has been revoked.",
+        )
+
     await deletion_svc.restore(db, user)
+    user.tokens_invalidated_at = now
     await audit(
         db=db,
         event_type=AuditEventTypeEnum.ACCOUNT_DELETION_CANCELLED,
         user_id=user.id,
         request=request,
-        details=None,
+        details={"via": claims.get("typ")},
     )
     await db.commit()
     return {"data": {"status": "active"}}
@@ -598,3 +751,73 @@ async def delete_onboarding_draft(
 ) -> None:
     await draft_svc.delete_draft(db, current_user.id)
     await db.commit()
+
+
+@router.get(
+    "/{user_id}/avatar",
+    responses={
+        200: {"content": {"image/jpeg": {}, "image/png": {}, "image/webp": {}}},
+        401: {"model": ErrorResponse},
+        404: {"model": ErrorResponse},
+        503: {"model": ErrorResponse},
+    },
+    summary="Stream a user's stored avatar image through the authenticated API.",
+)
+async def get_user_avatar(
+    user_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    """Serve an uploaded MinIO avatar for self, admins, or discoverable active users."""
+    is_self = current_user.id == user_id
+    is_admin = False
+    if not is_self:
+        is_admin = await rbac_svc.has_role(db, current_user.id, "admin") or await rbac_svc.has_permission(
+            db, current_user.id, "admin.users.read"
+        )
+
+    stmt = select(User).options(selectinload(User.profile)).where(User.id == user_id)
+    if not is_self and not is_admin:
+        stmt = stmt.where(discoverable_user_clause())
+
+    target_user = (await db.execute(stmt)).scalar_one_or_none()
+    if target_user is None or target_user.profile is None:
+        raise ApiException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="AVATAR_NOT_FOUND",
+            message="Avatar not found.",
+        )
+
+    parsed = parse_owned_avatar_object(user_id, target_user.profile.avatar_url)
+    if parsed is None:
+        raise ApiException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="AVATAR_NOT_FOUND",
+            message="Avatar not found.",
+        )
+
+    bucket, key = parsed
+    try:
+        data, content_type = await asyncio.to_thread(read_object_with_meta, bucket, key)
+    except FileNotFoundError as exc:
+        raise ApiException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="AVATAR_NOT_FOUND",
+            message="Avatar object not found.",
+        ) from exc
+    except RuntimeError as exc:
+        raise ApiException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            code="STORAGE_UNAVAILABLE",
+            message="Avatar storage is temporarily unavailable.",
+        ) from exc
+
+    media_type = content_type if content_type in _ALLOWED_AVATAR_TYPES else "application/octet-stream"
+    return Response(
+        content=data,
+        media_type=media_type,
+        headers={
+            "Cache-Control": "private, max-age=86400",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )

@@ -13,6 +13,7 @@ import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import vn.uit.healthos.MainActivity
 import vn.uit.healthos.R
@@ -77,15 +78,16 @@ class DoseAlarmReceiver : BroadcastReceiver() {
         val pendingResult = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
+                if (tokenStore.tokens.first() == null) return@launch
                 val dose = doseCacheDao.getById(occurrenceId)
                 if (dose != null && DoseStatus.of(dose.status).isOpen) {
                     val spec = DoseNotificationPolicy.resolve(
-                        signedIn = tokenStore.current() != null,
+                        signedIn = true,
                         appLockEnabled = preferencesRepository.current().appLockEnabled,
                     )
                     showNotification(context, dose, spec)
                     // The dose that is due now becomes (or stays) the widget's "next dose".
-                    widgetUpdater.update(WidgetKind.NEXT_DOSE)
+                    widgetUpdater.update(WidgetKind.NEXT_DOSE, WidgetKind.SMART_COACH)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -117,7 +119,7 @@ class DoseAlarmReceiver : BroadcastReceiver() {
         val genericTitle = context.getString(R.string.meds_alarm_title)
         val genericBody = context.getString(R.string.meds_alarm_private_body)
         val publicVersion = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_stat_healthos)
             .setContentTitle(genericTitle)
             .setContentText(genericBody)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -134,7 +136,7 @@ class DoseAlarmReceiver : BroadcastReceiver() {
         }
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_stat_healthos)
             .setContentTitle(genericTitle)
             .setContentText(contentText)
             .setPriority(NotificationCompat.PRIORITY_HIGH)

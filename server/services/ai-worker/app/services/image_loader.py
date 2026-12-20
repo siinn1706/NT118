@@ -4,9 +4,11 @@ from __future__ import annotations
 import ipaddress
 import logging
 import socket
+import typing
 from io import BytesIO
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
+import httpcore
 import httpx
 from PIL import Image, UnidentifiedImageError
 
@@ -28,6 +30,10 @@ class ImageLoadError(RuntimeError):
 # ── SSRF helpers ──────────────────────────────────────────────────────────────
 
 def _is_private_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    # `::ffff:a.b.c.d` must be judged as the IPv4 address it reaches, otherwise
+    # e.g. `::ffff:100.64.0.1` slips past the CGNAT check below.
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
     return (
         ip.is_private
         or ip.is_loopback
@@ -53,6 +59,63 @@ def _resolve_safe_ips(host: str, block_private: bool) -> list[str]:
             if _is_private_ip(ip):
                 raise ImageLoadError("Image host resolves to a disallowed network.")
     return ips
+
+
+class _PinnedNetworkBackend(httpcore.SyncBackend):
+    """Connects only to the IPs that passed SSRF validation.
+
+    httpx would otherwise resolve the hostname again at connect time, letting a
+    DNS-rebinding attacker swap in an internal address after validation. The
+    URL keeps its hostname, so the Host header, TLS SNI and certificate
+    hostname verification are unchanged; only the TCP destination is pinned.
+    """
+
+    def __init__(self, host: str, ips: list[str]) -> None:
+        self._host = host.lower()
+        self._ips = list(ips)
+
+    def connect_tcp(
+        self,
+        host: str,
+        port: int,
+        timeout: float | None = None,
+        local_address: str | None = None,
+        socket_options: typing.Iterable[typing.Any] | None = None,
+    ) -> httpcore.NetworkStream:
+        if host.lower() != self._host:
+            raise httpcore.ConnectError("Connection target does not match the validated host.")
+        last_error: Exception | None = None
+        for ip in self._ips:
+            try:
+                return super().connect_tcp(
+                    ip,
+                    port,
+                    timeout=timeout,
+                    local_address=local_address,
+                    socket_options=socket_options,
+                )
+            except (httpcore.ConnectError, httpcore.ConnectTimeout) as exc:
+                last_error = exc
+        raise httpcore.ConnectError("Could not connect to any validated address.") from last_error
+
+
+class _PinnedTransport(httpx.HTTPTransport):
+    """`httpx.HTTPTransport` whose connection pool uses `_PinnedNetworkBackend`.
+
+    httpx 0.28 has no public hook for the network backend, so the pool built by
+    the parent constructor is replaced with an equivalent one (same verified
+    SSL context, no proxy, no retries). The attribute check makes an httpx
+    upgrade that renames the pool fail loudly instead of silently unpinning.
+    """
+
+    def __init__(self, host: str, ips: list[str]) -> None:
+        super().__init__(verify=True, trust_env=False)
+        if not hasattr(self, "_pool"):
+            raise RuntimeError("httpx transport layout changed; cannot pin image host IPs.")
+        self._pool = httpcore.ConnectionPool(
+            ssl_context=httpx.create_ssl_context(verify=True),
+            network_backend=_PinnedNetworkBackend(host, ips),
+        )
 
 
 def _is_trusted_image_host(host_lower: str, port: int | None) -> bool:
@@ -116,20 +179,24 @@ def load_image_from_url(image_url: str, timeout_seconds: float) -> Image.Image:
 
     while True:
         _, host, trusted_private_host = _validate_url(current_url)
-        parsed = urlparse(current_url)
-        raw_host = parsed.hostname or host
 
-        # Skip DNS resolution for literal IPs (already checked in _validate_url)
+        # Literal IPs were already checked in _validate_url; hostnames are
+        # resolved once here and the connection is pinned to those addresses.
         try:
-            ipaddress.ip_address(raw_host)
+            pinned_ips = [str(ipaddress.ip_address(host))]
         except ValueError:
-            _resolve_safe_ips(
-                raw_host,
+            pinned_ips = _resolve_safe_ips(
+                host,
                 settings.ai_block_private_networks and not trusted_private_host,
             )
 
         try:
-            with httpx.Client(timeout=timeout_seconds, follow_redirects=False) as client:
+            with httpx.Client(
+                timeout=timeout_seconds,
+                follow_redirects=False,
+                trust_env=False,
+                transport=_PinnedTransport(host, pinned_ips),
+            ) as client:
                 with client.stream("GET", current_url) as response:
                     if response.is_redirect:
                         if hops >= _MAX_REDIRECTS:
@@ -138,7 +205,9 @@ def load_image_from_url(image_url: str, timeout_seconds: float) -> Image.Image:
                         if not location:
                             raise ImageLoadError("Redirect with no Location header.")
                         logger.debug("Image redirect hop %d to location (redacted)", hops + 1)
-                        current_url = location
+                        # Relative Locations resolve against the current URL;
+                        # the result is re-validated at the top of the loop.
+                        current_url = urljoin(current_url, location)
                         hops += 1
                         continue
 

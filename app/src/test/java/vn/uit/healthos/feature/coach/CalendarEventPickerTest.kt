@@ -22,13 +22,15 @@ class CalendarEventPickerTest {
         assertEquals(EventKind.WORKOUT, signal.kind)
         assertEquals(45, signal.startsInMin)
         assertEquals(60, signal.durationMin)
+        assertEquals(now + min(45), signal.beginMs)
     }
 
-    @Test fun ignoresAllDayDeclinedPastAndFarEvents() {
+    @Test fun ignoresAllDayDeclinedPastTooSoonAndFarEvents() {
         val rows = listOf(
             event(30, allDay = true),
             event(30, declined = true),
             event(-10),
+            event(29, title = "Thi cuối kỳ"),
             event(181),
         )
         assertNull(CalendarEventPicker.pick(rows, now))
@@ -45,8 +47,18 @@ class CalendarEventPickerTest {
         assertEquals(EventKind.EXAM, signal.kind)
     }
 
-    @Test fun anUnknownTitleIsOther() {
-        assertEquals(EventKind.OTHER, CalendarEventPicker.pick(listOf(event(45, title = "Sinh nhật")), now)!!.kind)
-        assertEquals(EventKind.OTHER, CalendarEventPicker.pick(listOf(event(45, title = null)), now)!!.kind)
+    @Test fun otherAndTooSoonEventsAreFilteredAndNeverShadowEligibleEvents() {
+        assertNull(CalendarEventPicker.pick(listOf(event(45, title = "Sinh nhật")), now))
+        assertNull(CalendarEventPicker.pick(listOf(event(45, title = null)), now))
+
+        val rows = listOf(
+            event(15, title = "Họp nhanh"), // < PRE_EVENT_MIN_START (30)
+            event(40, title = "Sinh nhật"), // EventKind.OTHER
+            event(65, title = "Thi cuối kỳ"), // Eligible!
+        )
+        val picked = CalendarEventPicker.pick(rows, now)!!
+        assertEquals(EventKind.EXAM, picked.kind)
+        assertEquals(65, picked.startsInMin)
+        assertEquals(now + min(65), picked.beginMs)
     }
 }

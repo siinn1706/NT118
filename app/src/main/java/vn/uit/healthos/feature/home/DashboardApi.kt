@@ -11,6 +11,7 @@ import retrofit2.Retrofit
 import retrofit2.http.GET
 import retrofit2.http.Query
 import vn.uit.healthos.core.network.DataEnvelope
+import java.time.ZoneId
 import javax.inject.Singleton
 
 @Serializable
@@ -52,18 +53,6 @@ data class DashboardSummaryDto(
 )
 
 @Serializable
-data class DashboardAiAdviceDto(
-    val id: String = "",
-    val status: String = "ready",
-    val category: String = "general",
-    val priority: String = "medium",
-    val title: String = "",
-    val body: String = "",
-    val source: String = "rule",
-    val disclaimer: String = "",
-)
-
-@Serializable
 data class ExerciseSuggestionDto(
     val id: String,
     val type: String = "tip",
@@ -89,36 +78,17 @@ data class ExtendedVitalPointDto(
     @SerialName("weight_kg") val weightKg: Double? = null,
 )
 
-@Serializable
-data class MetricAggregatePointDto(
-    val date: String,
-    @SerialName("avg_value") val avgValue: Double,
-    @SerialName("min_value") val minValue: Double,
-    @SerialName("max_value") val maxValue: Double,
-    val count: Int,
-)
-
 interface DashboardApi {
     @GET("v1/dashboard/summary")
-    suspend fun getSummary(): DataEnvelope<DashboardSummaryDto>
-
-    @GET("v1/dashboard/ai-advice")
-    suspend fun getAiAdvice(
-        @Query("locale") locale: String = "vi",
-        @Query("surface") surface: String = "mobile",
-    ): DataEnvelope<DashboardAiAdviceDto>
+    suspend fun getSummary(
+        @Query("tzid") tzid: String = ZoneId.systemDefault().id,
+    ): DataEnvelope<DashboardSummaryDto>
 
     @GET("v1/dashboard/exercise-suggestions")
     suspend fun getExerciseSuggestions(): DataEnvelope<List<ExerciseSuggestionDto>>
 
     @GET("v1/dashboard/vitals-extended")
     suspend fun getVitalsExtended(@Query("days") days: Int = 7): DataEnvelope<List<ExtendedVitalPointDto>>
-
-    @GET("v1/health-metrics/aggregated")
-    suspend fun getAggregatedMetrics(
-        @Query("metric_type") metricType: String,
-        @Query("period") period: String = "daily",
-    ): DataEnvelope<List<MetricAggregatePointDto>>
 }
 
 @Module

@@ -39,6 +39,12 @@ class _FakeRedis:
     async def expire(self, *_a: Any) -> None:
         return None
 
+    async def eval(self, _script: str, _numkeys: int, key: str, *_args: Any) -> int:
+        if self.fail:
+            raise ConnectionError("redis down")
+        self.counts[key] = self.counts.get(key, 0) + 1
+        return self.counts[key]
+
 
 class _EmptyDb:
     async def execute(self, _stmt: Any):
