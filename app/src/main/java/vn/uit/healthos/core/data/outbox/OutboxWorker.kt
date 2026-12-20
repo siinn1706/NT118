@@ -41,7 +41,9 @@ class OutboxWorker @AssistedInject constructor(
     }
 
     companion object {
-        const val UNIQUE_NAME = "outbox-sync"
+        /** A new name, so runs never queue behind a chain left in backoff by [LEGACY_UNIQUE_NAME]. */
+        const val UNIQUE_NAME = "outbox-run"
+        const val LEGACY_UNIQUE_NAME = "outbox-sync"
         const val RETRY_NAME = "outbox-retry"
         const val KEY_ATTEMPT = "attempt"
         private const val TAG = "OutboxWorker"

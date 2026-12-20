@@ -65,6 +65,7 @@ class HealthOsApp : Application(), Configuration.Provider {
         realtimeSocket.start()
         appLockManager.register()
         // Drain anything left in the outbox from a previous session once the network is available.
+        outboxRepository.retireLegacyWork()
         outboxRepository.scheduleSync()
         // Widgets use updatePeriodMillis=0; this keeps them current across midnight and server refreshes.
         widgetUpdater.schedulePeriodicRefresh()
