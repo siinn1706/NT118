@@ -55,6 +55,15 @@ class _FakeRedis:
     async def ttl(self, key: str):
         return self.ttls.get(key, -1)
 
+    async def incr(self, key: str) -> int:
+        value = int(self.values.get(key, "0")) + 1
+        self.values[key] = str(value)
+        return value
+
+    async def expire(self, key: str, ttl: int) -> bool:
+        self.ttls[key] = ttl
+        return True
+
     async def eval(self, _script: str, _numkeys: int, key: str, ttl_arg: str):
         raw = self.values.get(key)
         if not raw:

@@ -26,8 +26,8 @@ import { Label } from "@/components/ui/label";
  *   2. The Celery worker renders the PDF, uploads it to MinIO, and inserts
  *      a "Report ready" notification — the user is free to navigate away.
  *   3. Clicking the notification (or returning to /dashboard/reports?pdf=…)
- *      hits GET /export-pdf/{id}/download which returns a fresh 5-min
- *      signed URL; the browser opens it in a new tab and downloads the PDF.
+ *      hits GET /export-pdf/{id}/file, which streams the PDF bytes through
+ *      the BFF so the browser never needs to reach object storage directly.
  *
  * The PHI warning + per-section toggles + sensitive-default-off are kept
  * on the dialog itself so the user explicitly opts in before submitting.

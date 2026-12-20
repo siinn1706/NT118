@@ -19,6 +19,8 @@ def _production_base_kwargs() -> dict:
         "smtp_password": "smtp-password",
         "bff_shared_secret": "0123456789abcdef0123456789abcdef",
         "metrics_token": "metrics-token-0123456789abcdef",
+        "app_url": "https://healthos.io.vn",
+        "log_format": "json",
     }
 
 
@@ -96,3 +98,39 @@ def test_production_rejects_wildcard_cors(monkeypatch):
 
     with pytest.raises(ValidationError, match="ALLOWED_ORIGINS"):
         Settings(_env_file=None, **kwargs)
+
+
+@pytest.mark.parametrize(
+    "app_url",
+    [
+        "http://localhost:3000",
+        "http://healthos.io.vn",
+        "https://localhost",
+        "https://127.0.0.1:3000",
+        "https://[::1]",
+        "https://[::ffff:127.0.0.1]",
+        "https://10.0.2.2:3000",
+        "https://user:pass@healthos.io.vn",
+        "healthos.io.vn",
+    ],
+)
+@pytest.mark.parametrize("app_env", ["production", "staging"])
+def test_protected_runtime_rejects_unreachable_or_insecure_app_url(monkeypatch, app_env, app_url):
+    monkeypatch.setenv("APP_ENV", app_env)
+    kwargs = _production_base_kwargs()
+    kwargs["app_url"] = app_url
+
+    with pytest.raises(ValidationError, match="APP_URL"):
+        Settings(_env_file=None, **kwargs)
+
+
+def test_production_accepts_public_https_app_url(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "production")
+    settings = Settings(_env_file=None, **_production_base_kwargs())
+    assert settings.app_url == "https://healthos.io.vn"
+
+
+def test_development_keeps_localhost_app_url_default(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "development")
+    settings = Settings(_env_file=None, bff_shared_secret="")
+    assert settings.app_url == "http://localhost:3000"

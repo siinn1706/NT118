@@ -309,6 +309,12 @@ rate_limit_otp_verify = ip_rate_limiter(
 rate_limit_password_reset = ip_rate_limiter(
     max_requests=5, window_seconds=60, route_key="password_reset"
 )
+# HIBP range proxy — 60 lookups per minute per IP. Each signup/password form
+# only needs a handful; the cap stops the endpoint being used as a free,
+# unauthenticated outbound proxy.
+rate_limit_pwned_check = ip_rate_limiter(
+    max_requests=60, window_seconds=60, route_key="pwned_check"
+)
 
 # Write-path rate limits — user-keyed so shared NAT does not penalise multiple users
 rate_limit_meal_create = user_rate_limiter(

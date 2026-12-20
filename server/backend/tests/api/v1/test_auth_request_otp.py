@@ -58,6 +58,14 @@ class _FakeRedis:
         self.values.pop(key, None)
         return int(existed)
 
+    async def incr(self, key: str) -> int:
+        value = int(self.values.get(key, "0")) + 1
+        self.values[key] = str(value)
+        return value
+
+    async def expire(self, _key: str, _ttl: int) -> bool:
+        return True
+
 
 class _UserResult:
     def __init__(self, value):

@@ -67,10 +67,25 @@ function loadProductionEnv(overrides = {}) {
     EXPO_PUBLIC_WEB_APP_URL: "https://healthos.test",
     EXPO_PUBLIC_MOBILE_OAUTH_REDIRECT_URI: "https://healthos.test/auth/oauth/mobile-callback",
     MOBILE_OAUTH_REDIRECT_URIS: "nt208://auth/oauth/callback,https://healthos.test/auth/oauth/mobile-callback",
-    ANDROID_APP_LINK_PACKAGE_NAME: "com.nt208.healthos",
+    ANDROID_APP_LINK_PACKAGE_NAME: "vn.uit.healthos",
     ANDROID_APP_LINK_SHA256_CERT_FINGERPRINTS: ANDROID_SHA256,
+    APP_URL: "https://healthos.io.vn",
+    TRUST_PROXY: "1",
+    AI_PROXY_BASE_URL: "http://host.docker.internal:20128/v1",
     ...overrides,
   });
+}
+
+// A native-Android production master: no Expo keys and no OAuth providers.
+function loadNativeAndroidProductionEnv(overrides = {}) {
+  const env = loadProductionEnv(overrides);
+  for (const key of Object.keys(env)) {
+    if (key.startsWith("EXPO_PUBLIC_") && !(key in overrides)) env[key] = "";
+  }
+  for (const key of ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET"]) {
+    if (!(key in overrides)) env[key] = "";
+  }
+  return env;
 }
 
 test("parseDotenv handles comments, inline comments, and quoted values", () => {
@@ -111,7 +126,9 @@ test("renderTargets overwrites generated env files deterministically", () => {
 });
 
 test("target aliases expand to the expected render set", () => {
-  assert.deepEqual(resolveTargetNames("workers"), ["ai-worker", "queue-worker", "notification"]);
+  assert.deepEqual(resolveTargetNames("workers"), ["ai-worker", "notification"]);
+  assert.ok(!resolveTargetNames("prod").includes("queue-worker"));
+  assert.throws(() => resolveTargetNames("queue-worker"), /Unknown target "queue-worker"/);
   assert.ok(resolveTargetNames("all").includes("compose-prod"));
 });
 
@@ -299,9 +316,101 @@ test("validateEnv rejects production mobile App Link missing from BFF allowlist"
   });
 
   assert.throws(
-    () => validateEnv(env, resolveTargetNames("prod"), { requireProdValidation: true }),
+    () => validateEnv(env, ["mobile"], { requireProdValidation: true }),
     /MOBILE_OAUTH_REDIRECT_URIS/,
   );
+});
+
+test("prod target validates a native-Android master without Expo keys or OAuth providers", () => {
+  const env = loadNativeAndroidProductionEnv();
+
+  assert.doesNotThrow(() => validateEnv(env, resolveTargetNames("prod"), { requireProdValidation: true }));
+  assert.throws(
+    () => validateEnv(env, ["mobile"], { requireProdValidation: true }),
+    /EXPO_PUBLIC_API_URL/,
+  );
+});
+
+test("Android App Link package defaults to the native app id", () => {
+  const env = loadNativeAndroidProductionEnv();
+  delete env.ANDROID_APP_LINK_PACKAGE_NAME;
+  const [frontend] = renderTargets(env, ["frontend"], makeTempRoot());
+
+  assert.match(frontend.content, /^ANDROID_APP_LINK_PACKAGE_NAME=vn\.uit\.healthos$/m);
+  assert.match(fs.readFileSync(MASTER_EXAMPLE, "utf8"), /^ANDROID_APP_LINK_PACKAGE_NAME=vn\.uit\.healthos$/m);
+});
+
+test("OAuth client secrets are required only for configured providers", () => {
+  const env = loadNativeAndroidProductionEnv({ GOOGLE_CLIENT_ID: "google-client-id.apps.googleusercontent.com" });
+
+  assert.throws(
+    () => validateEnv(env, resolveTargetNames("prod"), { requireProdValidation: true }),
+    /GOOGLE_CLIENT_SECRET/,
+  );
+  assert.doesNotThrow(() =>
+    validateEnv({ ...env, GOOGLE_CLIENT_SECRET: "google-prod-secret" }, resolveTargetNames("prod"), {
+      requireProdValidation: true,
+    }),
+  );
+});
+
+test("validateEnv rejects a production APP_URL that phones cannot open", () => {
+  for (const appUrl of ["http://localhost:3000", "http://healthos.io.vn", "https://127.0.0.1", ""]) {
+    const env = loadProductionEnv({ APP_URL: appUrl });
+    assert.throws(
+      () => validateEnv(env, resolveTargetNames("prod"), { requireProdValidation: true }),
+      /APP_URL/,
+      `APP_URL=${appUrl} should be rejected`,
+    );
+  }
+});
+
+test("validateEnv requires TRUST_PROXY=1 in production", () => {
+  for (const trustProxy of ["0", ""]) {
+    const env = loadProductionEnv({ TRUST_PROXY: trustProxy });
+    assert.throws(
+      () => validateEnv(env, ["frontend"], { requireProdValidation: true }),
+      /TRUST_PROXY must be 1/,
+    );
+  }
+});
+
+test("validateEnv rejects a localhost AI proxy for the ai-worker container", () => {
+  const env = loadProductionEnv({ AI_PROXY_BASE_URL: "http://localhost:20128/v1" });
+
+  assert.throws(
+    () => validateEnv(env, resolveTargetNames("prod"), { requireProdValidation: true }),
+    /AI_PROXY_BASE_URL.*host\.docker\.internal/,
+  );
+  assert.doesNotThrow(() => validateEnv(env, ["frontend"], { requireProdValidation: true }));
+});
+
+test("validateEnv keeps the WS smoke probe isolated and strong", () => {
+  const userId = "3f0c2b7e-8d1a-4c5b-9e6f-0a1b2c3d4e5f";
+  const strongSecret = "s".repeat(16) + "T".repeat(16);
+  const short = loadProductionEnv({ WS_SMOKE_SECRET: "too-short", WS_SMOKE_USER_ID: userId });
+  assert.throws(
+    () => validateEnv(short, ["backend"], { requireProdValidation: true }),
+    /WS_SMOKE_SECRET must be at least 32/,
+  );
+  const noUser = loadProductionEnv({ WS_SMOKE_SECRET: strongSecret, WS_SMOKE_USER_ID: "" });
+  assert.throws(
+    () => validateEnv(noUser, ["backend"], { requireProdValidation: true }),
+    /WS_SMOKE_USER_ID/,
+  );
+  const ok = loadProductionEnv({ WS_SMOKE_SECRET: strongSecret, WS_SMOKE_USER_ID: userId });
+  assert.doesNotThrow(() => validateEnv(ok, ["backend"], { requireProdValidation: true }));
+});
+
+test("compose-prod renders APP_URL and the WS smoke secret for compose substitution", () => {
+  const env = loadProductionEnv({ WS_SMOKE_SECRET: "w".repeat(40) });
+  const [composeProd] = renderTargets(env, ["compose-prod"], makeTempRoot());
+  const [backend] = renderTargets(env, ["backend"], makeTempRoot());
+
+  assert.match(composeProd.content, /^APP_URL=https:\/\/healthos\.io\.vn$/m);
+  assert.match(composeProd.content, /^WS_SMOKE_SECRET=w{40}$/m);
+  assert.match(backend.content, /^WS_SMOKE_SECRET=w{40}$/m);
+  assert.match(backend.content, /^WS_SMOKE_USER_ID=$/m);
 });
 
 test("public env keys must not look like server-side secrets", () => {

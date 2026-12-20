@@ -62,6 +62,25 @@ _PROVIDER_TO_SOURCE: dict[str, WearableSourceEnum] = {
 }
 
 
+# Which Health Connect changes-token (keyed by the record-type names in
+# `_HC_RECORD_TYPES`) covers each stored metric type. When a chunk fails, the
+# tokens of every record type it touched must stay put so the next sync
+# re-pulls those rows. A metric type missing here freezes every token.
+METRIC_TYPE_TO_HC_RECORD_TYPE: dict[str, str] = {
+    "steps": "Steps",
+    "heart_rate": "HeartRate",
+    "sleep_minutes": "SleepSession",
+    "sleep_light": "SleepSession",
+    "sleep_deep": "SleepSession",
+    "sleep_rem": "SleepSession",
+    "sleep_awake": "SleepSession",
+    "weight_kg": "Weight",
+    "blood_pressure_systolic": "BloodPressure",
+    "blood_pressure_diastolic": "BloodPressure",
+    "exercise_session_minutes": "ExerciseSession",
+}
+
+
 @dataclass(frozen=True)
 class _NormalizedRecord:
     """Cleaned-up record ready for the DB. Validation already happened in
@@ -310,6 +329,7 @@ async def _apply_deletions(
     db: AsyncSession,
     user_id: uuid.UUID,
     external_ids: list[str],
+    source: WearableSourceEnum,
 ) -> int:
     """Mark matching rows as soft-deleted. Returns the number of rows
     actually flipped (i.e. excludes the case where HC reports a deletion
@@ -321,7 +341,7 @@ async def _apply_deletions(
         update(HealthMetric)
         .where(
             HealthMetric.user_id == user_id,
-            HealthMetric.source == WearableSourceEnum.HEALTH_CONNECT,
+            HealthMetric.source == source,
             HealthMetric.external_id.in_(external_ids),
             HealthMetric.is_deleted.is_(False),
         )
@@ -348,30 +368,59 @@ async def upsert_batch(
 
     inserted = 0
     updated = 0
+    deleted = 0
     errors: list[HealthIngestErrorRow] = []
+    failed_hc_types: set[str] = set()
+    freeze_all_tokens = False
 
     for i in range(0, len(upserts), _UPSERT_CHUNK):
         chunk = upserts[i : i + _UPSERT_CHUNK]
         try:
-            ins, upd = await _upsert_chunk(db, chunk)
+            # A savepoint per chunk: a failing statement rolls back only this
+            # chunk instead of poisoning the whole transaction.
+            async with db.begin_nested():
+                ins, upd = await _upsert_chunk(db, chunk)
             inserted += ins
             updated += upd
-        except Exception as exc:  # pragma: no cover — defensive
-            # On a chunk failure we record one error per row in the chunk
-            # so the client can decide what to do (typically: drop and
-            # let the next sync re-pull them via the changes-token).
+        except Exception:
+            # One error per row so the client can see what was dropped; the
+            # affected record types keep their old changes-token so the next
+            # sync re-pulls exactly these rows.
             logger.exception("Chunk upsert failed for device %s", device.id)
             errors.extend(
                 HealthIngestErrorRow(external_id=r.external_id, reason="UPSERT_FAILED")
                 for r in chunk
             )
+            for r in chunk:
+                hc_type = METRIC_TYPE_TO_HC_RECORD_TYPE.get(r.metric_type)
+                if hc_type is None:
+                    freeze_all_tokens = True
+                else:
+                    failed_hc_types.add(hc_type)
 
-    deleted = await _apply_deletions(db, user_id, deletion_ids)
+    if deletion_ids:
+        try:
+            async with db.begin_nested():
+                deleted = await _apply_deletions(
+                    db, user_id, deletion_ids, _derived_source(device)
+                )
+        except Exception:
+            # Tombstones carry no record type, so any deletion failure keeps
+            # every token where it was.
+            logger.exception("Deletion apply failed for device %s", device.id)
+            freeze_all_tokens = True
+            errors.extend(
+                HealthIngestErrorRow(external_id=external_id, reason="DELETE_FAILED")
+                for external_id in deletion_ids
+            )
 
     # Persist the new tokens. We treat an empty-string token the same as
     # null so the device can explicitly invalidate state without DELETE.
-    for record_type, token in validate_sync_token_map(batch.next_changes_tokens).items():
-        await _upsert_sync_state_success(db, device.id, record_type, token)
+    if not freeze_all_tokens:
+        for record_type, token in validate_sync_token_map(batch.next_changes_tokens).items():
+            if record_type in failed_hc_types:
+                continue
+            await _upsert_sync_state_success(db, device.id, record_type, token)
 
     skipped = max(0, len(upserts) - inserted - updated)
 

@@ -395,6 +395,49 @@ async def test_generate_exercise_suggestions_parses_json(monkeypatch: pytest.Mon
     assert result[0]["icon"] == "Dumbbell"
 
 
+async def test_generate_exercise_suggestions_reads_json_object_envelope(monkeypatch: pytest.MonkeyPatch) -> None:
+    payloads: list[dict[str, Any]] = []
+
+    async def fake_post(payload: dict[str, Any]) -> dict[str, Any]:
+        payloads.append(payload)
+        return {
+            "choices": [{
+                "message": {
+                    "content": (
+                        '{"suggestions":[{"id":"ai-swim","title":"Bơi","message":"Bơi 20 phút.",'
+                        '"priority":1,"type":"goal","icon":"Heart"},'
+                        '{"id":"ai-yoga","title":"Yoga","message":"Giãn cơ.","priority":2}]}'
+                    ),
+                },
+                "finish_reason": "stop",
+            }],
+        }
+
+    monkeypatch.setattr(llm_proxy_service, "_post_completion", fake_post)
+
+    result = await llm_proxy_service.generate_exercise_suggestions({"steps": 1000}, count=2)
+
+    assert payloads[0]["response_format"] == {"type": "json_object"}
+    assert [item["id"] for item in result] == ["ai-swim", "ai-yoga"]
+    assert result[0]["type"] == "goal"
+    assert len(payloads) == 1
+
+
+async def test_generate_exercise_suggestions_rejects_object_without_list(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def fake_post(payload: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "choices": [{
+                "message": {"content": '{"suggestions": "none"}'},
+                "finish_reason": "stop",
+            }],
+        }
+
+    monkeypatch.setattr(llm_proxy_service, "_post_completion", fake_post)
+
+    with pytest.raises(ValueError):
+        await llm_proxy_service.generate_exercise_suggestions({"steps": 1000}, count=1)
+
+
 async def test_generate_report_summary_returns_text(monkeypatch: pytest.MonkeyPatch) -> None:
     async def fake_post(payload: dict[str, Any]) -> dict[str, Any]:
         return {

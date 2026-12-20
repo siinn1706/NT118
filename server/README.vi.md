@@ -68,7 +68,7 @@
 | Database | PostgreSQL 16 + asyncpg | Dữ liệu bền vững chính của Core |
 | Cache + Queue | Redis 7 + Celery 5 | Cache, rate limit, broker và job bất đồng bộ |
 | Storage | MinIO / S3-compatible | Object storage cho phát triển cục bộ và triển khai kiểu S3 |
-| Workers | AI Worker (8001), Notification (8002), Queue Worker | Queue worker chạy từ backend; profile `queue-worker-service` tùy chọn trong dev |
+| Workers | AI Worker (8001), Notification (8002), Queue Worker | Queue worker chạy từ image backend (dịch vụ `queue-worker` + `queue-beat`) |
 | Infra + Dev | Docker Compose | Điều phối hạ tầng cục bộ |
 | Testing + Quality | Vitest, Playwright, Pytest, Jest | Unit frontend, E2E, backend và mobile test surfaces |
 

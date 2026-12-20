@@ -51,6 +51,10 @@ AI_CONVERSATION_TITLE = "HealthOS AI Assistant"
 _LOGGER = logging.getLogger("healthos.chat")
 
 
+class ChatMessageNotFound(ValueError):
+    """The message does not exist in the given conversation."""
+
+
 # ──────────────────────────────────────────────────────────────────────────────
 # Helper: build DTOs from ORM rows
 # ──────────────────────────────────────────────────────────────────────────────
@@ -939,8 +943,12 @@ async def remove_group_member(
         raise ValueError("Conversation is not a group.")
 
     if target_id == actor_id:
-        # Self-remove = leave
-        return await leave_group(db, conversation_id, actor_id)  # type: ignore[return-value]
+        # Self-remove = leave. Reload by primary key (no deleted_at filter) so
+        # the DTO still builds when the last member leaves and the group is
+        # soft-deleted.
+        await leave_group(db, conversation_id, actor_id)
+        conv = await _reload_conversation(db, conversation_id)
+        return await _build_conversation_dto(db, conv, actor_id)
 
     _require_role(actor, {"owner", "admin"})
 
@@ -1421,7 +1429,7 @@ async def react_to_message(
         )
     )).scalar_one_or_none()
     if msg_check is None:
-        raise ValueError("Message does not belong to this conversation.")
+        raise ChatMessageNotFound("Message does not belong to this conversation.")
 
     result = await db.execute(
         select(MessageReaction).where(
@@ -1435,14 +1443,20 @@ async def react_to_message(
     existing = result.scalar_one_or_none()
     if existing:
         await db.delete(existing)
+        await db.flush()
     else:
-        reaction = MessageReaction(
-            message_id=message_id,
-            user_id=user_id,
-            emoji=emoji,
-        )
-        db.add(reaction)
-    await db.flush()
+        try:
+            async with db.begin_nested():
+                db.add(MessageReaction(
+                    message_id=message_id,
+                    user_id=user_id,
+                    emoji=emoji,
+                ))
+                await db.flush()
+        except IntegrityError:
+            # A concurrent identical tap already inserted this reaction; the
+            # savepoint rollback keeps the outer transaction usable.
+            _LOGGER.info("Duplicate reaction ignored for message %s", message_id)
     return await _load_message_dto(db, message_id, conversation_id)
 
 
@@ -1461,7 +1475,7 @@ async def pin_message(
         )
     )).scalar_one_or_none()
     if msg_check is None:
-        raise ValueError("Message does not belong to this conversation.")
+        raise ChatMessageNotFound("Message does not belong to this conversation.")
 
     # Check if already pinned
     result = await db.execute(
@@ -1475,12 +1489,17 @@ async def pin_message(
     if result.scalar_one_or_none():
         return  # already pinned — idempotent
 
-    db.add(PinnedMessage(
-        conversation_id=conversation_id,
-        message_id=message_id,
-        pinned_by=user_id,
-    ))
-    await db.flush()
+    try:
+        async with db.begin_nested():
+            db.add(PinnedMessage(
+                conversation_id=conversation_id,
+                message_id=message_id,
+                pinned_by=user_id,
+            ))
+            await db.flush()
+    except IntegrityError:
+        # Concurrent pin of the same message — already pinned, stay idempotent.
+        _LOGGER.info("Duplicate pin ignored for message %s", message_id)
 
 
 async def unpin_message(
@@ -1498,7 +1517,7 @@ async def unpin_message(
         )
     )).scalar_one_or_none()
     if msg_check is None:
-        raise ValueError("Message does not belong to this conversation.")
+        raise ChatMessageNotFound("Message does not belong to this conversation.")
 
     await db.execute(
         delete(PinnedMessage).where(

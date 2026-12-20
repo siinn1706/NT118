@@ -76,6 +76,33 @@ def create_ws_ticket(subject: str | Any, expires_seconds: int = 120) -> str:
     )
 
 
+RESTORE_TICKET_TYPE = "restore_ticket"
+RESTORE_TICKET_TTL_MINUTES = 15
+
+
+def create_restore_ticket(user_id: uuid.UUID | str, expires_minutes: int = RESTORE_TICKET_TTL_MINUTES) -> str:
+    """Single-use JWT that only authorizes ``POST /v1/users/me/restore``.
+
+    The ``typ`` claim is not ``access`` so every regular endpoint (which
+    decodes with ``expected_type="access"``) rejects it.
+    """
+    return create_access_token(
+        user_id,
+        expires_delta=timedelta(minutes=expires_minutes),
+        additional_claims={"typ": RESTORE_TICKET_TYPE},
+    )
+
+
+def _issued_before_cutoff(payload: dict, user: User) -> bool:
+    invalidated_at = getattr(user, "tokens_invalidated_at", None)
+    if invalidated_at is None:
+        return False
+    iat_epoch = payload.get("iat")
+    if iat_epoch is None:
+        return False
+    return iat_epoch < _to_epoch(invalidated_at)
+
+
 def decode_access_token(token: str) -> dict:
     """Decode and validate JWT claims.
 
@@ -244,26 +271,35 @@ async def get_current_user_for_restore(
     credentials: HTTPAuthorizationCredentials | None = Depends(http_bearer),
     db: AsyncSession = Depends(get_db),
     redis: Redis = Depends(get_redis),
-) -> User:
-    """Variant of `get_current_user` that ALLOWS pending-deletion users.
+) -> tuple[User, dict]:
+    """Resolve the caller of the restore endpoint, ALLOWING pending-deletion users.
 
-    Used only by the restore endpoint so a user who submitted a deletion
-    request can sign back in (within the grace period) and cancel it.
+    Accepts a ``restore_ticket`` (issued by the auth flows to a soft-deleted
+    account after full credential + MFA verification) or a regular access
+    token. Both must carry a non-revoked ``jti`` and must not predate the
+    user's ``tokens_invalidated_at`` cutoff. Returns the user together with the
+    decoded claims so the endpoint can burn the ticket after use.
     """
     if credentials is None or credentials.scheme.lower() != "bearer":
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail={"code": "AUTH_REQUIRED", "message": "Authentication required."},
         )
+    invalid = HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail={"code": "AUTH_INVALID_TOKEN", "message": "Invalid or expired token."},
+    )
     try:
-        payload = decode_token_with_type(credentials.credentials, expected_type="access")
+        payload = decode_access_token(credentials.credentials)
     except JWTError:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail={"code": "AUTH_INVALID_TOKEN", "message": "Invalid or expired token."},
-        )
+        raise invalid
+    token_type = payload.get("typ")
+    if token_type not in {RESTORE_TICKET_TYPE, "access"}:
+        raise invalid
     jti = payload.get("jti")
-    if jti and await redis.exists(f"{JWT_BLACKLIST_PREFIX}{jti}"):
+    if not jti:
+        raise invalid
+    if await redis.exists(f"{JWT_BLACKLIST_PREFIX}{jti}"):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail={"code": "AUTH_TOKEN_REVOKED", "message": "Token has been revoked."},
@@ -292,7 +328,15 @@ async def get_current_user_for_restore(
         )
     if is_active_ban(user):
         raise _account_banned_exception(user)
-    return user
+    if _issued_before_cutoff(payload, user):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={
+                "code": "AUTH_TOKEN_REVOKED",
+                "message": "Session was revoked. Please sign in again.",
+            },
+        )
+    return user, payload
 
 
 async def revoke_token(token: str, redis: Redis) -> None:

@@ -353,7 +353,25 @@ async def websocket_endpoint(ws: WebSocket) -> None:
                 })
                 continue
 
-            # Delegate all event handling to the chat router module
+            # Handshake and heartbeat frames never touch the database, so they are
+            # answered before a session is opened: they keep working when Postgres
+            # is slow or unreachable and do not take a pool slot per heartbeat.
+            if event_type == "client:hello":
+                await manager.send_to_ws(ws, {
+                    "event": "server:hello",
+                    "payload": {
+                        "serverTime": ts_now(),
+                        "heartbeatIntervalMs": manager.HEARTBEAT_INTERVAL * 1000,
+                        "userId": user_id_str,
+                    },
+                    "timestamp": ts_now(),
+                })
+                continue
+            if event_type == "pong":
+                manager.record_pong(ws)
+                continue
+
+            # Delegate all other event handling to the chat router module
             async with AsyncSessionLocal() as db:
                 await handle_ws_event(
                     ws=ws,

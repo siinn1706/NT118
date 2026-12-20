@@ -1327,7 +1327,12 @@ async def test_soft_delete_account_normalizes_mixed_case_oauth_email_for_otp_loo
         credentials=None,
         current_user=oauth_user,
         db=SimpleNamespace(commit=AsyncMock()),
-        redis=SimpleNamespace(),
+        redis=SimpleNamespace(
+            get=AsyncMock(return_value=None),
+            delete=AsyncMock(return_value=0),
+            incr=AsyncMock(return_value=1),
+            expire=AsyncMock(return_value=True),
+        ),
     )
 
     assert lookup_emails == ["alice.oauth@example.com"]

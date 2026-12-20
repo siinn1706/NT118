@@ -555,21 +555,23 @@ Nguyên tắc bắt buộc:
 """
 
 _EXERCISE_JSON_SCHEMA = """\
-Trả về JSON array thuần theo schema:
-[
-  {{
-    "id": "string kebab-case",
-    "type": "warning | tip | goal | success",
-    "icon": "Dumbbell | Flame | Heart | Footprints | Moon | Zap | Target | CheckCircle | Lightbulb",
-    "title": "Tiêu đề ngắn",
-    "message": "Mô tả cụ thể 2-3 câu",
-    "priority": 1,
-    "duration_minutes": 30,
-    "intensity": "low | medium | high",
-    "category": "cardio | strength | flexibility | balance"
-  }}
-]
-Trả về tối đa {count} phần tử, sắp xếp theo priority tăng dần.
+Trả về một JSON object thuần theo schema:
+{{
+  "suggestions": [
+    {{
+      "id": "string kebab-case",
+      "type": "warning | tip | goal | success",
+      "icon": "Dumbbell | Flame | Heart | Footprints | Moon | Zap | Target | CheckCircle | Lightbulb",
+      "title": "Tiêu đề ngắn",
+      "message": "Mô tả cụ thể 2-3 câu",
+      "priority": 1,
+      "duration_minutes": 30,
+      "intensity": "low | medium | high",
+      "category": "cardio | strength | flexibility | balance"
+    }}
+  ]
+}}
+Mảng "suggestions" có tối đa {count} phần tử, sắp xếp theo priority tăng dần.
 """
 
 
@@ -683,13 +685,17 @@ async def generate_exercise_suggestions(
         user_message=(
             f"Dữ liệu sức khoẻ từ database người dùng (locale={locale}):\n{ctx_json}\n\n"
             f"Yêu cầu output:\n{_EXERCISE_JSON_SCHEMA.format(count=count)}\n\n"
-            "Chỉ trả về JSON array thuần, bắt đầu bằng [ và kết thúc bằng ]."
+            'Chỉ trả về JSON object thuần dạng {"suggestions": [...]}.'
         ),
         temperature=0.4,
         max_tokens=1024,
     )
+    # `complete_json` requests `response_format=json_object`, so compliant
+    # providers return an object; a bare array is still accepted.
+    if isinstance(suggestions, dict) and isinstance(suggestions.get("suggestions"), list):
+        suggestions = suggestions["suggestions"]
     if not isinstance(suggestions, list):
-        raise ValueError(f"Expected JSON array, got: {type(suggestions)}")
+        raise ValueError(f"Expected a suggestions list, got: {type(suggestions)}")
 
     valid = []
     allowed_types = {"warning", "tip", "goal", "success"}
