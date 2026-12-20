@@ -1273,3 +1273,107 @@ describe("coreProxy error normalization, contract, and timeout", () => {
     expect(hdrs["X-Forwarded-For"]).toBe("203.0.113.55");
   });
 });
+
+describe("BFF /file stream routes", () => {
+  let fetchMock: ReturnType<typeof vi.fn>;
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  beforeEach(() => {
+    vi.resetModules();
+    cookiesMock.mockReset();
+    fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    process.env.CORE_API_URL = "http://core.example";
+  });
+
+  const cases = [
+    {
+      name: "PDF report",
+      load: () => import("@/app/api/v1/reports/export-pdf/[requestId]/file/route"),
+      params: { requestId: "req-1" },
+      url: "http://localhost/api/v1/reports/export-pdf/req-1/file",
+      core: "http://core.example/v1/reports/export-pdf/req-1/file",
+      contentType: "application/pdf",
+    },
+    {
+      name: "data export archive",
+      load: () => import("@/app/api/v1/users/me/export/[requestId]/file/route"),
+      params: { requestId: "exp-1" },
+      url: "http://localhost/api/v1/users/me/export/exp-1/file",
+      core: "http://core.example/v1/users/me/export/exp-1/file",
+      contentType: "application/gzip",
+    },
+    {
+      name: "appointment asset",
+      load: () => import("@/app/api/v1/appointments/[id]/assets/[assetId]/file/route"),
+      params: { id: "apt-1", assetId: "asset-1" },
+      url: "http://localhost/api/v1/appointments/apt-1/assets/asset-1/file",
+      core: "http://core.example/v1/appointments/apt-1/assets/asset-1/file",
+      contentType: "image/png",
+    },
+    {
+      name: "prescription asset",
+      load: () => import("@/app/api/v1/appointments/[id]/prescription/assets/[assetId]/file/route"),
+      params: { id: "apt-1", assetId: "rx-1" },
+      url: "http://localhost/api/v1/appointments/apt-1/prescription/assets/rx-1/file",
+      core: "http://core.example/v1/appointments/apt-1/prescription/assets/rx-1/file",
+      contentType: "application/pdf",
+    },
+  ] as const;
+
+  for (const c of cases) {
+    it(`streams ${c.name} bytes with nosniff and no JSON content type`, async () => {
+      setCookieStore({ [SESSION_COOKIE_NAME]: "file-access" });
+      const bytes = new Uint8Array([1, 2, 3, 4]);
+      fetchMock.mockResolvedValue(
+        new Response(bytes, {
+          status: 200,
+          headers: {
+            "content-type": c.contentType,
+            "content-disposition": 'attachment; filename="x.bin"',
+            "x-content-type-options": "nosniff",
+            "x-internal-debug": "drop-me",
+          },
+        }),
+      );
+
+      const route = await c.load();
+      const res = await route.GET(
+        new NextRequest(c.url, { method: "GET", headers: { host: "localhost", origin: "http://localhost" } }),
+        { params: Promise.resolve(c.params) } as never,
+      );
+
+      expect(res.status).toBe(200);
+      expect(new Uint8Array(await res.arrayBuffer())).toEqual(bytes);
+      expect(res.headers.get("content-type")).toBe(c.contentType);
+      expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+      expect(res.headers.get("content-disposition")).toBe('attachment; filename="x.bin"');
+      expect(res.headers.get("x-internal-debug")).toBeNull();
+      const [calledUrl, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      expect(calledUrl).toBe(c.core);
+      const hdrs = init.headers as Record<string, string>;
+      expect(hdrs.Authorization).toBe("Bearer file-access");
+      expect(hdrs["Content-Type"]).toBeUndefined();
+    });
+  }
+
+  it("adds nosniff even when Core omits it", async () => {
+    setCookieStore({ [SESSION_COOKIE_NAME]: "file-access" });
+    fetchMock.mockResolvedValue(
+      new Response(new Uint8Array([1]), { status: 200, headers: { "content-type": "image/png" } }),
+    );
+    const route = await import("@/app/api/v1/appointments/[id]/assets/[assetId]/file/route");
+    const res = await route.GET(
+      new NextRequest("http://localhost/api/v1/appointments/a/assets/b/file", {
+        method: "GET",
+        headers: { host: "localhost", origin: "http://localhost" },
+      }),
+      { params: Promise.resolve({ id: "a", assetId: "b" }) },
+    );
+    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+  });
+});

@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.database import get_db
-from app.core.rate_limit import rate_limit_user_lookup
+from app.core.rate_limit import rate_limit_conversation_create, rate_limit_user_lookup
 from app.core.security import get_current_user
 from app.models.core import User
 from app.schemas.chat import (
@@ -38,6 +38,13 @@ from app.services import chat as chat_svc
 from app.ws.handlers import manager as ws_manager
 
 router = APIRouter(prefix="/chat", tags=["Chat REST"])
+
+
+def _message_action_error(exc: Exception) -> HTTPException:
+    """Not-found stays 404; membership/permission failures are 403."""
+    if isinstance(exc, chat_svc.ChatMessageNotFound):
+        return _err(404, "CHAT_MESSAGE_NOT_FOUND", str(exc))
+    return _err(403, "CHAT_FORBIDDEN", str(exc))
 
 
 def _err(status_code: int, code: str, msg: str) -> HTTPException:
@@ -70,6 +77,7 @@ async def _notify_conversation(
     response_model=ConversationResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Create or get a direct conversation",
+    dependencies=[Depends(rate_limit_conversation_create)],
 )
 async def create_direct_conversation(
     body: CreateDirectConversationBody,
@@ -108,6 +116,8 @@ async def list_conversations(
 ) -> ConversationListResponse:
     presence_map = ws_manager.get_presence_map()
     convs = await chat_svc.get_conversations(db, current_user.id, presence_map)
+    # Listing can lazily create the AI assistant conversation; persist it.
+    await db.commit()
     return ConversationListResponse(data=convs, total=len(convs))
 
 
@@ -306,8 +316,8 @@ async def react_to_message(
         msg = await chat_svc.react_to_message(
             db, message_id, conversation_id, current_user.id, body.emoji
         )
-    except ValueError as exc:
-        raise _err(403, "CHAT_FORBIDDEN", str(exc))
+    except (ValueError, PermissionError) as exc:
+        raise _message_action_error(exc)
 
     await db.commit()
     await _notify_conversation(
@@ -377,8 +387,8 @@ async def pin_message(
 ) -> None:
     try:
         await chat_svc.pin_message(db, message_id, conversation_id, current_user.id)
-    except ValueError as exc:
-        raise _err(400, "CHAT_ERROR", str(exc))
+    except (ValueError, PermissionError) as exc:
+        raise _message_action_error(exc)
     await db.commit()
 
 
@@ -395,8 +405,8 @@ async def unpin_message(
 ) -> None:
     try:
         await chat_svc.unpin_message(db, message_id, conversation_id, current_user.id)
-    except ValueError as exc:
-        raise _err(400, "CHAT_ERROR", str(exc))
+    except (ValueError, PermissionError) as exc:
+        raise _message_action_error(exc)
     await db.commit()
 
 

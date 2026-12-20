@@ -26,6 +26,12 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import {
+  closePendingTab,
+  openPendingTab,
+  saveResponseAsFile,
+  showResponseInTab,
+} from "@/lib/download-file";
 import { ImportFromAppointmentDialog } from "@/components/dashboard/medications/ImportFromAppointmentDialog";
 import type { Prescription } from "@/types/api";
 
@@ -296,32 +302,27 @@ function AttachmentsPanel({
     }
   };
 
-  const openSignedUrl = async (asset: PrescriptionAsset, asDownload: boolean) => {
+  const openAssetFile = async (asset: PrescriptionAsset, asDownload: boolean) => {
+    const fallbackName = asset.original_filename ?? "prescription";
+    // Open the preview tab before the first await, while the click still
+    // counts as a user gesture for the popup blocker.
+    const tab = asDownload ? null : openPendingTab();
     try {
       const res = await fetch(
-        `/api/v1/appointments/${encodeURIComponent(appointmentId)}/prescription/assets/${asset.id}/url`,
+        `/api/v1/appointments/${encodeURIComponent(appointmentId)}/prescription/assets/${encodeURIComponent(asset.id)}/file`,
       );
       if (!res.ok) {
-        toast.error(t("urlError"));
-        return;
-      }
-      const json = await res.json().catch(() => null);
-      const url: string | undefined = json?.data?.url;
-      if (!url) {
+        closePendingTab(tab);
         toast.error(t("urlError"));
         return;
       }
       if (asDownload) {
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = asset.original_filename ?? "prescription";
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
+        await saveResponseAsFile(res, fallbackName);
       } else {
-        window.open(url, "_blank", "noopener,noreferrer");
+        await showResponseInTab(res, tab, fallbackName);
       }
     } catch {
+      closePendingTab(tab);
       toast.error(t("urlError"));
     }
   };
@@ -403,7 +404,7 @@ function AttachmentsPanel({
                 size="icon-sm"
                 variant="ghost"
                 aria-label={t("view")}
-                onClick={() => openSignedUrl(asset, false)}
+                onClick={() => openAssetFile(asset, false)}
               >
                 <Eye className="size-4" aria-hidden />
               </Button>
@@ -412,7 +413,7 @@ function AttachmentsPanel({
                 size="icon-sm"
                 variant="ghost"
                 aria-label={t("download")}
-                onClick={() => openSignedUrl(asset, true)}
+                onClick={() => openAssetFile(asset, true)}
               >
                 <Download className="size-4" aria-hidden />
               </Button>

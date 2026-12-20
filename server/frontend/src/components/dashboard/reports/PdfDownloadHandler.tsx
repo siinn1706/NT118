@@ -4,14 +4,15 @@ import * as React from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
+import { saveResponseAsFile } from "@/lib/download-file";
 
 /**
- * Hooks `?pdf=<request_id>` in the URL into the signed-download flow.
+ * Hooks `?pdf=<request_id>` in the URL into the PDF download flow.
  *
  * Triggered when the user clicks the "Your PDF report is ready" notification
- * (deep-link `/dashboard/reports?pdf=<id>`). Hits the BFF's signed-URL
- * endpoint and opens the resulting URL in a new tab so the browser handles
- * the actual download. Renders nothing.
+ * (deep-link `/dashboard/reports?pdf=<id>`). Streams the PDF through the BFF
+ * `/file` route (object storage is not reachable from the browser behind the
+ * public tunnel) and saves it. Renders nothing.
  *
  * After triggering the download or surfacing an error, scrub `?pdf=` from the
  * URL so a refresh doesn't re-fire the effect.
@@ -36,7 +37,7 @@ export function PdfDownloadHandler() {
     void (async () => {
       try {
         const res = await fetch(
-          `/api/v1/reports/export-pdf/${encodeURIComponent(id)}/download`,
+          `/api/v1/reports/export-pdf/${encodeURIComponent(id)}/file`,
         );
         if (cancelled) return;
         if (res.status === 410) {
@@ -44,9 +45,7 @@ export function PdfDownloadHandler() {
         } else if (!res.ok) {
           toast.error(t("exportPdfDownloadFailed"));
         } else {
-          const json = await res.json().catch(() => null);
-          const url: string | undefined = json?.data?.url;
-          if (url) window.open(url, "_blank", "noopener,noreferrer");
+          await saveResponseAsFile(res, `healthos-report-${id}.pdf`);
         }
       } catch {
         toast.error(t("exportPdfDownloadFailed"));

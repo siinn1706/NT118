@@ -2,7 +2,7 @@
 # HealthOS - Master Env Render Script (Unix/macOS/Linux/WSL)
 # Renders generated service .env files from infra/env/.env.master.
 # This overwrites generated env files by design; edit the master file instead.
-# Usage: bash infra/scripts/sync-env.sh [--target all|dev|prod|workers|backend|frontend|ai-worker|queue-worker|notification|compose-dev|compose-prod|mobile]
+# Usage: bash infra/scripts/sync-env.sh [--target all|dev|prod|workers|backend|frontend|ai-worker|notification|compose-dev|compose-prod|mobile]
 
 set -euo pipefail
 

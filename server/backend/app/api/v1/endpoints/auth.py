@@ -7,6 +7,7 @@ import logging
 import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
+from typing import NoReturn
 
 from fastapi import APIRouter, Depends, Request, status
 from fastapi.responses import PlainTextResponse
@@ -20,7 +21,13 @@ from app.adapters.database import get_db
 from app.adapters.email_client import send_otp_email
 from app.adapters.redis_client import get_redis
 from app.adapters.storage import serialize_avatar_url
-from app.core.security import create_ws_ticket, get_current_user, http_bearer, revoke_token
+from app.core.security import (
+    create_restore_ticket,
+    create_ws_ticket,
+    get_current_user,
+    http_bearer,
+    revoke_token,
+)
 from app.core.rate_limit import (
     client_ip,
     rate_limit_availability,
@@ -29,6 +36,7 @@ from app.core.rate_limit import (
     rate_limit_otp_request,
     rate_limit_otp_verify,
     rate_limit_password_reset,
+    rate_limit_pwned_check,
 )
 from app.core.config import settings
 from app.exceptions import (
@@ -77,10 +85,14 @@ from app.services.otp import (
     cleanup_expired_otps,
     create_otp_audit_record,
     decrement_attempts,
+    clear_otp_attempts,
     get_latest_active_otp,
     mark_otp_consumed,
+    otp_attempt_over_limit,
     otp_expiry_time,
+    otp_hash_matches,
     redis_getdel_compat,
+    reserve_otp_attempt,
 )
 from app.services.auth import (
     UserBanned,
@@ -190,13 +202,60 @@ def _raise_if_account_banned(user: User) -> None:
     )
 
 
+def _restore_window_closed(user: User) -> bool:
+    purge_at = user.purge_at
+    if purge_at is None:
+        return False
+    if purge_at.tzinfo is None:
+        purge_at = purge_at.replace(tzinfo=timezone.utc)
+    return purge_at <= datetime.now(timezone.utc)
+
+
+async def _raise_pending_deletion(db: AsyncSession, user: User, *, mfa_passed: bool) -> NoReturn:
+    """Refuse a session for a soft-deleted account, handing out a restore ticket.
+
+    Called only after the caller fully proved identity (password, OTP, OAuth or
+    reset ticket). Work already done for that proof (consumed OTP, consumed MFA
+    recovery code, a new password from the reset flow) is committed first so a
+    pending-deletion user does not lose it to the request rollback. A
+    ``restore_ticket`` is only minted once MFA is satisfied: MFA accounts get it
+    from ``/login/mfa``; flows that cannot run the MFA challenge get
+    ``restore_requires_mfa`` instead.
+    """
+    await db.commit()
+    if _restore_window_closed(user):
+        raise ApiException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            code="ACCOUNT_DELETED",
+            message="This account was deleted and can no longer be restored.",
+        )
+    details: dict[str, object] = {
+        "user_id": str(user.id),
+        "purge_at": user.purge_at.isoformat() if user.purge_at else None,
+    }
+    if mfa_passed or not getattr(user, "mfa_enabled", False):
+        details["restore_ticket"] = create_restore_ticket(user.id)
+    else:
+        details["restore_requires_mfa"] = True
+    log_event("auth", "session_refused", "account_pending_deletion", user_id=str(user.id))
+    raise ApiException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        code="ACCOUNT_PENDING_DELETION",
+        message="Your account is pending deletion. Restore it to continue.",
+        details=details,
+    )
+
+
 async def _issue_auth_token(
     *,
     db: AsyncSession,
     user: User,
     request: Request | None,
+    mfa_passed: bool = False,
 ) -> AuthToken:
     _raise_if_account_banned(user)
+    if getattr(user, "deleted_at", None) is not None:
+        await _raise_pending_deletion(db, user, mfa_passed=mfa_passed)
     access_token = create_user_access_token(user)
     refresh_token = await issue_refresh_token(
         db,
@@ -377,19 +436,9 @@ async def login_with_password(
 
     _raise_if_account_banned(user)
 
-    # B7 review P0-3 — soft-deleted users get a typed 403 with the restore
-    # link instead of a fresh JWT they can't use.
-    if user.deleted_at is not None:
-        raise ApiException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            code="ACCOUNT_PENDING_DELETION",
-            message="Your account is pending deletion. Restore it to continue.",
-            details={
-                "user_id": str(user.id),
-                "purge_at": user.purge_at.isoformat() if user.purge_at else None,
-            },
-        )
-
+    # Soft-deleted accounts never receive a session: `_issue_auth_token`
+    # answers 403 ACCOUNT_PENDING_DELETION with a restore ticket, and MFA
+    # accounts only reach it after `/login/mfa` succeeds.
     if user.mfa_enabled:
         return await _mfa_challenge_or_token(
             db=db,
@@ -530,6 +579,9 @@ async def login_with_mfa(
         user_agent=request.headers.get("user-agent"),
         details={"method": method, "context": "password_reset" if pending_password_hash else "login"},
     )
+    # A pending-deletion account is refused here (403 with a restore ticket),
+    # so LOGIN_SUCCESS is recorded only once a session was actually issued.
+    token = await _issue_auth_token(db=db, user=user, request=request, mfa_passed=True)
     await log_security_event(
         db,
         AuditEventTypeEnum.LOGIN_SUCCESS,
@@ -538,7 +590,6 @@ async def login_with_mfa(
         user_agent=request.headers.get("user-agent"),
         details={"mfa_method": method},
     )
-    token = await _issue_auth_token(db=db, user=user, request=request)
     await db.commit()
     return AuthTokenResponse(data=token)
 
@@ -715,15 +766,8 @@ async def _resolve_oauth_user_for_token_exchange(body: OAuthProfile, db: AsyncSe
     except UserPendingDeletion as exc:
         await db.rollback()
         log_event("auth.oauth", "token_exchange", "account_pending_deletion", provider=body.provider)
-        raise ApiException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            code="ACCOUNT_PENDING_DELETION",
-            message="Your account is pending deletion. Restore it to continue.",
-            details={
-                "user_id": str(exc.user_id),
-                "purge_at": exc.purge_at.isoformat() if exc.purge_at else None,
-            },
-        ) from exc
+        await _raise_pending_deletion_for_id(db, exc.user_id)
+        raise  # unreachable: the helper always raises
     except UserBanned as exc:
         await db.rollback()
         log_event("auth.oauth", "token_exchange", "account_banned", provider=body.provider)
@@ -736,6 +780,15 @@ async def _resolve_oauth_user_for_token_exchange(body: OAuthProfile, db: AsyncSe
                 "banned_until": exc.banned_until.isoformat() if exc.banned_until else None,
             },
         ) from exc
+
+
+async def _raise_pending_deletion_for_id(db: AsyncSession, user_id: uuid.UUID) -> NoReturn:
+    user = (
+        await db.execute(select(User).where(User.id == user_id))
+    ).scalar_one_or_none()
+    if user is None:
+        raise UnauthorizedException(code="AUTH_NOT_FOUND", message="User not found.")
+    await _raise_pending_deletion(db, user, mfa_passed=False)
 
 
 def _mobile_oauth_handoff_key(code: str) -> str:
@@ -864,15 +917,7 @@ async def redeem_mobile_oauth_handoff(
     if user is None:
         raise _invalid_mobile_oauth_handoff()
     if user.deleted_at is not None:
-        raise ApiException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            code="ACCOUNT_PENDING_DELETION",
-            message="Your account is pending deletion. Restore it to continue.",
-            details={
-                "user_id": str(user.id),
-                "purge_at": user.purge_at.isoformat() if user.purge_at else None,
-            },
-        )
+        await _raise_pending_deletion(db, user, mfa_passed=False)
 
     token = await _issue_auth_token(db=db, user=user, request=request)
     await db.commit()
@@ -1139,6 +1184,7 @@ async def request_email_otp(
     # OTP TTL: 5 minutes (300 s).  Cooldown: 60 s.
     await redis.setex(otp_key, expires_in_seconds, hashed_code)
     await redis.setex(cooldown_key, 60, "1")
+    await clear_otp_attempts(redis, body.purpose, body.email)
 
     email_sent = False
     if _should_skip_otp_email_delivery_for_dev():
@@ -1220,9 +1266,12 @@ async def verify_email_otp(
       The caller must then call POST /auth/reset-password within 5 minutes.
     """
     key = f"auth:otp:{body.purpose}:{body.email}"
-    from app.services.otp import hash_otp_code as _hash_otp
     otp_record = await get_latest_active_otp(db, body.email, body.purpose)
-    if otp_record is not None and otp_record.attempts_left <= 0:
+    locked = otp_record is not None and otp_record.attempts_left <= 0
+    # Reserve this attempt before reading or comparing the code so parallel
+    # guesses cannot all pass a read-only gate.
+    attempt = 0 if locked else await reserve_otp_attempt(redis, body.purpose, body.email)
+    if locked or otp_attempt_over_limit(attempt):
         await redis.delete(key)
         raise ApiException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -1239,9 +1288,9 @@ async def verify_email_otp(
             message="OTP has expired. Please request a new code.",
         )
 
-    submitted_hash = _hash_otp(body.code)
-    if stored_hash != submitted_hash:
-        remaining_attempts = None
+    if not otp_hash_matches(stored_hash, body.code):
+        if attempt >= OTP_MAX_ATTEMPTS:
+            await redis.delete(key)
         if otp_record is not None:
             remaining_attempts = await decrement_attempts(db, otp_record)
             await db.commit()
@@ -1266,6 +1315,7 @@ async def verify_email_otp(
         )
     if otp_record is not None:
         await mark_otp_consumed(db, otp_record)
+    await clear_otp_attempts(redis, body.purpose, body.email)
 
     # ── reset_password: verify only — issue single-use reset ticket ─────────
     if body.purpose == "reset_password":
@@ -1385,6 +1435,10 @@ async def verify_email_otp(
         )
 
         user = result.scalar_one()
+    except UserPendingDeletion as exc:
+        await db.rollback()
+        await _raise_pending_deletion_for_id(db, exc.user_id)
+        raise  # unreachable: the helper always raises
     except UserBanned as exc:
         await db.rollback()
         raise ApiException(
@@ -1555,10 +1609,14 @@ async def check_password_breach_endpoint() -> None:
     responses={
         200: {"content": {"text/plain": {}}},
         400: {"model": ErrorResponse},
+        429: {"model": ErrorResponse},
         502: {"model": ErrorResponse},
     },
 )
-async def check_password_breach_range_endpoint(prefix: str) -> PlainTextResponse:
+async def check_password_breach_range_endpoint(
+    prefix: str,
+    _rate: None = Depends(rate_limit_pwned_check),
+) -> PlainTextResponse:
     """
     Proxy to the HaveIBeenPwned range API for client-side k-anonymity.
 

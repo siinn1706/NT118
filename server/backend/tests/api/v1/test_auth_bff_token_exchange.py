@@ -95,6 +95,7 @@ def _production_required_kwargs(*, app_env: str, bff_shared_secret: str):
         "smtp_user": "mailer",
         "smtp_password": "mailer-password",
         "metrics_token": "metrics-token-0123456789abcdef",
+        "app_url": "https://healthos.example",
     }
 
 
@@ -427,6 +428,7 @@ async def test_mobile_oauth_handoff_rejects_pending_deletion_before_token_issue(
 
     assert exc_info.value.status_code == 403
     assert exc_info.value.detail["code"] == "ACCOUNT_PENDING_DELETION"
+    assert exc_info.value.detail["details"]["restore_ticket"]
 
 
 @pytest.mark.parametrize("app_env", ["production", "staging"])

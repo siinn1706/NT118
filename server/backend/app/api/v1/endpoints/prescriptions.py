@@ -10,15 +10,16 @@ the list response; they are also never logged.
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Request, UploadFile, status
+from fastapi import APIRouter, Depends, File, Request, Response, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.database import get_db
-from app.adapters.storage import DEFAULT_GET_EXPIRY_S
+from app.adapters.storage import DEFAULT_GET_EXPIRY_S, is_safe_storage_key, read_object_with_meta
 from app.core.security import get_current_user
 from app.exceptions import ApiException
 from app.models.audit import AuditEventTypeEnum
@@ -35,9 +36,11 @@ from app.services import prescription_assets as asset_svc
 from app.services.audit import audit
 from app.services.prescription_assets import AssetMimeNotAllowed, AssetTooLargeError
 from app.services.upload_security import (
+    INLINE_SAFE_DOCUMENT_MIME_TYPES,
     UploadTooLargeError,
     detect_prescription_mime,
     read_upload_bounded,
+    stored_file_response_headers,
 )
 from app.services.security_logging import log_resource_access_denied
 
@@ -196,6 +199,77 @@ async def get_prescription_asset_url(
             original_filename=asset.original_filename,
         )
     )
+
+
+@router.get(
+    "/{appointment_id}/prescription/assets/{asset_id}/file",
+    response_class=Response,
+    responses={
+        200: {
+            "content": {"application/pdf": {}, "image/*": {}, "application/octet-stream": {}},
+            "description": "The prescription asset bytes.",
+        },
+        401: {"model": ErrorResponse},
+        404: {"model": ErrorResponse},
+        503: {"model": ErrorResponse},
+    },
+    summary="Stream one prescription asset through the authenticated API",
+)
+async def get_prescription_asset_file(
+    appointment_id: uuid.UUID,
+    asset_id: uuid.UUID,
+    request: Request,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> Response:
+    asset = await asset_svc.get_asset(
+        db=db, user=current_user, appointment_id=appointment_id, asset_id=asset_id
+    )
+    if asset is None:
+        await log_resource_access_denied(
+            user_id=current_user.id,
+            module="prescriptions",
+            resource_id=str(asset_id),
+            http_method="GET",
+            route="/appointments/{appointment_id}/prescription/assets/{asset_id}/file",
+        )
+        raise ApiException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="NOT_FOUND",
+            message="Asset not found.",
+        )
+    if not is_safe_storage_key(asset.key):
+        raise ApiException(status_code=status.HTTP_404_NOT_FOUND, code="NOT_FOUND", message="Asset not found.")
+    try:
+        payload, stored_mime = await asyncio.to_thread(read_object_with_meta, asset.bucket, asset.key)
+    except FileNotFoundError as exc:
+        raise ApiException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="NOT_FOUND",
+            message="Asset not found in storage.",
+        ) from exc
+    except RuntimeError as exc:
+        raise ApiException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            code="STORAGE_UNAVAILABLE",
+            message="Asset storage is temporarily unavailable.",
+        ) from exc
+    await audit(
+        db=db,
+        event_type=AuditEventTypeEnum.PRESCRIPTION_ASSET_DOWNLOADED,
+        user_id=current_user.id,
+        request=request,
+        details={"appointment_id": str(appointment_id), "asset_id": str(asset_id), "via": "file_proxy"},
+    )
+    await db.commit()
+    media_type, headers = stored_file_response_headers(
+        asset.mime_type or stored_mime,
+        allowed_inline=INLINE_SAFE_DOCUMENT_MIME_TYPES,
+        filename=asset.original_filename,
+        fallback_filename=f"prescription-{asset.id}",
+        cache_control="private, no-store",
+    )
+    return Response(content=payload, media_type=media_type, headers=headers)
 
 
 @router.delete(

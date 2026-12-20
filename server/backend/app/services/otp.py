@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
 from datetime import datetime, timedelta, timezone
 
 from redis.asyncio import Redis
@@ -18,6 +19,47 @@ OTP_MAX_ATTEMPTS = 5
 def hash_otp_code(code: str) -> str:
     payload = f"{settings.secret_key}:{code}".encode("utf-8")
     return hashlib.sha256(payload).hexdigest()
+
+
+def otp_hash_matches(stored_hash: bytes | str | None, submitted_code: str) -> bool:
+    """Constant-time comparison of a stored OTP hash against a submitted code."""
+    if stored_hash is None:
+        return False
+    stored = stored_hash.decode("utf-8") if isinstance(stored_hash, bytes) else str(stored_hash)
+    return hmac.compare_digest(stored.encode("utf-8"), hash_otp_code(submitted_code).encode("utf-8"))
+
+
+def otp_attempts_key(purpose: str, email: str) -> str:
+    return f"auth:otp:attempts:{purpose}:{email.strip().lower()}"
+
+
+async def reserve_otp_attempt(redis: Redis, purpose: str, email: str) -> int:
+    """Count one verification attempt *before* the code is compared.
+
+    The Redis counter is authoritative even when the EmailOtp audit row could
+    not be written. Reserving the slot with an atomic INCR up front means
+    concurrent guesses cannot all slip past a read-only check: every caller
+    gets a distinct ordinal and must refuse when it exceeds
+    ``OTP_MAX_ATTEMPTS``. The window starts with the first attempt and lasts
+    as long as an OTP; a successful verification or a new code clears it.
+    A corrupted (non-integer) counter fails closed.
+    """
+    key = otp_attempts_key(purpose, email)
+    try:
+        count = int(await redis.incr(key))
+    except (ResponseError, TypeError, ValueError):
+        return OTP_MAX_ATTEMPTS + 1
+    if count == 1:
+        await redis.expire(key, OTP_TTL_SECONDS)
+    return count
+
+
+def otp_attempt_over_limit(count: int) -> bool:
+    return count > OTP_MAX_ATTEMPTS
+
+
+async def clear_otp_attempts(redis: Redis, purpose: str, email: str) -> None:
+    await redis.delete(otp_attempts_key(purpose, email))
 
 
 def otp_expiry_time(ttl_seconds: int = OTP_TTL_SECONDS) -> datetime:

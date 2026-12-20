@@ -9373,63 +9373,6 @@ paths:
       summary: Unban Admin User
       tags:
       - Admin
-  /v1/api/v1/ws/smoke-ticket:
-    get:
-      operationId: smoke_ticket_v1_api_v1_ws_smoke_ticket_get
-      parameters:
-      - in: header
-        name: x-smoke-secret
-        required: true
-        schema:
-          title: X-Smoke-Secret
-          type: string
-      responses:
-        '200':
-          content:
-            application/json:
-              schema: {}
-          description: Successful Response
-        '401':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-          description: Unauthenticated
-        '403':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-          description: Forbidden
-        '404':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-          description: Not found
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-        '429':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-          description: Rate limit exceeded
-        '500':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-          description: Internal server error
-      security:
-      - bearerAuth: []
-      summary: Smoke Ticket
-      tags:
-      - internal
   /v1/appointment-assets:
     get:
       operationId: list_user_appointment_assets_v1_appointment_assets_get
@@ -10004,6 +9947,60 @@ paths:
       summary: Soft-delete an appointment asset
       tags:
       - Appointment Assets
+  /v1/appointments/{appointment_id}/assets/{asset_id}/file:
+    get:
+      operationId: get_appointment_asset_file_v1_appointments__appointment_id__assets__asset_id__file_get
+      parameters:
+      - in: path
+        name: appointment_id
+        required: true
+        schema:
+          format: uuid
+          title: Appointment Id
+          type: string
+      - in: path
+        name: asset_id
+        required: true
+        schema:
+          format: uuid
+          title: Asset Id
+          type: string
+      responses:
+        '200':
+          content:
+            application/octet-stream: {}
+            application/pdf: {}
+            image/*: {}
+          description: The asset bytes.
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+      security:
+      - HTTPBearer: []
+      summary: Stream one appointment asset through the authenticated API
+      tags:
+      - Appointment Assets
   /v1/appointments/{appointment_id}/assets/{asset_id}/url:
     get:
       operationId: get_appointment_asset_url_v1_appointments__appointment_id__assets__asset_id__url_get
@@ -10412,6 +10409,60 @@ paths:
       security:
       - bearerAuth: []
       summary: Soft-delete a prescription asset
+      tags:
+      - Prescriptions
+  /v1/appointments/{appointment_id}/prescription/assets/{asset_id}/file:
+    get:
+      operationId: get_prescription_asset_file_v1_appointments__appointment_id__prescription_assets__asset_id__file_get
+      parameters:
+      - in: path
+        name: appointment_id
+        required: true
+        schema:
+          format: uuid
+          title: Appointment Id
+          type: string
+      - in: path
+        name: asset_id
+        required: true
+        schema:
+          format: uuid
+          title: Asset Id
+          type: string
+      responses:
+        '200':
+          content:
+            application/octet-stream: {}
+            application/pdf: {}
+            image/*: {}
+          description: The prescription asset bytes.
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+      security:
+      - HTTPBearer: []
+      summary: Stream one prescription asset through the authenticated API
       tags:
       - Prescriptions
   /v1/appointments/{appointment_id}/prescription/assets/{asset_id}/url:
@@ -22387,6 +22438,59 @@ paths:
       summary: Mint a fresh 5-minute signed download URL for a completed export.
       tags:
       - Users
+  /v1/users/me/export/{request_id}/file:
+    get:
+      operationId: get_data_export_file_v1_users_me_export__request_id__file_get
+      parameters:
+      - in: path
+        name: request_id
+        required: true
+        schema:
+          format: uuid
+          title: Request Id
+          type: string
+      responses:
+        '200':
+          content:
+            application/gzip: {}
+            application/json:
+              schema: {}
+          description: The export archive bytes.
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        '410':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Gone
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+      security:
+      - HTTPBearer: []
+      summary: Stream a completed data export archive through the authenticated API.
+      tags:
+      - Users
   /v1/users/me/onboarding-draft:
     delete:
       operationId: delete_onboarding_draft_v1_users_me_onboarding_draft_delete
@@ -24140,5 +24244,34 @@ paths:
       summary: Google Health push-notification receiver
       tags:
       - Wearables
+  /v1/ws/smoke-ticket:
+    get:
+      operationId: smoke_ticket_v1_ws_smoke_ticket_get
+      parameters:
+      - in: header
+        name: x-smoke-secret
+        required: true
+        schema:
+          title: X-Smoke-Secret
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties:
+                  type: string
+                title: Response Smoke Ticket V1 Ws Smoke Ticket Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Smoke Ticket
+      tags:
+      - internal
 security:
 - bearerAuth: []
