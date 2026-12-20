@@ -294,6 +294,15 @@ class MedsViewModel @Inject constructor(
         _state.update { it.copy(form = transform(it.form), errorMessage = null) }
     }
 
+    /**
+     * Starts an empty form for a new plan. The form outlives the screen (and process death) until it is saved, so a
+     * scan the user backed out of would otherwise pre-fill the next plan they add by hand.
+     */
+    fun startNewPlan() {
+        scanJob?.cancel()
+        _state.update { it.withFreshForm() }
+    }
+
     fun openScanSheet() {
         _state.update { it.copy(showScanSheet = true, scanError = null) }
     }
@@ -446,16 +455,7 @@ class MedsViewModel @Inject constructor(
             )
             when (val res = repository.createPlan(body)) {
                 is ApiResult.Success -> {
-                    _state.update {
-                        it.copy(
-                            saving = false,
-                            form = MedPlanFormState(),
-                            showScanSheet = false,
-                            scanningLabel = false,
-                            scanReviewBannerVisible = false,
-                            scanError = null,
-                        )
-                    }
+                    _state.update { it.withFreshForm().copy(saving = false) }
                     loader.refresh(userRequested = false)
                     _events.send(MedsNavEvent.BackToList)
                 }
@@ -491,3 +491,13 @@ class MedsViewModel @Inject constructor(
         val formJson = Json { ignoreUnknownKeys = true }
     }
 }
+
+/** This state with an empty plan form and no scan in progress or scan result on show. */
+internal fun MedsUiState.withFreshForm(): MedsUiState = copy(
+    form = MedPlanFormState(),
+    showScanSheet = false,
+    scanningLabel = false,
+    scanReviewBannerVisible = false,
+    scanError = null,
+    errorMessage = null,
+)

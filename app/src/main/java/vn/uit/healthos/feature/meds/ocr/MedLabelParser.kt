@@ -82,7 +82,7 @@ object MedLabelParser {
     // Leading dosage-form / Rx headers in front of the drug name ("Viên nén bao phim Paracetamol 500mg",
     // "Rx Thuốc kê đơn Amoxicillin 500mg"), matched on folded text.
     private val LEADING_FORM_PREFIX = Regex(
-        """^(?:\s*(?:rx\b\.?|thuoc\s+ke\s+don|thuoc\s+nho\s+(?:mat|mui|tai)|nho\s+(?:mat|mui|tai)|thuoc\s+xit(?:\s+(?:mui|hong))?|xit\s+(?:mui|hong)|(?:eye|ear|nasal)\s+drops|nasal\s+spray|vien\s+dat(?:\s+(?:am\s+dao|hau\s+mon))?|thuoc\s+(?:boi|mo)|vien\s+nen(?:\s+bao(?:\s+phim|\s+duong)?)?(?:\s+tan\s+trong\s+ruot)?|vien\s+nang(?:\s+cung|\s+mem)?|vien\s+sui|hon\s+dich\s+uong|dung\s+dich\s+uong|dung\s+dich\s+nho\s+(?:mat|mui|tai))\s*[:\-–]?)+\s*""",
+        """^(?:\s*(?:rx\b\.?|thuoc\s+ke\s+don|thuoc\s+nho\s+(?:mat|mui|tai)|nho\s+(?:mat|mui|tai)|thuoc\s+xit(?:\s+(?:mui|hong))?|xit\s+(?:mui|hong)|(?:eye|ear|nasal)\s+drops|nasal\s+spray|vien\s+dat(?:\s+(?:am\s+dao|hau\s+mon))?|thuoc\s+(?:boi|mo)|kem\s+boi|siro(?:\s+ho)?|vien\s+nen(?:\s+bao(?:\s+phim|\s+duong)?)?(?:\s+tan\s+trong\s+ruot)?|vien\s+nang(?:\s+cung|\s+mem)?|vien\s+sui|hon\s+dich\s+uong|dung\s+dich\s+uong|dung\s+dich\s+nho\s+(?:mat|mui|tai))\s*[:\-–]?)+\s*""",
     )
 
     // "<Label>: <digits>" lines such as "Tuổi: 42" or "Mã BN: 123456" are never drug names.
@@ -90,14 +90,15 @@ object MedLabelParser {
 
     private val LEADING_LIST_PREFIX = Regex("""(?i)^\s*(?:rp/?\s*|\d+[.)]\s*|[-•*]\s*)+""")
     private val TRAILING_FORM_SUFFIX = Regex(
-        """(?iu)(?:\s*[-:,/|]*\s*(?:vi[eêệ]n\s+n[eé]n(?:\s+bao(?:\s+phim|\s+đường)?)?|vi[eêệ]n\s+nang(?:\s+c[ứu]ng|\s+m[ềe]m)?|vi[eêệ]n\s+bao(?:\s+phim)?|vi[eêệ]n\s+[đd][ặa]t|vi[eêệ]n|tablets?|capsules?|caplets?|syrup|suspension|solution|(?:eye|ear|nasal)\s+drops|drops|nasal\s+spray|spray|(?:thu[ốo]c\s+)?nh[ỏo]\s+(?:m[ắa]t|m[ũu]i|tai)|(?:thu[ốo]c\s+)?x[ịi]t(?:\s+(?:m[ũu]i|h[ọo]ng))?))+\s*$""",
+        """(?iu)(?:\s*[-:,/|]*\s*(?:vi[eêệ]n\s+n[eé]n(?:\s+bao(?:\s+phim|\s+đường)?)?|vi[eêệ]n\s+nang(?:\s+c[ứu]ng|\s+m[ềe]m)?|vi[eêệ]n\s+bao(?:\s+phim)?|vi[eêệ]n\s+[đd][ặa]t|vi[eêệ]n|tablets?|capsules?|caplets?|syrup|suspension|solution|(?:eye|ear|nasal)\s+drops|drops|nasal\s+spray|spray|(?:thu[ốo]c\s+)?nh[ỏo]\s+(?:m[ắa]t|m[ũu]i|tai)|(?:thu[ốo]c\s+)?x[ịi]t(?:\s+(?:m[ũu]i|h[ọo]ng))?|g[oó]i))+\s*$""",
     )
 
     // Container words in front of a drug on a pack ("Gói Smecta 3g", "Hộp Paracetamol 500mg"), matched on folded text.
     private val CONTAINER_PREFIX = Regex("""^(?:hop|vi|chai|lo|tuyp|goi)\s+""")
 
     // Numeric dose amounts in instructions, including fractions ("1/2 viên", "½ viên").
-    private const val DOSE_AMOUNT = """(?:\d+\s*/\s*\d+|\d+(?:[.,]\d+)?|[½¼¾])"""
+    // Whole, decimal, fractional and mixed amounts ("1 1/2"); a zero denominator is not an amount.
+    private const val DOSE_AMOUNT = """(?:\d+\s+\d+\s*/\s*[1-9]\d*|\d+\s*/\s*[1-9]\d*|\d+(?:[.,]\d+)?|[½¼¾])"""
     private val TRAILING_PUNCTUATION = Regex("""[\s\-:,;/|()]+$""")
     private val LEADING_PUNCTUATION = Regex("""^[\s\-:,;/|]+""")
 
@@ -251,9 +252,9 @@ object MedLabelParser {
     )
 
     // Sachets of powder or gel ("Gói Smecta 3g", "Uống 1 gói") have no dedicated form; checked after liquids. Folded
-    // "goi" is also "gọi" ("gọi bác sĩ"), so it counts only at a line start or after a count.
+    // "goi" is also "gọi" ("gọi bác sĩ"), so it counts only at a line start, after a count or before a weight.
     private val SACHET_KEYWORDS = listOf("sachet", "sachets", "thuoc bot", "bot pha")
-    private val SACHET_GOI = Regex("""(?m)(?:^|\d\s*)goi(?![a-z0-9])""")
+    private val SACHET_GOI = Regex("""(?m)(?:^|\d\s*)goi(?![a-z0-9])|\bgoi\s*\d+(?:[.,]\d+)?\s*(?:g|mg|gam)\b""")
     private val LIQUID_KEYWORDS = listOf(
         "siro",
         "syrup",
@@ -271,6 +272,7 @@ object MedLabelParser {
 
     // A day period written right before a clock time ("Chiều 2h", "Tối uống lúc 9h") or right after it ("7h30 tối").
     private val PERIOD_BEFORE_TIME = Regex("""(?<![a-z0-9])(sang|trua|chieu|toi|dem)\s*,?\s*(?:(?:uong|luc|vao)\s+)*$""")
+    private val TIME_BEFORE_PERIOD = Regex("""\d{1,2}\s*(?:h|gio|:)\s*\d{0,2}\s*$""")
     private val PERIOD_AFTER_TIME = Regex("""^\s*(sang|trua|chieu|toi|dem)(?![a-z0-9])""")
 
     private data class ClockMatch(val start: Int, val end: Int, val hour: Int, val minute: Int)
@@ -493,7 +495,8 @@ object MedLabelParser {
         // 1. Explicit clock times first ("07:00", "8h30", "20h"), ignoring date-time stamps and hour durations, and
         // read in the day period written next to them ("chiều 2h" is 14:00).
         val explicit = linkedSetOf<Int>()
-        for (line in nonNoise) {
+        // Lines with an as-needed condition ("khi sốt") never set fixed reminders, even with a clock time on them.
+        for (line in nonNoise.filterNot { PRN_REGEX.containsMatchIn(it.folded) }) {
             val text = DATE_TIME_REGEX.replace(line.folded, " ")
             explicit += clockTimesInLine(text)
         }
@@ -563,7 +566,10 @@ object MedLabelParser {
             val minutes = m.groupValues[2]
             if (minutes.isEmpty() && isHourDuration(text, m.range)) continue
             val hour = m.groupValues[1].toInt()
-            val mealGap = hour <= MAX_MEAL_GAP_HOURS && MEAL_GAP_AFTER.containsMatchIn(text.substring(m.range.last + 1))
+            // "2h sau ăn" is a gap after a meal, but "Chiều 2h sau ăn" is 14:00 taken after a meal.
+            val mealGap = hour <= MAX_MEAL_GAP_HOURS &&
+                MEAL_GAP_AFTER.containsMatchIn(text.substring(m.range.last + 1)) &&
+                !hasOwnPeriodBefore(text, m.range.first)
             if (minutes.isEmpty() && mealGap) continue
             matches += ClockMatch(m.range.first, m.range.last + 1, hour, minutes.toIntOrNull() ?: 0)
         }
@@ -586,11 +592,19 @@ object MedLabelParser {
         }
     }
 
+    /** A day period right before [start] that is not the suffix of an earlier time ("8h sáng, 2h sau ăn"). */
+    private fun hasOwnPeriodBefore(text: String, start: Int): Boolean {
+        val prefix = PERIOD_BEFORE_TIME.find(text.substring(0, start)) ?: return false
+        return !TIME_BEFORE_PERIOD.containsMatchIn(text.substring(0, prefix.range.first))
+    }
+
     /** Moves a 12-hour reading into the afternoon or evening when the label says so ("tối 9h" is 21:00). */
     private fun applyPeriod(hour: Int, period: String?): Int = when (period) {
-        "chieu", "toi" -> if (hour in 1..11) hour + 12 else hour
+        "chieu" -> if (hour in 1..11) hour + 12 else hour
+        // "12h đêm" and "tối 12h" are midnight.
+        "toi" -> if (hour == 12) 0 else if (hour in 1..11) hour + 12 else hour
         "trua" -> if (hour in 1..5) hour + 12 else hour
-        "dem" -> if (hour in 6..11) hour + 12 else hour
+        "dem" -> if (hour == 12) 0 else if (hour in 6..11) hour + 12 else hour
         else -> hour
     }
 
