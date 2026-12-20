@@ -52,6 +52,8 @@ class DirectChatViewModelTest {
         val pages = mutableListOf<String?>()
         var latest: ApiResult<DmPage> = ApiResult.Success(DmPage(hasMore = true, nextCursor = "cursor-1"))
         var older: ApiResult<DmPage> = ApiResult.Success(DmPage(hasMore = false, nextCursor = null))
+        var markReadResult: ApiResult<Unit> = ApiResult.Success(Unit)
+        var activeConversation: String? = null
         var trims = 0
 
         override fun currentUserId() = "me"
@@ -115,7 +117,7 @@ class DirectChatViewModelTest {
 
         override suspend fun markRead(conversationId: String, lastMessageId: String): ApiResult<Unit> {
             readUpTo += lastMessageId
-            return ApiResult.Success(Unit)
+            return markReadResult
         }
 
         override fun sendTyping(conversationId: String, isTyping: Boolean) {
@@ -124,6 +126,14 @@ class DirectChatViewModelTest {
 
         override fun joinRoom(conversationId: String) {
             joined += conversationId
+        }
+
+        override fun enterActiveConversation(conversationId: String) {
+            activeConversation = conversationId
+        }
+
+        override fun leaveActiveConversation(conversationId: String) {
+            if (activeConversation == conversationId) activeConversation = null
         }
     }
 
@@ -333,5 +343,36 @@ class DirectChatViewModelTest {
         repository.events.emit(RealtimeEvent.Presence("someone-else", false))
         advanceUntilIdle()
         assertEquals(true, vm.state.value.peerOnline)
+    }
+
+    @Test
+    fun `failed markRead does not lock lastMarkedRead and retries on reconnect`() = runTest {
+        val repository = FakeRepository().apply {
+            markReadResult = ApiResult.Failure(ApiError(ApiError.NETWORK, "offline"))
+            rows.value = listOf(peerMessage("m1").toEntity())
+        }
+        val vm = viewModel(repository)
+        advanceUntilIdle()
+
+        assertEquals("c1", repository.activeConversation)
+        assertEquals(listOf("m1"), repository.readUpTo)
+
+        // Network recovers and socket reconnects: markRead must retry for "m1" since the first attempt failed.
+        repository.markReadResult = ApiResult.Success(Unit)
+        repository.connection.value = RealtimeState.DISCONNECTED
+        advanceUntilIdle()
+        repository.connection.value = RealtimeState.CONNECTED
+        advanceUntilIdle()
+
+        assertEquals(listOf("m1", "m1"), repository.readUpTo)
+
+        // After success, another reconnect does not re-send markRead for the same message.
+        repository.connection.value = RealtimeState.DISCONNECTED
+        advanceUntilIdle()
+        repository.connection.value = RealtimeState.CONNECTED
+        advanceUntilIdle()
+
+        assertEquals(listOf("m1", "m1"), repository.readUpTo)
+        assertEquals(1, vm.state.value.messages.size)
     }
 }

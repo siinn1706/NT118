@@ -24,8 +24,8 @@ import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import vn.uit.healthos.core.data.session.AppPreferencesRepository
 import vn.uit.healthos.core.data.session.TokenStore
-import vn.uit.healthos.feature.coach.CoachRepository
 import vn.uit.healthos.feature.home.HomeRepository
+import vn.uit.healthos.feature.ppg.PpgRepository
 import vn.uit.healthos.feature.safety.SafetyPreferences
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
@@ -149,7 +149,7 @@ class WidgetAppStateWatcher @Inject constructor(
     private val preferencesRepository: AppPreferencesRepository,
     private val homeRepository: HomeRepository,
     private val safetyPreferences: SafetyPreferences,
-    private val coachRepository: CoachRepository,
+    private val ppgRepository: PpgRepository,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var started = false
@@ -175,13 +175,13 @@ class WidgetAppStateWatcher @Inject constructor(
                 .distinctUntilChanged()
                 .drop(1)
                 .map { setOf(WidgetKind.SOS) }
-            // Any visible change of the coach's sentence (a new moment, or its wording upgraded) redraws the widget.
-            val coach = coachRepository.observeNudge()
-                .map { n -> n?.let { "${it.fingerprint}|${it.source}|${it.title}|${it.body}" } }
+            val ppg = ppgRepository.observeLatestHeartRate()
                 .distinctUntilChanged()
                 .drop(1)
-                .map { WidgetKind.COACH_DEPENDENT }
-            merge(session, privacy, goals, dashboard, contacts, coach).collect { kinds -> widgetUpdater.update(kinds) }
+                .map { WidgetKind.DASHBOARD_DEPENDENT }
+            merge(session, privacy, goals, dashboard, contacts, ppg).collect { kinds ->
+                widgetUpdater.update(kinds)
+            }
         }
     }
 }

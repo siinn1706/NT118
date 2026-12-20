@@ -70,6 +70,21 @@ class SleepScheduleResolverTest {
         assertNull(SleepScheduleMath.alarmWakeTime(null, zone))
     }
 
+    @Test fun thisAppsOwnAlarmIsNeverTakenAsTheWakeAlarm() {
+        val medsAt = ZonedDateTime.of(base, t(8, 30), zone).toInstant().toEpochMilli()
+        val own = "vn.uit.healthos"
+        assertNull(SleepScheduleMath.filterWakeAlarmTriggerMs(medsAt, own, own))
+        assertNull(SleepScheduleMath.alarmWakeTime(SleepScheduleMath.filterWakeAlarmTriggerMs(medsAt, own, own), zone))
+    }
+
+    @Test fun anotherAppsAlarmStillCountsAsTheWakeAlarm() {
+        val clockAt = ZonedDateTime.of(base, t(6, 30), zone).toInstant().toEpochMilli()
+        val own = "vn.uit.healthos"
+        assertEquals(clockAt, SleepScheduleMath.filterWakeAlarmTriggerMs(clockAt, "com.google.android.deskclock", own))
+        assertEquals(clockAt, SleepScheduleMath.filterWakeAlarmTriggerMs(clockAt, null, own))
+        assertNull(SleepScheduleMath.filterWakeAlarmTriggerMs(null, "com.google.android.deskclock", own))
+    }
+
     @Test fun phoneBeatsAccountBeatsDefault() {
         val phone = PhoneSleepEstimate(t(23, 30), t(7))
         val account = SleepScheduleValue("22:00", "06:00")

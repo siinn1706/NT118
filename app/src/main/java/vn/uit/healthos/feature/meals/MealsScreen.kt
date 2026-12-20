@@ -7,6 +7,7 @@ import vn.uit.healthos.core.designsystem.component.GlassMenuItem
 import vn.uit.healthos.core.designsystem.component.GlassIconButton
 import vn.uit.healthos.core.designsystem.component.GlassBanner
 import vn.uit.healthos.core.designsystem.component.GlassBannerTone
+import vn.uit.healthos.core.designsystem.component.GlassDialog
 import vn.uit.healthos.core.designsystem.glass.glassInset
 import com.kyant.shapes.RoundedRectangle
 import androidx.compose.foundation.Canvas
@@ -37,15 +38,19 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import coil3.compose.AsyncImage
 import vn.uit.healthos.R
 import vn.uit.healthos.core.designsystem.glass.LocalBottomChromeInset
 import vn.uit.healthos.core.designsystem.component.AdaptiveColumns
@@ -58,6 +63,7 @@ import vn.uit.healthos.core.designsystem.theme.LocalVitalColors
 import vn.uit.healthos.core.designsystem.theme.tabular
 import vn.uit.healthos.core.ui.BackgroundRefreshBar
 import vn.uit.healthos.core.ui.SkeletonList
+import vn.uit.healthos.core.ui.TrustedApiImage
 import vn.uit.healthos.core.ui.asString
 import kotlin.math.roundToInt
 
@@ -75,6 +81,25 @@ fun MealsScreen(
     val fraction = (consumed.toFloat() / target.toFloat()).coerceIn(0f, 1f)
     val overTarget = consumed > target
     val pendingMeals = state.visiblePendingMeals
+    var mealToDelete by remember { mutableStateOf<MealResponseDto?>(null) }
+
+    mealToDelete?.let { candidate ->
+        GlassDialog(
+            onDismissRequest = { mealToDelete = null },
+            title = stringResource(R.string.meals_delete_confirm_title),
+            message = stringResource(R.string.meals_delete_confirm_body, candidate.name),
+            confirmLabel = stringResource(R.string.action_delete),
+            dismissLabel = stringResource(R.string.action_cancel),
+            destructive = true,
+            icon = Icons.Rounded.DeleteOutline,
+            onConfirm = {
+                val id = candidate.id
+                mealToDelete = null
+                onDeleteMeal(id)
+            },
+            onDismiss = { mealToDelete = null },
+        )
+    }
 
     Column(
         modifier = modifier
@@ -137,8 +162,21 @@ fun MealsScreen(
                 )
             }
 
+            state.errorMessage?.let { error ->
+                GlassBanner(
+                    message = error.asString(),
+                    tone = GlassBannerTone.Error,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
             // Calorie Ring Card
-            BentoCard(modifier = Modifier.fillMaxWidth()) {
+            val ringDescription = stringResource(R.string.meals_ring_cd, consumed, target)
+            BentoCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics(mergeDescendants = true) { contentDescription = ringDescription },
+            ) {
                 // The text sits beside the ring only while its lines fit unbroken; with a large font it goes under
                 // the ring.
                 AdaptiveRow(flexibleIndex = 1, minFlexibleFraction = 1f, spacing = 20.dp, verticalSpacing = 12.dp) {
@@ -259,17 +297,14 @@ fun MealsScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            if (!meal.imageUrl.isNullOrBlank()) {
-                                AsyncImage(
-                                    model = meal.imageUrl,
-                                    contentDescription = meal.name,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.size(56.dp).clip(RoundedCornerShape(14.dp)),
-                                )
-                            } else {
+                            TrustedApiImage(
+                                url = meal.imageUrl,
+                                contentDescription = meal.name,
+                                modifier = Modifier.size(56.dp).clip(RoundedCornerShape(14.dp)),
+                            ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(56.dp)
+                                        .matchParentSize()
                                         .glassInset(
                                             RoundedRectangle(14.dp),
                                             tint = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
@@ -292,7 +327,7 @@ fun MealsScreen(
                                     nr?.calories?.let { append("${it.roundToInt()} kcal") }
                                     if (nr?.proteinG != null) append(" · ").append(proteinLabel)
                                     if (nr?.carbsG != null) append(" · ").append(carbsLabel)
-                                }.ifBlank { meal.status }
+                                }.ifBlank { stringResource(localizedMealStatus(meal.status)) }
                                 Text(
                                     macroSummary,
                                     style = MaterialTheme.typography.bodySmall.tabular(),
@@ -300,7 +335,7 @@ fun MealsScreen(
                                 )
                             }
                             GlassIconButton(
-                                onClick = { onDeleteMeal(meal.id) },
+                                onClick = { mealToDelete = meal },
                                 contentDescription = stringResource(R.string.action_delete),
                             ) {
                                 Icon(
@@ -323,19 +358,37 @@ fun MealsScreen(
     }
 }
 
+private fun localizedMealStatus(status: String): Int = when (status.trim().lowercase()) {
+    "pending", "queued" -> R.string.meals_status_pending
+    "processing", "analyzing" -> R.string.meals_status_processing
+    "analyzed", "completed", "done" -> R.string.meals_status_analyzed
+    "failed", "error" -> R.string.meals_status_failed
+    else -> R.string.meals_status_unknown
+}
+
 @Composable
 private fun WeeklyCaloriesBarCard(
     points: List<CalorieSummaryPointDto>,
     targetCalories: Int,
 ) {
-    val maxVal = maxOf(targetCalories.toDouble(), points.maxOfOrNull { it.totalCalories } ?: 1.0, 1.0)
-    BentoCard(modifier = Modifier.fillMaxWidth()) {
+    val recent = points.takeLast(7)
+    val maxVal = maxOf(targetCalories.toDouble(), recent.maxOfOrNull { it.totalCalories } ?: 1.0, 1.0)
+    val chartSummary = recent.joinToString(", ") { pt ->
+        val day = if (pt.date.length >= 10) pt.date.substring(8, 10) else pt.date
+        "$day: ${pt.totalCalories.roundToInt()} kcal"
+    }
+    val chartDescription = stringResource(R.string.meals_weekly_chart_cd, targetCalories, chartSummary)
+    BentoCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics(mergeDescendants = true) { contentDescription = chartDescription },
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.Bottom,
         ) {
-            points.takeLast(7).forEach { pt ->
+            recent.forEach { pt ->
                 val ratio = (pt.totalCalories / maxVal).toFloat().coerceIn(0.06f, 1f)
                 val barColor = if (pt.totalCalories > targetCalories) {
                     LocalVitalColors.current.alert

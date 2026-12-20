@@ -30,6 +30,8 @@ data class SmsRecord(
     val sentFailed: Set<Int> = emptySet(),
     val delivered: Set<Int> = emptySet(),
     val deliveryFailed: Set<Int> = emptySet(),
+    /** Send attempt the reports belong to: 0 for the first hand-off, 1 after the retry on the other SIM. */
+    val attempt: Int = 0,
 ) {
     val status: SmsStatus
         get() = when (launch) {
@@ -45,7 +47,7 @@ data class SmsRecord(
         }
 
     /** Starts a fresh send attempt: reports from an earlier attempt of the same row no longer apply. */
-    fun withPartCount(count: Int): SmsRecord = SmsRecord(launch = launch, partCount = count)
+    fun withPartCount(count: Int): SmsRecord = SmsRecord(launch = launch, partCount = count, attempt = attempt)
 
     fun record(part: Int, outcome: SmsPartOutcome): SmsRecord {
         if (part !in 0 until partCount) return this
@@ -185,8 +187,38 @@ object SosEvents {
         it.copy(clearAfterDispatch = true)
     }
 
-    fun recordSmsPart(current: SosEvent?, id: String, phoneKey: String, part: Int, outcome: SmsPartOutcome): SosEvent? =
-        current.updateRow(id, phoneKey) { it.copy(sms = it.sms.record(part, outcome)) }
+    /** Reports tagged with an [attempt] other than the row's current one belong to an abandoned send and are ignored. */
+    fun recordSmsPart(
+        current: SosEvent?,
+        id: String,
+        phoneKey: String,
+        part: Int,
+        outcome: SmsPartOutcome,
+        attempt: Int = 0,
+    ): SosEvent? = current.updateRow(id, phoneKey) {
+        if (it.sms.attempt != attempt) it else it.copy(sms = it.sms.record(part, outcome))
+    }
+
+    /**
+     * Starts the single retry of a contact's SMS on the other SIM after attempt [fromAttempt] failed. Returns the
+     * event unchanged (same instance) unless the row is still on [fromAttempt] and has retries left, so concurrent
+     * failure reports for several parts start at most one retry. The row stays QUEUED with no parts while the
+     * retry is handed off, so the dispatcher never treats it as a pending first send.
+     */
+    fun beginSmsFailover(current: SosEvent?, id: String, phoneKey: String, fromAttempt: Int): SosEvent? {
+        if (current == null || current.id != id) return current
+        if (current.phase != SosPhase.DISPATCHING && current.phase != SosPhase.DONE) return current
+        val row = current.contacts.firstOrNull { it.phoneKey == phoneKey } ?: return current
+        if (row.sms.launch != SmsLaunch.QUEUED || row.sms.attempt != fromAttempt || fromAttempt >= MAX_SMS_FAILOVERS) {
+            return current
+        }
+        return current.updateRow(id, phoneKey) {
+            it.copy(sms = SmsRecord(launch = SmsLaunch.QUEUED, partCount = 0, attempt = fromAttempt + 1))
+        }
+    }
+
+    /** Each contact's SOS SMS is retried on the other SIM at most this many times. */
+    const val MAX_SMS_FAILOVERS = 1
 
     fun markEmailQueued(current: SosEvent?, id: String): SosEvent? = current.ifDispatching(id) {
         it.copy(emailQueued = true)

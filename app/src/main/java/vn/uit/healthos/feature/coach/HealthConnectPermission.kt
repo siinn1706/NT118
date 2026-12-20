@@ -15,5 +15,8 @@ fun rememberSleepPermissionRequest(onResult: () -> Unit): () -> Unit {
     val launcher = rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) {
         latest.value()
     }
-    return { launcher.launch(setOf(SleepScheduleResolver.READ_SLEEP)) }
+    return {
+        runCatching { launcher.launch(setOf(SleepScheduleResolver.READ_SLEEP)) }
+            .onFailure { latest.value() }
+    }
 }

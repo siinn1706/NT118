@@ -44,4 +44,20 @@ class NutritionTargetEstimateTest {
         assertNull(estimateNutritionTargets(profile.copy(weightKg = null), 55.0, ActivityLevel.MODERATE, today))
         assertNull(estimateNutritionTargets(profile.copy(dateOfBirth = "not-a-date"), 55.0, ActivityLevel.MODERATE, today))
     }
+
+    @Test
+    fun `explicit goal direction overrides weight tolerance inference`() {
+        val targets = estimateNutritionTargets(
+            profile = profile,
+            targetWeightKg = 59.5, // within 1 kg of 60.0, which would otherwise infer MAINTAIN
+            activity = ActivityLevel.MODERATE,
+            today = today,
+            explicitGoal = GoalDirection.LOSE,
+        )!!
+        val expected = TdeeCalculator.calculate(
+            BiologicalSex.FEMALE, 60.0, 160.0, 22, ActivityLevel.MODERATE, GoalDirection.LOSE,
+        )
+        assertEquals(GoalDirection.LOSE, targets.goal)
+        assertEquals(expected.targetCalories, targets.dailyCalories)
+    }
 }

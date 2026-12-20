@@ -155,4 +155,83 @@ class TodayMetricsTest {
         assertEquals(VitalLevel.WATCH, vitalLevelOf(0.5f))
         assertEquals(VitalLevel.ALERT, vitalLevelOf(0.49f))
     }
+
+    @Test
+    fun localPpgHeartRateMergesWithoutRevivingYesterdaysDashboardTotals() {
+        val yesterday = dashboard(
+            updatedAtMs = yesterdayNoonMs,
+            steps = 9000.0,
+            calories = 2100.0,
+            water = 1800.0,
+            vitals = listOf(ExtendedVitalPointDto(date = "2026-11-23", heartRate = 65.0)),
+        )
+        val morningPpgMs = today.atTime(7, 0).atZone(zone).toInstant().toEpochMilli()
+
+        val metrics = TodayMetrics.compute(
+            cached = yesterday,
+            today = today,
+            localStepsToday = 0,
+            localHydrationMl = 0,
+            prefs = AppPreferences(),
+            hydrationTargetMl = 2400,
+            zone = zone,
+            localHeartRateBpm = 74.0,
+            localHeartRateMeasuredAtMs = morningPpgMs,
+        )
+
+        assertEquals(74.0, metrics.restingHeartRate!!, 0.0)
+        assertEquals(0, metrics.stepsToday)
+        assertNull(metrics.caloriesIn)
+        assertEquals(0, metrics.hydrationMl)
+    }
+
+    @Test
+    fun fresherServerDashboardHeartRateWinsOverOlderLocalPpg() {
+        val todayRefreshed = dashboard(
+            updatedAtMs = todayNoonMs,
+            vitals = listOf(ExtendedVitalPointDto(date = "2026-11-24", heartRate = 68.0)),
+        )
+        val earlierPpgMs = today.atTime(7, 0).atZone(zone).toInstant().toEpochMilli()
+
+        val metrics = TodayMetrics.compute(
+            cached = todayRefreshed,
+            today = today,
+            localStepsToday = 0,
+            localHydrationMl = 0,
+            prefs = AppPreferences(),
+            hydrationTargetMl = 2400,
+            zone = zone,
+            localHeartRateBpm = 76.0,
+            localHeartRateMeasuredAtMs = earlierPpgMs,
+        )
+
+        assertEquals(68.0, metrics.restingHeartRate!!, 0.0)
+    }
+
+    @Test
+    fun offlinePendingMealsAreIncludedInCaloriesIn() {
+        val offlineOnly = TodayMetrics.compute(
+            cached = null,
+            today = today,
+            localStepsToday = 0,
+            localHydrationMl = 0,
+            prefs = AppPreferences(dailyCalorieTarget = 2000),
+            hydrationTargetMl = 2400,
+            zone = zone,
+            localPendingCalories = 650.0,
+        )
+        assertEquals(650.0, offlineOnly.caloriesIn!!, 0.0)
+
+        val mergedWithServer = TodayMetrics.compute(
+            cached = dashboard(updatedAtMs = todayNoonMs, calories = 900.0, calorieTarget = 2000.0),
+            today = today,
+            localStepsToday = 0,
+            localHydrationMl = 0,
+            prefs = AppPreferences(),
+            hydrationTargetMl = 2400,
+            zone = zone,
+            localPendingCalories = 450.0,
+        )
+        assertEquals(1350.0, mergedWithServer.caloriesIn!!, 0.0)
+    }
 }

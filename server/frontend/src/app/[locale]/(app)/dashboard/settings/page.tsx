@@ -39,6 +39,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { saveResponseAsFile } from "@/lib/download-file";
 
 const AccentColorSetting = dynamic(
   () => import("@/components/settings/accent-color-setting"),
@@ -282,12 +283,12 @@ function SettingsPageInner() {
   };
 
   // Triggered when the user clicks the in-app notification's deep link.
-  // Reads `?export=<request_id>` and immediately navigates to the signed URL.
+  // Reads `?export=<request_id>` and streams the archive through the BFF `/file` route.
   // Track handled ids in a ref + scrub the query param after the download
   // triggers, so a refresh doesn't re-spam the toast.
   const handledExportsRef = React.useRef<Set<string> | null>(null);
   if (handledExportsRef.current === null) handledExportsRef.current = new Set();
-  // oxlint-disable-next-line react-doctor/nextjs-no-client-fetch-for-server-data, react-doctor/no-fetch-in-effect -- Download deep links require browser navigation to the signed URL.
+  // oxlint-disable-next-line react-doctor/nextjs-no-client-fetch-for-server-data, react-doctor/no-fetch-in-effect -- Download deep links stream the archive through the BFF on mount.
   React.useEffect(() => {
     const exportId = searchParams.get("export");
     if (!exportId || handledExportsRef.current?.has(exportId)) return;
@@ -295,16 +296,14 @@ function SettingsPageInner() {
     let cancelled = false;
     void (async () => {
       try {
-        const res = await fetch(`/api/v1/users/me/export/${encodeURIComponent(exportId)}/download`);
+        const res = await fetch(`/api/v1/users/me/export/${encodeURIComponent(exportId)}/file`);
         if (cancelled) return;
         if (res.status === 410) {
           toast.error(t("settingsPage.privacy.downloadDialog.expired"));
         } else if (!res.ok) {
           toast.error(t("settingsPage.privacy.downloadDialog.downloadFailed"));
         } else {
-          const json = await res.json().catch(() => null);
-          const url: string | undefined = json?.data?.url;
-          if (url) window.location.assign(url);
+          await saveResponseAsFile(res, `healthos-export-${exportId}.tar.gz`);
         }
       } catch {
         toast.error(t("settingsPage.privacy.downloadDialog.downloadFailed"));

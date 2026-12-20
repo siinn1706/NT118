@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -22,6 +23,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -33,6 +39,8 @@ import vn.uit.healthos.core.designsystem.component.DetailScaffold
 import vn.uit.healthos.core.designsystem.component.PrimaryButton
 import vn.uit.healthos.core.designsystem.theme.tabular
 import vn.uit.healthos.core.ui.asString
+import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private val MEAL_TYPES = listOf(
@@ -51,6 +59,7 @@ fun ManualEntryScreen(
     onNotesChange: (String) -> Unit,
     onIngredientQueryChange: (String) -> Unit,
     onAddIngredient: (IngredientDto) -> Unit,
+    onUpdateItemGrams: (String, String) -> Unit,
     onRemoveItem: (String) -> Unit,
     onSave: () -> Unit,
     onBack: () -> Unit,
@@ -129,19 +138,40 @@ fun ManualEntryScreen(
             }
 
             state.manualItems.forEach { item ->
+                val formattedGrams = formatGramsInput(item.grams)
+                var gramsInput by remember(item.id) { mutableStateOf(formattedGrams) }
+                var lastModelGrams by remember(item.id) { mutableDoubleStateOf(item.grams) }
+                if (abs(item.grams - lastModelGrams) > 0.001) {
+                    lastModelGrams = item.grams
+                    val typed = gramsInput.toDoubleOrNull()
+                    if (typed == null || abs(typed - item.grams) > 0.01) {
+                        gramsInput = formattedGrams
+                    }
+                }
                 BentoCard(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(item.name, style = MaterialTheme.typography.titleSmall)
                             Text(
-                                "${item.grams.roundToInt()}g · ${item.calories.roundToInt()} kcal",
+                                "${formattedGrams}g · ${item.calories.roundToInt()} kcal",
                                 style = MaterialTheme.typography.bodySmall.tabular(),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
+                        GlassTextField(
+                            value = gramsInput,
+                            onValueChange = { raw ->
+                                val cleaned = raw.filter { it.isDigit() || it == '.' }
+                                gramsInput = cleaned
+                                onUpdateItemGrams(item.id, cleaned)
+                            },
+                            label = stringResource(R.string.meals_grams_label),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier.width(104.dp),
+                        )
                         GlassIconButton(onClick = { onRemoveItem(item.id) }, contentDescription = stringResource(R.string.action_delete)) {
                             Icon(Icons.Rounded.Close, contentDescription = null)
                         }
@@ -166,3 +196,10 @@ fun ManualEntryScreen(
         }
     }
 }
+
+private fun formatGramsInput(grams: Double): String =
+    if (abs(grams - grams.roundToInt()) < 0.05) {
+        grams.roundToInt().toString()
+    } else {
+        String.format(Locale.US, "%.1f", grams)
+    }

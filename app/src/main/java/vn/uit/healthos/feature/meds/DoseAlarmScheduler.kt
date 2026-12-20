@@ -11,8 +11,6 @@ import vn.uit.healthos.MainActivity
 import javax.inject.Inject
 import javax.inject.Singleton
 
-const val DEFAULT_MED_TZID = "Asia/Ho_Chi_Minh"
-
 @Singleton
 class DoseAlarmScheduler @Inject constructor(
     @param:ApplicationContext private val context: Context,
@@ -75,6 +73,16 @@ class DoseAlarmScheduler @Inject constructor(
 
     fun dismissNotification(occurrenceId: String) {
         context.getSystemService(NotificationManager::class.java)?.cancel(requestCodeFor(occurrenceId))
+    }
+
+    /** Removes every active notification posted on [DoseAlarmReceiver.CHANNEL_ID]. */
+    fun dismissAllNotifications() {
+        val nm = context.getSystemService(NotificationManager::class.java) ?: return
+        runCatching {
+            nm.activeNotifications
+                .filter { it.notification.channelId == DoseAlarmReceiver.CHANNEL_ID }
+                .forEach { nm.cancel(it.tag, it.id) }
+        }
     }
 
     /** Cancels the alarm and removes any reminder notification already shown for this dose. */

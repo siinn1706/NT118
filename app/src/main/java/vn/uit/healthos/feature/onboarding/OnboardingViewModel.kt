@@ -18,6 +18,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -134,9 +135,9 @@ class OnboardingViewModel @Inject constructor(
                         fullName = profile.fullName ?: profile.displayName,
                         dateOfBirth = profile.dateOfBirth ?: s.dateOfBirth,
                         sex = BiologicalSex.entries.firstOrNull { it.apiValue == profile.gender } ?: s.sex,
-                        heightCm = profile.heightCm?.toInt()?.toString() ?: s.heightCm,
-                        weightKg = profile.weightKg?.toString() ?: s.weightKg,
-                        targetWeightKg = profile.weightKg?.toString() ?: s.targetWeightKg,
+                        heightCm = profile.heightCm?.let(::formatDecimalWeight) ?: s.heightCm,
+                        weightKg = profile.weightKg?.let(::formatDecimalWeight) ?: s.weightKg,
+                        targetWeightKg = prefillTargetWeight(profile.weightKg, s.goalDirection).ifBlank { s.targetWeightKg },
                         bloodType = profile.bloodType.orEmpty(),
                         contacts = profile.emergencyContacts?.takeIf { it.isNotEmpty() }?.map {
                             EmergencyContactForm(
@@ -160,18 +161,26 @@ class OnboardingViewModel @Inject constructor(
     fun onFullNameChange(v: String) = _state.update { it.copy(fullName = v, validationError = null, errorMessage = null) }
     fun onDateOfBirthChange(v: String) = _state.update { it.copy(dateOfBirth = v, validationError = null, errorMessage = null) }
     fun onSexChange(v: BiologicalSex) = _state.update { it.copy(sex = v) }
-    fun onHeightChange(v: String) = _state.update { it.copy(heightCm = v.filter { c -> c.isDigit() || c == '.' }, validationError = null) }
-    fun onWeightChange(v: String) = _state.update { it.copy(weightKg = v.filter { c -> c.isDigit() || c == '.' }, validationError = null) }
+    fun onHeightChange(v: String) = _state.update {
+        it.copy(heightCm = normalizeDecimalInput(v), validationError = null, errorMessage = null)
+    }
+    fun onWeightChange(v: String) = _state.update {
+        it.copy(weightKg = normalizeDecimalInput(v), validationError = null, errorMessage = null)
+    }
     fun onBloodTypeChange(v: String) = _state.update { it.copy(bloodType = v.uppercase().take(4)) }
     fun onActivityChange(v: ActivityLevel) = _state.update { it.copy(activityLevel = v) }
-    fun onGoalDirectionChange(v: GoalDirection) = _state.update { it.copy(goalDirection = v) }
+    fun onGoalDirectionChange(v: GoalDirection) = _state.update {
+        it.copy(goalDirection = v, validationError = null, errorMessage = null)
+    }
     /** Applies the accent at once (the whole app recolours as a preview) and syncs it like Settings does. */
     fun onAccentChange(preset: AccentPreset) {
         _state.update { it.copy(accentPreset = preset) }
         viewModelScope.launch { profileRepository.setAccentPreset(preset) }
     }
 
-    fun onTargetWeightChange(v: String) = _state.update { it.copy(targetWeightKg = v.filter { c -> c.isDigit() || c == '.' }, validationError = null) }
+    fun onTargetWeightChange(v: String) = _state.update {
+        it.copy(targetWeightKg = normalizeDecimalInput(v), validationError = null, errorMessage = null)
+    }
 
     fun onContactChange(index: Int, updated: EmergencyContactForm) {
         _state.update { s ->
@@ -198,11 +207,13 @@ class OnboardingViewModel @Inject constructor(
     }
 
     fun previousStep() {
+        if (_state.value.loading) return
         _state.update { it.copy(step = OnboardingSteps.previous(it.step), validationError = null, errorMessage = null) }
     }
 
     fun nextStep() {
         val current = _state.value
+        if (current.loading) return
         val error = validateStep(current)
         if (error != null) {
             _state.update { it.copy(validationError = error) }
@@ -210,15 +221,21 @@ class OnboardingViewModel @Inject constructor(
         }
         val next = OnboardingSteps.next(current.step)
         _state.update {
-            // The goal step starts from the weight just entered rather than an invented number.
-            it.copy(step = next, targetWeightKg = it.targetWeightKg.ifBlank { it.weightKg }, validationError = null, errorMessage = null)
+            // The goal step starts from the weight just entered, clamped to [30, 200] and aligned with the goal.
+            val prefilled = it.targetWeightKg.ifBlank {
+                prefillTargetWeight(it.weightKg.toDoubleOrNull(), it.goalDirection)
+            }
+            it.copy(step = next, targetWeightKg = prefilled, validationError = null, errorMessage = null)
         }
         persistDraftAsync()
     }
 
     fun completeOnboarding() {
         val s = _state.value
-        val error = validateStep(s)
+        if (s.loading) return
+        val error = validateStep(s, OnboardingSteps.BODY)
+            ?: validateStep(s, OnboardingSteps.GOAL)
+            ?: validateStep(s, OnboardingSteps.CONTACTS)
         if (error != null) {
             _state.update { it.copy(validationError = error) }
             return
@@ -228,11 +245,20 @@ class OnboardingViewModel @Inject constructor(
             return
         }
         val tdee = s.tdee
-        val targetWeight = s.targetWeightKg.toDoubleOrNull()?.coerceIn(30.0, 200.0)
-            ?: s.weightKg.toDoubleOrNull()?.coerceIn(30.0, 200.0)
+        val targetWeight = s.targetWeightKg.toDoubleOrNull()?.coerceIn(MIN_TARGET_WEIGHT_KG, MAX_TARGET_WEIGHT_KG)
+            ?: s.weightKg.toDoubleOrNull()?.coerceIn(MIN_TARGET_WEIGHT_KG, MAX_TARGET_WEIGHT_KG)
 
+        _state.update { it.copy(loading = true, errorMessage = null, validationError = null) }
         viewModelScope.launch {
-            _state.update { it.copy(loading = true, errorMessage = null) }
+            if (targetWeight != null) {
+                when (val goalRes = profileRepository.saveHealthGoal(targetWeightKg = targetWeight)) {
+                    is ApiResult.Failure -> {
+                        _state.update { it.copy(loading = false, errorMessage = goalRes.error.toUiText()) }
+                        return@launch
+                    }
+                    is ApiResult.Success -> Unit
+                }
+            }
             val profileBody = UserProfileUpdateBody(
                 fullName = s.fullName.trim(),
                 dateOfBirth = s.dateOfBirth.trim(),
@@ -251,9 +277,6 @@ class OnboardingViewModel @Inject constructor(
                 is ApiResult.Success -> Unit
             }
 
-            if (targetWeight != null) {
-                profileRepository.saveHealthGoal(targetWeightKg = targetWeight)
-            }
             if (tdee != null) {
                 preferencesRepository.setNutritionTargets(
                     dailyCalorieTarget = tdee.targetCalories,
@@ -269,7 +292,7 @@ class OnboardingViewModel @Inject constructor(
         }
     }
 
-    private fun validateStep(s: OnboardingUiState): String? = when (s.step) {
+    private fun validateStep(s: OnboardingUiState, step: Int = s.step): String? = when (step) {
         OnboardingSteps.BODY -> when {
             s.fullName.isBlank() -> "NAME_REQUIRED"
             s.ageYears == null -> "DOB_INVALID"
@@ -277,10 +300,11 @@ class OnboardingViewModel @Inject constructor(
             s.weightKg.toDoubleOrNull()?.let { it in 20.0..500.0 } != true -> "WEIGHT_INVALID"
             else -> null
         }
-        OnboardingSteps.GOAL -> when {
-            s.targetWeightKg.toDoubleOrNull()?.let { it in 30.0..200.0 } != true -> "TARGET_WEIGHT_INVALID"
-            else -> null
-        }
+        OnboardingSteps.GOAL -> validateTargetWeight(
+            targetWeightKg = s.targetWeightKg.toDoubleOrNull(),
+            currentWeightKg = s.weightKg.toDoubleOrNull(),
+            goalDirection = s.goalDirection,
+        )
         OnboardingSteps.CONTACTS -> if (s.contacts.map { it.toInput() }.toContactsOrNull() == null) "CONTACT_INCOMPLETE" else null
         else -> null
     }
@@ -322,41 +346,107 @@ class OnboardingViewModel @Inject constructor(
     }
 
     private fun applyDraft(data: JsonObject) {
-        _state.update { s ->
-            val contactsArray: JsonArray? = runCatching { data["emergency_contacts"]?.jsonArray }.getOrNull()
-            val restoredContacts = contactsArray?.mapNotNull { el ->
-                runCatching {
-                    val obj = el.jsonObject
-                    EmergencyContactForm(
-                        name = obj["name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                        relationship = obj["relationship"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                        phone = obj["phone"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                        email = obj["email"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                    )
-                }.getOrNull()
-            }?.takeIf { it.isNotEmpty() }
+        _state.update { s -> applyOnboardingDraft(s, data) }
+    }
+}
 
-            s.copy(
-                fullName = data["full_name"]?.jsonPrimitive?.contentOrNull?.ifBlank { null } ?: s.fullName,
-                dateOfBirth = data["date_of_birth"]?.jsonPrimitive?.contentOrNull?.ifBlank { null } ?: s.dateOfBirth,
-                sex = BiologicalSex.entries.firstOrNull {
-                    it.apiValue == data["gender"]?.jsonPrimitive?.contentOrNull
-                } ?: s.sex,
-                heightCm = data["height_cm"]?.jsonPrimitive?.contentOrNull?.ifBlank { null } ?: s.heightCm,
-                weightKg = data["weight_kg"]?.jsonPrimitive?.contentOrNull?.ifBlank { null } ?: s.weightKg,
-                bloodType = data["blood_type"]?.jsonPrimitive?.contentOrNull ?: s.bloodType,
-                activityLevel = ActivityLevel.entries.firstOrNull {
-                    it.key == data["activity_level"]?.jsonPrimitive?.contentOrNull
-                } ?: s.activityLevel,
-                goalDirection = GoalDirection.entries.firstOrNull {
-                    it.key == data["goal_direction"]?.jsonPrimitive?.contentOrNull
-                } ?: s.goalDirection,
-                targetWeightKg = data["target_weight_kg"]?.jsonPrimitive?.contentOrNull?.ifBlank { null }
-                    ?: s.targetWeightKg,
-                contacts = restoredContacts ?: s.contacts,
-            )
+internal const val MIN_TARGET_WEIGHT_KG = 30.0
+internal const val MAX_TARGET_WEIGHT_KG = 200.0
+
+/**
+ * Normalizes locale decimal input: converts `,` to `.`, drops non-digits, and keeps at most one decimal point.
+ */
+internal fun normalizeDecimalInput(raw: String): String {
+    val sb = StringBuilder(raw.length)
+    var seenDot = false
+    for (c in raw) {
+        when {
+            c.isDigit() -> sb.append(c)
+            (c == '.' || c == ',') && !seenDot -> {
+                seenDot = true
+                sb.append('.')
+            }
         }
     }
+    return sb.toString()
+}
+
+/** Formats a weight/height value cleanly without a trailing `.0` when it is an exact integer. */
+internal fun formatDecimalWeight(value: Double): String =
+    if (value % 1.0 == 0.0) value.toInt().toString() else value.toString()
+
+/** Prefills target weight within `[30.0, 200.0]` aligned with [goalDirection]. */
+internal fun prefillTargetWeight(weightKg: Double?, goalDirection: GoalDirection): String {
+    val w = weightKg ?: return ""
+    val suggested = when (goalDirection) {
+        GoalDirection.LOSE -> (w - 2.0).coerceIn(MIN_TARGET_WEIGHT_KG, MAX_TARGET_WEIGHT_KG)
+        GoalDirection.GAIN -> (w + 2.0).coerceIn(MIN_TARGET_WEIGHT_KG, MAX_TARGET_WEIGHT_KG)
+        GoalDirection.MAINTAIN -> w.coerceIn(MIN_TARGET_WEIGHT_KG, MAX_TARGET_WEIGHT_KG)
+    }
+    return formatDecimalWeight(suggested)
+}
+
+/** Validates target weight range `[30.0, 200.0]` and directional consistency with [goalDirection]. */
+internal fun validateTargetWeight(
+    targetWeightKg: Double?,
+    currentWeightKg: Double?,
+    goalDirection: GoalDirection,
+): String? {
+    if (targetWeightKg == null || targetWeightKg !in MIN_TARGET_WEIGHT_KG..MAX_TARGET_WEIGHT_KG) {
+        return "TARGET_WEIGHT_INVALID"
+    }
+    if (currentWeightKg != null) {
+        when (goalDirection) {
+            GoalDirection.LOSE -> if (targetWeightKg >= currentWeightKg) return "TARGET_WEIGHT_MUST_BE_LOWER"
+            GoalDirection.GAIN -> if (targetWeightKg <= currentWeightKg) return "TARGET_WEIGHT_MUST_BE_HIGHER"
+            GoalDirection.MAINTAIN -> Unit
+        }
+    }
+    return null
+}
+
+/** Applies a persisted onboarding draft JSON object onto [current], including the saved step index. */
+internal fun applyOnboardingDraft(current: OnboardingUiState, data: JsonObject): OnboardingUiState {
+    val contactsArray: JsonArray? = runCatching { data["emergency_contacts"]?.jsonArray }.getOrNull()
+    val restoredContacts = contactsArray?.mapNotNull { el ->
+        runCatching {
+            val obj = el.jsonObject
+            EmergencyContactForm(
+                name = obj["name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                relationship = obj["relationship"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                phone = obj["phone"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                email = obj["email"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            )
+        }.getOrNull()
+    }?.takeIf { it.isNotEmpty() }
+
+    val restoredStep = runCatching { data["step"]?.jsonPrimitive?.intOrNull }.getOrNull()
+        ?.coerceIn(OnboardingSteps.BODY, OnboardingSteps.LAST)
+        ?: current.step
+
+    return current.copy(
+        step = restoredStep,
+        fullName = data["full_name"]?.jsonPrimitive?.contentOrNull?.ifBlank { null } ?: current.fullName,
+        dateOfBirth = data["date_of_birth"]?.jsonPrimitive?.contentOrNull?.ifBlank { null } ?: current.dateOfBirth,
+        sex = BiologicalSex.entries.firstOrNull {
+            it.apiValue == data["gender"]?.jsonPrimitive?.contentOrNull
+        } ?: current.sex,
+        heightCm = data["height_cm"]?.jsonPrimitive?.contentOrNull
+            ?.let(::normalizeDecimalInput)?.ifBlank { null } ?: current.heightCm,
+        weightKg = data["weight_kg"]?.jsonPrimitive?.contentOrNull
+            ?.let(::normalizeDecimalInput)?.ifBlank { null } ?: current.weightKg,
+        bloodType = data["blood_type"]?.jsonPrimitive?.contentOrNull ?: current.bloodType,
+        activityLevel = ActivityLevel.entries.firstOrNull {
+            it.key == data["activity_level"]?.jsonPrimitive?.contentOrNull
+        } ?: current.activityLevel,
+        goalDirection = GoalDirection.entries.firstOrNull {
+            it.key == data["goal_direction"]?.jsonPrimitive?.contentOrNull
+        } ?: current.goalDirection,
+        targetWeightKg = data["target_weight_kg"]?.jsonPrimitive?.contentOrNull
+            ?.let(::normalizeDecimalInput)?.ifBlank { null }
+            ?: current.targetWeightKg,
+        contacts = restoredContacts ?: current.contacts,
+    )
 }
 
 /** Onboarding shares the contact rules of the contacts editor, so both send the same shape to the server. */

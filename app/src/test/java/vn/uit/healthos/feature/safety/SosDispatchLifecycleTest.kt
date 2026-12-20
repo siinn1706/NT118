@@ -38,12 +38,16 @@ private class InMemorySosEventStorage(initial: SosEvent? = null) : SosEventStora
 
 private class FakeSideEffects : SosController.SideEffects {
     val posted = mutableListOf<SosEvent?>()
+    val liveUpdated = mutableListOf<SosEvent>()
     var fallDetectionStopped = 0
 
     override fun startAlarm() = Unit
     override fun stopAlarm() = Unit
     override fun postNotification(event: SosEvent?) {
         posted += event
+    }
+    override fun updateNotificationIfActive(event: SosEvent) {
+        liveUpdated += event
     }
     override fun acquireWakeLock() = Unit
     override fun releaseWakeLock() = Unit
@@ -370,5 +374,309 @@ class SosDispatchLifecycleTest {
 
         assertEquals(listOf("evt-stale"), deletedEmails)
         assertEquals(1, flushed)
+    }
+
+    @Test
+    fun recordSmsPartLiveUpdatesNotificationWhenEventIsDone() = runTest {
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+        val initialDone = SosEvent(
+            id = "evt-done",
+            trigger = SosTrigger.MANUAL,
+            armedAtMs = 1_000_000L,
+            deadlineMs = 1_005_000L,
+            phase = SosPhase.DONE,
+            contacts = listOf(
+                SosContactRow(
+                    name = "Mom",
+                    phone = "0901000001",
+                    sms = SmsRecord(launch = SmsLaunch.QUEUED, partCount = 1),
+                ),
+            ),
+        )
+        val store = InMemorySosEventStorage(initialDone)
+        val sideEffects = FakeSideEffects()
+        val controller = SosController(
+            store = store,
+            dispatchEvent = {},
+            readSnapshotAndOwner = { SosDispatchSnapshot() to "user-a" },
+            clearSafetyPrefs = {},
+            deleteStaleEmail = {},
+            currentSessionUserId = { "user-a" },
+            currentDataOwner = { "user-a" },
+            sessionTokens = MutableStateFlow(SessionTokens("acc-a", "ref-a", "user-a")),
+            sideEffects = sideEffects,
+            nowMs = { 1_010_000L },
+            workerDispatcher = testDispatcher,
+        )
+
+        controller.recordSmsPart("evt-done", SosEvents.phoneKey("0901000001"), 0, SmsPartOutcome.SENT)
+
+        assertEquals(1, sideEffects.liveUpdated.size)
+        assertEquals(1, sideEffects.liveUpdated.single().smsSentCount)
+    }
+
+    @Test
+    fun sosDeliveryUnconfirmedFlagsFailedDoneWithoutSmsOrQueuedEmail() {
+        val failedDone = SosEvent(
+            id = "evt-1",
+            trigger = SosTrigger.MANUAL,
+            armedAtMs = 1_000L,
+            deadlineMs = 6_000L,
+            phase = SosPhase.DONE,
+            contacts = listOf(
+                SosContactRow("Mom", "0901000001", sms = SmsRecord(launch = SmsLaunch.NO_PERMISSION)),
+            ),
+            emailDelivery = SosEmailDelivery.UNAVAILABLE,
+        )
+        assertTrue(isSosDeliveryUnconfirmed(failedDone))
+        assertFalse(isSosDeliveryUnconfirmed(failedDone.copy(emailDelivery = SosEmailDelivery.QUEUED)))
+        assertFalse(
+            isSosDeliveryUnconfirmed(
+                failedDone.copy(
+                    contacts = listOf(
+                        SosContactRow(
+                            "Mom",
+                            "0901000001",
+                            sms = SmsRecord(launch = SmsLaunch.QUEUED, partCount = 1, sentOk = setOf(0)),
+                        ),
+                    ),
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun dualSimAskEveryTimeFallsBackToActiveSubscriptionId() {
+        val invalid = -1
+        assertEquals(
+            2,
+            SmsSender.resolveSmsSubscriptionId(
+                defaultSmsSubId = invalid,
+                defaultVoiceSubId = 2,
+                defaultDataSubId = 3,
+                defaultSubId = 4,
+                activeSubIds = listOf(5),
+                invalidSubId = invalid,
+            ),
+        )
+        assertEquals(
+            5,
+            SmsSender.resolveSmsSubscriptionId(
+                defaultSmsSubId = invalid,
+                defaultVoiceSubId = invalid,
+                defaultDataSubId = invalid,
+                defaultSubId = invalid,
+                activeSubIds = listOf(5, 6),
+                invalidSubId = invalid,
+            ),
+        )
+        assertEquals(
+            invalid,
+            SmsSender.resolveSmsSubscriptionId(
+                defaultSmsSubId = invalid,
+                defaultVoiceSubId = invalid,
+                defaultDataSubId = invalid,
+                defaultSubId = invalid,
+                activeSubIds = emptyList(),
+                invalidSubId = invalid,
+            ),
+        )
+    }
+
+    @Test
+    fun dataOnlyEsimAsDefaultDataIsTriedAfterTheVoiceSim() {
+        val invalid = -1
+        // "Ask every time" for SMS and calls, travel eSIM (2) set as the data SIM.
+        val candidates = SmsSender.candidateSmsSubscriptionIds(
+            defaultSmsSubId = invalid,
+            defaultVoiceSubId = invalid,
+            defaultDataSubId = 2,
+            defaultSubId = invalid,
+            activeSubIds = listOf(1, 2),
+            invalidSubId = invalid,
+        )
+        assertEquals(listOf(1, 2), candidates)
+        assertEquals(
+            1,
+            SmsSender.resolveSmsSubscriptionId(
+                defaultSmsSubId = invalid,
+                defaultVoiceSubId = invalid,
+                defaultDataSubId = 2,
+                defaultSubId = invalid,
+                activeSubIds = listOf(1, 2),
+                invalidSubId = invalid,
+            ),
+        )
+        assertEquals(2, SmsSender.alternateSubscriptionId(candidates, failedSubId = 1, invalidSubId = invalid))
+        assertEquals(1, SmsSender.alternateSubscriptionId(candidates, failedSubId = 2, invalidSubId = invalid))
+        // A send on the platform default has no known SIM to avoid, so there is nothing to fail over to.
+        assertNull(SmsSender.alternateSubscriptionId(candidates, failedSubId = invalid, invalidSubId = invalid))
+        assertNull(SmsSender.alternateSubscriptionId(listOf(1), failedSubId = 1, invalidSubId = invalid))
+    }
+
+    @Test
+    fun explicitSmsSimWinsAndCandidatesAreDistinctAndCapped() {
+        val invalid = -1
+        assertEquals(
+            listOf(3, 1),
+            SmsSender.candidateSmsSubscriptionIds(
+                defaultSmsSubId = 3,
+                defaultVoiceSubId = 3,
+                defaultDataSubId = 3,
+                defaultSubId = 3,
+                activeSubIds = listOf(3, 1, 7),
+                invalidSubId = invalid,
+            ),
+        )
+        assertTrue(
+            SmsSender.candidateSmsSubscriptionIds(invalid, invalid, invalid, invalid, emptyList(), invalid).isEmpty(),
+        )
+    }
+
+    @Test
+    fun onlyNetworkUnreachableSendFailuresTriggerSimFailover() {
+        assertTrue(SmsSender.isFailoverResultCode(android.telephony.SmsManager.RESULT_ERROR_NO_SERVICE))
+        assertTrue(SmsSender.isFailoverResultCode(android.telephony.SmsManager.RESULT_ERROR_RADIO_OFF))
+        assertTrue(SmsSender.isFailoverResultCode(android.telephony.SmsManager.RESULT_ERROR_GENERIC_FAILURE))
+        assertFalse(SmsSender.isFailoverResultCode(android.app.Activity.RESULT_OK))
+        assertFalse(SmsSender.isFailoverResultCode(android.telephony.SmsManager.RESULT_ERROR_NULL_PDU))
+    }
+
+    private class RecordingFailover(private val alternate: Int?) : SosController.SmsFailover {
+        val resends = mutableListOf<Triple<String, Int, Int>>()
+        var resendText: String? = null
+
+        override fun alternateSubId(failedSubId: Int): Int? = alternate?.takeIf { it != failedSubId }
+
+        override fun resend(
+            eventId: String,
+            phone: String,
+            text: String,
+            attempt: Int,
+            subId: Int,
+            onParts: (Int) -> Unit,
+        ): SmsLaunchResult {
+            resends += Triple(phone, attempt, subId)
+            resendText = text
+            onParts(2)
+            return SmsLaunchResult(SmsLaunch.QUEUED, 2, subId)
+        }
+    }
+
+    private fun failoverController(store: InMemorySosEventStorage, failover: SosController.SmsFailover, sideEffects: FakeSideEffects) =
+        SosController(
+            store = store,
+            dispatchEvent = {},
+            readSnapshotAndOwner = { SosDispatchSnapshot() to "user-a" },
+            clearSafetyPrefs = {},
+            deleteStaleEmail = {},
+            currentSessionUserId = { "user-a" },
+            currentDataOwner = { "user-a" },
+            sessionTokens = MutableStateFlow(SessionTokens("acc-a", "ref-a", "user-a")),
+            sideEffects = sideEffects,
+            nowMs = { 1_010_000L },
+            // Never advanced: the session collector must not race the synchronous report handling under test.
+            workerDispatcher = StandardTestDispatcher(),
+            smsFailover = failover,
+        )
+
+    private fun queuedEvent(phase: SosPhase) = SosEvent(
+        id = "evt-sim",
+        trigger = SosTrigger.MANUAL,
+        armedAtMs = 1_000_000L,
+        deadlineMs = 1_005_000L,
+        phase = phase,
+        dispatchSnapshot = SosDispatchSnapshot(userName = "User A", shareUrl = "https://example.com/e/tok"),
+        contacts = listOf(
+            SosContactRow(
+                name = "Mom",
+                phone = "0901000001",
+                sms = SmsRecord(launch = SmsLaunch.QUEUED, partCount = 2),
+            ),
+        ),
+    )
+
+    @Test
+    fun asyncNoServiceReportRetriesOnceOnTheOtherSimAndIgnoresStaleReports() {
+        val store = InMemorySosEventStorage(queuedEvent(SosPhase.DISPATCHING))
+        val failover = RecordingFailover(alternate = 2)
+        val controller = failoverController(store, failover, FakeSideEffects())
+        val key = SosEvents.phoneKey("0901000001")
+        val noService = android.telephony.SmsManager.RESULT_ERROR_NO_SERVICE
+
+        controller.recordSmsPart("evt-sim", key, 0, SmsPartOutcome.SEND_FAILED, attempt = 0, usedSubId = 1, resultCode = noService)
+        // The second part of the first attempt fails too: it must not start a second retry.
+        controller.recordSmsPart("evt-sim", key, 1, SmsPartOutcome.SEND_FAILED, attempt = 0, usedSubId = 1, resultCode = noService)
+
+        assertEquals(listOf(Triple("0901000001", 1, 2)), failover.resends)
+        assertEquals(SosDispatcher.smsTextFor(store.event.value!!), failover.resendText)
+        val row = store.event.value!!.contacts.single()
+        assertEquals(1, row.sms.attempt)
+        assertEquals(SmsLaunch.QUEUED, row.sms.launch)
+        assertEquals(2, row.sms.partCount)
+        assertTrue(row.sms.sentFailed.isEmpty())
+        assertEquals(SmsStatus.SENDING, row.sms.status)
+
+        // The retry on SIM 2 succeeds; a late report from the abandoned attempt changes nothing.
+        controller.recordSmsPart("evt-sim", key, 0, SmsPartOutcome.SENT, attempt = 1, usedSubId = 2, resultCode = -1)
+        controller.recordSmsPart("evt-sim", key, 1, SmsPartOutcome.SENT, attempt = 1, usedSubId = 2, resultCode = -1)
+        controller.recordSmsPart("evt-sim", key, 1, SmsPartOutcome.SEND_FAILED, attempt = 0, usedSubId = 1, resultCode = noService)
+        assertEquals(SmsStatus.SENT, store.event.value!!.contacts.single().sms.status)
+
+        // A failure of the retry itself is final: no third attempt.
+        controller.recordSmsPart("evt-sim", key, 0, SmsPartOutcome.SEND_FAILED, attempt = 1, usedSubId = 2, resultCode = noService)
+        assertEquals(1, failover.resends.size)
+        assertEquals(SmsStatus.FAILED, store.event.value!!.contacts.single().sms.status)
+    }
+
+    @Test
+    fun failoverIsSkippedWithoutAnotherSimOrForNonNetworkErrors() {
+        val key = SosEvents.phoneKey("0901000001")
+        val singleSim = InMemorySosEventStorage(queuedEvent(SosPhase.DISPATCHING))
+        val noAlternate = RecordingFailover(alternate = null)
+        failoverController(singleSim, noAlternate, FakeSideEffects()).recordSmsPart(
+            "evt-sim", key, 0, SmsPartOutcome.SEND_FAILED, attempt = 0, usedSubId = 1,
+            resultCode = android.telephony.SmsManager.RESULT_ERROR_NO_SERVICE,
+        )
+        assertTrue(noAlternate.resends.isEmpty())
+        assertEquals(SmsStatus.FAILED, singleSim.event.value!!.contacts.single().sms.status)
+
+        val nullPdu = InMemorySosEventStorage(queuedEvent(SosPhase.DISPATCHING))
+        val dualSim = RecordingFailover(alternate = 2)
+        failoverController(nullPdu, dualSim, FakeSideEffects()).recordSmsPart(
+            "evt-sim", key, 0, SmsPartOutcome.SEND_FAILED, attempt = 0, usedSubId = 1,
+            resultCode = android.telephony.SmsManager.RESULT_ERROR_NULL_PDU,
+        )
+        assertTrue(dualSim.resends.isEmpty())
+    }
+
+    @Test
+    fun failoverAfterDispatchCompletedRefreshesTheResultNotification() {
+        val store = InMemorySosEventStorage(queuedEvent(SosPhase.DONE))
+        val failover = RecordingFailover(alternate = 2)
+        val sideEffects = FakeSideEffects()
+        failoverController(store, failover, sideEffects).recordSmsPart(
+            "evt-sim", SosEvents.phoneKey("0901000001"), 0, SmsPartOutcome.SEND_FAILED, attempt = 0, usedSubId = 1,
+            resultCode = android.telephony.SmsManager.RESULT_ERROR_RADIO_OFF,
+        )
+        assertEquals(1, failover.resends.size)
+        assertEquals(1, store.event.value!!.contacts.single().sms.attempt)
+        assertTrue(sideEffects.liveUpdated.isNotEmpty())
+    }
+
+    @Test
+    fun sessionEndStopsFallDetectionOnlyWithoutAnActiveSos() {
+        listOf(
+            null to 1,
+            queuedEvent(SosPhase.DONE) to 1,
+            queuedEvent(SosPhase.DISPATCHING) to 0,
+            queuedEvent(SosPhase.DISPATCHING).copy(phase = SosPhase.COUNTDOWN) to 0,
+        ).forEach { (event, expectedStops) ->
+            val sideEffects = FakeSideEffects()
+            val store = InMemorySosEventStorage(event)
+            failoverController(store, SosController.SmsFailover.None, sideEffects).onSessionEnded()
+            assertEquals("phase=${event?.phase}", expectedStops, sideEffects.fallDetectionStopped)
+            assertEquals(event, store.event.value)
+        }
     }
 }

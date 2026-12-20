@@ -168,9 +168,12 @@ object CoachMomentSelector {
             candidates += span.wakeAt.plusMinutes(catchUpMin)
         }
         ctx.nextEvent?.let { event ->
-            val start = now.plusMinutes(event.startsInMin.toLong())
+            val start = event.beginMs
+                ?.let { ZonedDateTime.ofInstant(java.time.Instant.ofEpochMilli(it), now.zone) }
+                ?: now.plusMinutes(event.startsInMin.toLong())
             candidates += start.minusMinutes(PRE_EVENT_MAX_START.toLong())
             candidates += start.minusMinutes(PRE_EVENT_MIN_START.toLong())
+            candidates += start
         }
         val cap = now.plusMinutes(MAX_HOLD_MIN)
         return (candidates.filter { it.isAfter(now) } + cap).minBy { it.toInstant() }

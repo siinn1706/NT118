@@ -43,6 +43,22 @@ def _generate_refresh_token() -> str:
     return secrets.token_urlsafe(64)
 
 
+def _as_aware(value: datetime) -> datetime:
+    return value if value.tzinfo is not None else value.replace(tzinfo=timezone.utc)
+
+
+def _account_refuses_refresh(user: User, session: RefreshTokenSession) -> bool:
+    """A soft-deleted account, or a session minted before the user's global
+    token cutoff, must never be rotated into a fresh access token."""
+    if getattr(user, "deleted_at", None) is not None:
+        return True
+    cutoff = getattr(user, "tokens_invalidated_at", None)
+    created_at = getattr(session, "created_at", None)
+    if cutoff is not None and created_at is not None:
+        return _as_aware(created_at) < _as_aware(cutoff)
+    return False
+
+
 def _normalize_user_agent(user_agent: str | None) -> str | None:
     if user_agent is None:
         return None
@@ -182,6 +198,8 @@ async def rotate_refresh_token(
                         raise RefreshTokenError()
                     if is_active_ban(user, now=now):
                         raise RefreshTokenUserBannedError()
+                    if _account_refuses_refresh(user, session):
+                        raise RefreshTokenError()
 
                     sibling_plaintext = _generate_refresh_token()
                     sibling = RefreshTokenSession(
@@ -237,6 +255,10 @@ async def rotate_refresh_token(
         session.revoked_at = now
         await db.flush()
         raise RefreshTokenUserBannedError()
+    if _account_refuses_refresh(user, session):
+        session.revoked_at = now
+        await db.flush()
+        raise RefreshTokenError()
 
     replacement_plaintext = _generate_refresh_token()
     replacement = RefreshTokenSession(

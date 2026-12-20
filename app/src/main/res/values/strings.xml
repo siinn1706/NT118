@@ -133,6 +133,8 @@
     <string name="onboarding_err_height">Chiều cao cần từ 50 đến 300 cm</string>
     <string name="onboarding_err_weight">Cân nặng cần từ 20 đến 500 kg</string>
     <string name="onboarding_err_target_weight">Cân nặng mục tiêu cần từ 30 đến 200 kg</string>
+    <string name="onboarding_err_target_weight_lose">Với mục tiêu giảm cân, cân nặng mục tiêu cần nhỏ hơn cân nặng hiện tại</string>
+    <string name="onboarding_err_target_weight_gain">Với mục tiêu tăng cân, cân nặng mục tiêu cần lớn hơn cân nặng hiện tại</string>
     <string name="onboarding_err_contact">Mỗi người liên hệ cần đủ họ tên, quan hệ và số điện thoại hợp lệ (8–15 chữ số); email nếu có phải đúng định dạng</string>
 
     <!-- Profile & Settings -->
@@ -208,6 +210,7 @@
     <string name="steps_channel_desc">Ghi nhận số bước chân từ cảm biến điện thoại</string>
     <string name="steps_notification_title">HealthOS đang đếm bước chân</string>
     <string name="steps_notification_body">Hôm nay: %1$d bước</string>
+    <string name="steps_notification_public_body">Đang theo dõi hoạt động trong nền</string>
     <string name="climate_title">Thời tiết &amp; Không khí</string>
     <string name="climate_source_time">Open-Meteo · %1$s</string>
     <string name="climate_temp_label">Nhiệt độ</string>
@@ -365,10 +368,10 @@
     <!-- Camera Heart Rate (PPG) -->
     <string name="ppg_guide_title">Đặt ngón tay lên camera sau</string>
     <string name="ppg_guide_step_1">1. Ngồi yên, thả lỏng tay trong 1 phút trước khi đo.</string>
-    <string name="ppg_guide_step_2">2. Đặt nhẹ đầu ngón trỏ che kín ống kính chính và đèn flash ở mặt sau.</string>
-    <string name="ppg_guide_step_3">3. Giữ yên trong 20 giây (tự dừng sau tối đa 30 giây để tránh nóng đèn).</string>
+    <string name="ppg_guide_step_2">2. Đặt nhẹ đầu ngón trỏ che kín ống kính chính ở mặt sau (ống kính lớn nhất). Trên máy có cụm camera nằm ngang như Pixel, chỉ cần để đèn flash chiếu vào mép ngón tay, không cần che cả đèn flash.</string>
+    <string name="ppg_guide_step_3">3. Giữ yên trong 20 giây kể từ khi vòng xem trước chuyển đỏ đều (tự dừng sau tối đa 35 giây đo để tránh nóng đèn).</string>
     <string name="ppg_start_action">Bắt đầu đo (20 giây)</string>
-    <string name="ppg_status_no_finger">Đặt ngón tay che kín camera sau và đèn flash</string>
+    <string name="ppg_status_no_finger">Đặt đầu ngón tay che kín ống kính chính</string>
     <string name="ppg_status_collecting">Đang thu tín hiệu mạch đập…</string>
     <string name="ppg_status_reposition">Đặt lại ngón tay nhẹ hơn và giữ yên</string>
     <string name="ppg_status_good">Tín hiệu ổn định — giữ nguyên ngón tay</string>
@@ -394,4 +397,25 @@
     <string name="background_solid">Trơn</string>
     <string name="glass_show_password">Hiện mật khẩu</string>
     <string name="glass_hide_password">Ẩn mật khẩu</string>
+
+    <!-- App Shortcuts & Share Target -->
+    <string name="shortcut_meal_snap_short">Chụp bữa ăn</string>
+    <string name="shortcut_meal_snap_long">Chụp phân tích bữa ăn</string>
+    <string name="shortcut_ppg_short">Đo nhịp tim</string>
+    <string name="shortcut_ppg_long">Đo nhịp tim bằng camera</string>
+    <string name="shortcut_safety_short">An toàn &amp; SOS</string>
+    <string name="shortcut_safety_long">Mở An toàn &amp; thẻ khẩn cấp</string>
+
+    <string name="share_target_label">HealthOS</string>
+    <string name="share_target_dialog_title">Chọn nơi xử lý ảnh</string>
+    <string name="share_target_dialog_message">Bạn muốn HealthOS dùng ảnh vừa chia sẻ cho việc gì?</string>
+    <string name="share_target_preview_cd">Ảnh vừa chia sẻ tới HealthOS</string>
+    <string name="share_target_option_meal_title">Phân tích dinh dưỡng bữa ăn</string>
+    <string name="share_target_option_meal_subtitle">Nhận diện món ăn và ước tính calo</string>
+    <string name="share_target_option_meds_title">Quét nhãn thuốc tạo lịch uống</string>
+    <string name="share_target_option_meds_subtitle">Đọc tên thuốc, hàm lượng và khung giờ offline</string>
+    <string name="share_target_option_chat_title">Đính kèm hỏi Bác sĩ AI</string>
+    <string name="share_target_option_chat_subtitle">Đính kèm ảnh vào khung trò chuyện với Bác sĩ AI</string>
+    <string name="share_target_error_too_large">Ảnh vượt quá giới hạn 10 MB nên không thể xử lý.</string>
+    <string name="share_target_error_invalid_image">Không thể đọc ảnh được chia sẻ. Vui lòng chọn tệp JPEG, PNG hoặc WEBP hợp lệ.</string>
 </resources>

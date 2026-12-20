@@ -7,8 +7,15 @@ from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
+from app.adapters.storage import is_disallowed_avatar_host, parse_relative_avatar_proxy_user_id
 from app.schemas.common import DataResponse
 from app.services.password_validator import validate_password
+
+
+def _normalize_email_input(v: object) -> object:
+    if isinstance(v, str):
+        return v.strip().lower()
+    return v
 
 
 class OAuthProfile(BaseModel):
@@ -117,6 +124,11 @@ class RequestOtpBody(BaseModel):
     username: Optional[str] = Field(None, description="Username for signup")
     password: Optional[str] = Field(None, description="Password for signup")
 
+    @field_validator("email", mode="before")
+    @classmethod
+    def normalize_email(cls, v: object) -> object:
+        return _normalize_email_input(v)
+
     @field_validator('password', mode='before')
     @classmethod
     def validate_password(cls, v):
@@ -141,6 +153,11 @@ class VerifyOtpBody(BaseModel):
     )
 
     password: str | None = Field(default=None, description="Password when Signing up")
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def normalize_email(cls, v: object) -> object:
+        return _normalize_email_input(v)
 
     @field_validator('password', mode='before')
     @classmethod
@@ -189,6 +206,11 @@ class ResetPasswordBody(BaseModel):
     email: EmailStr
     new_password: str = Field(description="New password")
     reset_token: str = Field(min_length=16, max_length=128)
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def normalize_email(cls, v: object) -> object:
+        return _normalize_email_input(v)
 
     @field_validator('new_password', mode='before')
     @classmethod
@@ -302,11 +324,17 @@ class UserProfileUpdate(BaseModel):
         if not isinstance(v, str):
             raise ValueError("avatar_url must be a string")
         s = v.strip()
+        if not s:
+            return None
         if len(s) > 512:
             raise ValueError("avatar_url exceeds maximum length")
+        if parse_relative_avatar_proxy_user_id(s) is not None:
+            return s
         lower = s.lower()
         if not (lower.startswith("http://") or lower.startswith("https://")):
-            raise ValueError("avatar_url must be an http(s) URL")
+            raise ValueError("avatar_url must be an http(s) URL or avatar proxy path")
+        if is_disallowed_avatar_host(s):
+            raise ValueError("avatar_url cannot point to internal or storage hosts")
         return s
 
     @field_validator("phone", mode="before")

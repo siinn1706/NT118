@@ -33,4 +33,29 @@
     <string name="safety_missing_field_medications">Thuốc đang dùng</string>
     <string name="safety_status_email_unavailable">Chưa khả dụng</string>
     <string name="safety_sos_email_unavailable_notice">Máy chủ chưa cấu hình gửi email cảnh báo; tin nhắn SMS vẫn được gửi trực tiếp từ điện thoại.</string>
+    <string name="safety_sos_delivery_unconfirmed_notice">Chưa xác nhận gửi được SMS hay email cảnh báo. Hãy kiểm tra lại mạng hoặc gọi trực tiếp 115.</string>
+    <string name="safety_sos_dispatching_banner_title">Đang gửi cảnh báo SOS</string>
+    <string name="safety_sos_dispatching_banner_action">Xem chi tiết</string>
+    <string name="safety_sos_locked_banner_message">Đang gửi cảnh báo SOS khẩn cấp… Mở khóa ứng dụng để xem chi tiết.</string>
+    <string name="safety_sos_minimize_action">Thu nhỏ về ứng dụng</string>
+    <string name="safety_sos_minimize_hint">Cảnh báo vẫn tiếp tục gửi khi bạn rời màn hình này.</string>
+
+    <!-- Emergency NFC Tag Writer -->
+    <string name="safety_nfc_write_action">Ghi vào thẻ NFC</string>
+    <string name="safety_nfc_not_supported">Thiết bị không hỗ trợ NFC.</string>
+    <string name="safety_nfc_disabled_title">NFC đang tắt</string>
+    <string name="safety_nfc_disabled_message">Bật NFC trong cài đặt thiết bị để ghi liên kết thẻ y tế khẩn cấp vào thẻ hoặc sticker NFC.</string>
+    <string name="safety_nfc_open_settings">Mở cài đặt NFC</string>
+    <string name="safety_nfc_dialog_title">Ghi thẻ NFC khẩn cấp</string>
+    <string name="safety_nfc_dialog_waiting">Đưa thẻ NFC sát mặt lưng điện thoại…</string>
+    <string name="safety_nfc_dialog_writing">Đang ghi dữ liệu vào thẻ NFC…</string>
+    <string name="safety_nfc_dialog_success_title">Ghi thẻ NFC thành công</string>
+    <string name="safety_nfc_dialog_success_message">Đã ghi liên kết thẻ y tế khẩn cấp (%1$d\u00A0byte). Thẻ vẫn cho phép ghi đè nếu bạn tạo mã QR mới sau này.</string>
+    <string name="safety_nfc_error_missing_or_expired">Mã QR khẩn cấp đã hết hạn hoặc chưa sẵn sàng. Hãy tạo mã QR mới trước khi ghi thẻ NFC.</string>
+    <string name="safety_nfc_error_invalid_url">Liên kết thẻ khẩn cấp không hợp lệ để ghi vào thẻ NFC.</string>
+    <string name="safety_nfc_error_unsupported">Thẻ không hỗ trợ chuẩn NDEF hoặc đã bị khóa chỉ đọc (ví dụ thẻ sinh viên/ngân hàng). Hãy dùng thẻ NFC trắng NTAG213/215/216.</string>
+    <string name="safety_nfc_error_read_only">Thẻ NFC đã bị khóa chỉ đọc, không thể ghi dữ liệu. Hãy dùng thẻ trống hoặc thẻ cho phép ghi.</string>
+    <string name="safety_nfc_error_capacity">Thẻ NFC không đủ dung lượng (cần %1$d\u00A0byte, thẻ chỉ còn %2$d\u00A0byte).</string>
+    <string name="safety_nfc_error_tag_lost">Mất kết nối thẻ NFC giữa chừng. Hãy giữ thẻ sát mặt lưng điện thoại thêm 1 giây rồi thử lại.</string>
+    <string name="safety_nfc_error_io">Không ghi được vào thẻ NFC. Hãy chạm lại thẻ khác hoặc giữ máy ổn định hơn.</string>
 </resources>

@@ -1,8 +1,10 @@
 package vn.uit.healthos.feature.widget
 
 import android.content.Context
-import android.content.Intent
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -31,6 +33,10 @@ import androidx.glance.semantics.semantics
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import vn.uit.healthos.R
 import vn.uit.healthos.feature.safety.SosCountdownActivity
 import vn.uit.healthos.feature.safety.card.EmergencyCardActivity
@@ -45,21 +51,33 @@ class SosWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val entryPoint = widgetEntryPoint(context)
-        val access = entryPoint.todaySnapshotRepository().access()
-        val status = when (access) {
-            WidgetAccess.VISIBLE -> {
-                val contacts = entryPoint.safetyPreferences().cachedContacts().size
-                if (contacts > 0) {
-                    context.resources.getQuantityString(R.plurals.widget_sos_contacts, contacts, contacts)
-                } else {
-                    context.getString(R.string.widget_sos_no_contacts)
-                }
-            }
-            else -> context.getString(R.string.widget_sos_hint)
-        }
+        val statusFlow = observeStatus(context, entryPoint)
+        val initial = statusFlow.first()
         provideContent {
+            val flow = remember { statusFlow }
+            val status by flow.collectAsState(initial)
             if (LocalSize.current.width >= WIDE.width) SosWide(status) else SosButtonOnly()
         }
+    }
+
+    private fun observeStatus(context: Context, entryPoint: WidgetEntryPoint): Flow<String> {
+        val safety = entryPoint.safetyPreferences()
+        return combine(
+            entryPoint.todaySnapshotRepository().observeAccess(),
+            safety.state,
+        ) { access, _ ->
+            when (access) {
+                WidgetAccess.VISIBLE -> {
+                    val contacts = safety.cachedContacts().size
+                    if (contacts > 0) {
+                        context.resources.getQuantityString(R.plurals.widget_sos_contacts, contacts, contacts)
+                    } else {
+                        context.getString(R.string.widget_sos_no_contacts)
+                    }
+                }
+                else -> context.getString(R.string.widget_sos_hint)
+            }
+        }.distinctUntilChanged()
     }
 
     companion object {
@@ -95,7 +113,7 @@ private fun SosButtonOnly() {
 @Composable
 private fun SosWide(status: String) {
     val context = LocalContext.current
-    val cardIntent = Intent(context, EmergencyCardActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    val cardIntent = EmergencyCardActivity.openIntent(context)
     GlassPanel(onClick = null, padding = 10.dp) {
         Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = GlanceModifier.defaultWeight()) {

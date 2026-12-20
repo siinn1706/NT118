@@ -1,10 +1,12 @@
 """Core configuration — reads from .env via pydantic-settings."""
+import ipaddress
 import logging
 import os
 import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 _config_logger = logging.getLogger(__name__)
 
@@ -32,6 +34,22 @@ BFF_SHARED_SECRET_BLOCKLIST = {
     "bff-shared-secret-prod",
 }
 METRICS_TOKEN_MIN_LENGTH = 16
+WS_SMOKE_SECRET_MIN_LENGTH = 32
+_LOCAL_APP_URL_HOSTS = {"localhost", "localhost.localdomain", "10.0.2.2", "0.0.0.0"}
+
+
+def _is_local_hostname(hostname: str) -> bool:
+    """True for loopback / emulator / unspecified hosts that no phone can reach."""
+    host = hostname.strip("[]").lower()
+    if not host or host in _LOCAL_APP_URL_HOSTS or host.endswith(".localhost"):
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return ip.is_loopback or ip.is_unspecified
 
 
 def _is_production() -> bool:
@@ -128,6 +146,8 @@ class Settings(BaseSettings):
     # METRICS_ALLOW_LOCAL: dev-only local bypass; ignored in staging/production.
     metrics_token: str | None = None
     metrics_allow_local: bool = True
+    # Internal service-to-service shared secret for the notification service.
+    notification_internal_token: str = ""
 
     # Logging format: "text" (dev) or "json" (prod/structured) (Phase 3)
     log_format: str = "text"
@@ -167,13 +187,16 @@ class Settings(BaseSettings):
     #         the FE invite-acceptance surface ships.
     group_conv_require_accept: bool = True
 
-    # ── WS smoke test secret ─────────────────────────────────────────────
-    # Shared secret for the ws-corebe-smoke auth-success probe.
-    # The smoke script sends this as X-Smoke-Secret to GET /api/v1/ws/smoke-ticket
-    # to obtain a short-lived ws_ticket for a well-known test user.
-    # If unset, the endpoint returns 403 and the auth-success probe is skipped
-    # with a warning (smoke runs in degraded-but-not-failing mode).
+    # ── WS smoke test ticket ─────────────────────────────────────────────
+    # Shared secret for the ws-corebe-smoke auth-success probe. The smoke
+    # script sends it as X-Smoke-Secret to GET /v1/ws/smoke-ticket to obtain a
+    # short-lived ws_ticket. The ticket subject is WS_SMOKE_USER_ID: a
+    # dedicated synthetic account with no conversations or friends (never the
+    # AI bot, which is a member of every private AI conversation). When either
+    # value is unset, or the secret is shorter than 32 characters, the endpoint
+    # returns 403 and the probe is skipped with a warning.
     ws_smoke_secret: str = ""
+    ws_smoke_user_id: str = ""
 
     # ── Wearable sync — Google Health API (Luồng B) ───────────────────────
     # Obtain client_id + client_secret from https://console.cloud.google.com/
@@ -361,6 +384,17 @@ class Settings(BaseSettings):
             raise ValueError(
                 "ALLOWED_ORIGINS must be explicitly set without localhost defaults or wildcards in production/staging"
             )
+
+        # Emergency-card QR/NFC links are built from APP_URL; a paramedic's
+        # phone must be able to open them over TLS.
+        app_url = (self.app_url or "").strip()
+        parsed_app_url = urlsplit(app_url)
+        if parsed_app_url.scheme != "https" or not parsed_app_url.hostname:
+            raise ValueError(f"APP_URL must be an https:// URL in {runtime_env}")
+        if parsed_app_url.username or parsed_app_url.password:
+            raise ValueError(f"APP_URL must not contain credentials in {runtime_env}")
+        if _is_local_hostname(parsed_app_url.hostname):
+            raise ValueError(f"APP_URL must not point at localhost/loopback addresses in {runtime_env}")
 
         metrics_token = (self.metrics_token or "").strip()
         if not metrics_token:

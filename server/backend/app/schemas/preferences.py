@@ -72,6 +72,7 @@ class UserPreferenceUpdate(BaseModel):
     appearance: Optional[AppearanceUpdate] = None
     leaderboard_visibility: Optional[LeaderboardVisibility] = None
     sleep_schedule: Optional[SleepScheduleUpdate] = None
+    clear_sleep_schedule: bool = False
 
     @field_validator("accent_color", mode="before")
     @classmethod

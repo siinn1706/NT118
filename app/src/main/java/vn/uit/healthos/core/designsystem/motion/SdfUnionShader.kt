@@ -22,7 +22,6 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.isSpecified
@@ -115,21 +114,39 @@ private fun sdfUnionGlass(
     val baseFill = colors.fillFor(style.kind)
     val fill = if (tint.isSpecified) blendOver(baseFill, tint) else baseFill
     val shadowColor = colors.shadow
-    return remember(first, second, blendRadius, style, fill, shadowColor, backdrop, light) {
-        val shadowPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    val shadowRadiusPx = with(LocalDensity.current) { style.shadowRadius.toPx() }
+    return remember(first, second, blendRadius, style, fill, shadowColor, shadowRadiusPx, backdrop, light) {
+        // Cache Paint, BlurMaskFilter and RectF once per modifier instance; avoid per-frame Path.combine.
+        val shadowPaint = if (shadowRadiusPx > 0f) {
+            android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = shadowColor.toArgb()
+                maskFilter = BlurMaskFilter(shadowRadiusPx / 2f, BlurMaskFilter.Blur.NORMAL)
+            }
+        } else {
+            null
+        }
+        val rectA = android.graphics.RectF()
+        val rectB = android.graphics.RectF()
         Modifier
             .drawBehind {
-                // A soft shadow under the merged body, from the same geometry as the fallback path.
-                val radius = style.shadowRadius.toPx()
-                if (radius <= 0f) return@drawBehind
-                shadowPaint.color = shadowColor.toArgb()
-                shadowPaint.maskFilter = BlurMaskFilter(radius / 2f, BlurMaskFilter.Blur.NORMAL)
-                val path = unionPath(first(), second(), blendRadius())
+                val paint = shadowPaint ?: return@drawBehind
+                val a = first()
+                val b = second()
                 drawIntoCanvas { canvas ->
-                    canvas.nativeCanvas.save()
-                    canvas.nativeCanvas.translate(0f, radius / 6f)
-                    canvas.nativeCanvas.drawPath(path.asAndroidPath(), shadowPaint)
-                    canvas.nativeCanvas.restore()
+                    val native = canvas.nativeCanvas
+                    native.save()
+                    native.translate(0f, shadowRadiusPx / 6f)
+                    if (!a.isEmpty) {
+                        rectA.set(a.left, a.top, a.right, a.bottom)
+                        val rA = a.minDimension / 2f
+                        native.drawRoundRect(rectA, rA, rA, paint)
+                    }
+                    if (!b.isEmpty) {
+                        rectB.set(b.left, b.top, b.right, b.bottom)
+                        val rB = b.minDimension / 2f
+                        native.drawRoundRect(rectB, rB, rB, paint)
+                    }
+                    native.restore()
                 }
             }
             .drawBackdrop(
@@ -318,11 +335,10 @@ fun Modifier.sdfMorphNeck(
     val refractionAmountPx = with(LocalDensity.current) { max(style.lensAmount.toPx(), MinRefractionAmount.toPx()) }
     val rimWidthPx = with(LocalDensity.current) { RimWidth.toPx() }
     val rimAlpha = style.highlightAlpha * RimStrength
-    val lightAngle = light?.angle ?: DefaultLightAngle
 
     val effect = remember(
         trigger, platter, platterCornerRadiusPx, blendRadiusPx, density,
-        fill, blurPx, refractionHeightPx, refractionAmountPx, rimWidthPx, rimAlpha, lightAngle, backdrop,
+        fill, blurPx, refractionHeightPx, refractionAmountPx, rimWidthPx, rimAlpha, light, backdrop,
     ) {
         Modifier.drawBackdrop(
             backdrop = backdrop,
@@ -346,7 +362,8 @@ fun Modifier.sdfMorphNeck(
                     fill = fill,
                     rimAlpha = rimAlpha,
                     rimWidth = rimWidthPx,
-                    lightAngle = lightAngle,
+                    // Read tilt light angle inside effects so 30 Hz sensor updates never trigger recomposition.
+                    lightAngle = light?.angle ?: DefaultLightAngle,
                 )
             },
             onDrawBackdrop = { drawBackdrop ->

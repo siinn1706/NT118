@@ -348,6 +348,7 @@ fun GlassToolbarItem(
         modifier = modifier
             .onPlaced { slot.coordinates = it }
             .graphicsLayer { translationX = group?.shiftOf(slot, travel) ?: 0f }
+            .minimumInteractiveComponentSize()
             .size(GlassTokens.NavButtonSize)
             .clip(Capsule())
             .then(highlight.modifier)

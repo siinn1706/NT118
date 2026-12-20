@@ -6,8 +6,9 @@ import androidx.datastore.preferences.core.Preferences
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,13 +22,15 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import vn.uit.healthos.core.data.session.SessionTokens
 import vn.uit.healthos.core.data.session.TokenStore
+import vn.uit.healthos.testing.InMemoryPreferencesDataStore
+import java.io.File
 import java.util.Collections
+import java.util.UUID
 
 class CoachNudgeStateTest {
 
@@ -49,20 +52,19 @@ class CoachNudgeStateTest {
     }
 
     private val json = Json { ignoreUnknownKeys = true }
-    private lateinit var scope: CoroutineScope
-    private lateinit var dataStore: DataStore<Preferences>
     private val tokens = FakeTokenStore("u1")
-    private lateinit var state: CoachNudgeState
+    private val dataStore = InMemoryPreferencesDataStore()
+    private val state = CoachNudgeState(dataStore, tokens, json)
 
-    @Before
-    fun setUp() {
-        scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
-        dataStore = PreferenceDataStoreFactory.create(scope = scope) { tmp.newFile("coach.preferences_pb").also { it.delete() } }
-        state = CoachNudgeState(dataStore, tokens, json)
-    }
+    /** Owns the file-backed store of the smoke test; null for the in-memory tests. */
+    private var fileStoreScope: CoroutineScope? = null
 
     @After
-    fun tearDown() = scope.cancel()
+    fun tearDown() = runBlocking {
+        // Join the store's writer before TemporaryFolder deletes the directory, so no write races the cleanup.
+        fileStoreScope?.coroutineContext?.get(Job)?.cancelAndJoin()
+        Unit
+    }
 
     private fun nudge(owner: String, selectedAt: Long = 1_000L) = CoachNudge(
         moment = CoachMoment.HYDRATION_GAP, title = "t", body = "b", action = CoachAction.LOG_WATER,
@@ -71,6 +73,19 @@ class CoachNudgeStateTest {
     )
 
     private suspend fun storeIsEmpty() = dataStore.data.first().asMap().isEmpty()
+
+    @Test fun fileBackedStoreKeepsTheSignedInUsersNudge() = runBlocking {
+        val scope = CoroutineScope(Dispatchers.IO + SupervisorJob()).also { fileStoreScope = it }
+        val fileStore: DataStore<Preferences> = PreferenceDataStoreFactory.create(scope = scope) {
+            File(tmp.root, "coach-${UUID.randomUUID()}.preferences_pb")
+        }
+        val fileState = CoachNudgeState(fileStore, tokens, json)
+
+        assertEquals(true, fileState.forSignedInUser { write(nudge(userId)) })
+
+        assertEquals("u1", fileState.observe().first()?.ownerUserId)
+        assertFalse(fileStore.data.first().asMap().isEmpty())
+    }
 
     @Test fun signedOutRunsNothing() = runBlocking {
         tokens.clear()

@@ -1,83 +1,161 @@
-"""Test C — Mobile call sites must only call Core paths declared in contract.
+"""Android Core call sites must only call operations declared in the Core contract.
 
-Scans all ``mobile/src/api/**/*.ts`` files via ts-morph AST and
-cross-references extracted Core paths against ``contracts/openapi/core-api.yaml``.
+The native Android client (``app/src/main/java``) talks to Core directly:
 
-Mobile uses BFF for REST. WebSocket connects to the public gateway
-(``EXPO_PUBLIC_WS_URL``), authenticating with a first-frame ticket from
-BFF ``GET /api/v1/auth/ws-token``. REST call sites still reference Core
-contract paths so the drift gate can verify payload compatibility.
-Pattern: ``apiRequest(path, opts?)`` where ``path`` is arg 0.
+* Retrofit interfaces declare REST calls with ``@GET("v1/...")``-style
+  annotations relative to ``BuildConfig.HEALTHOS_BASE_URL``.
+* A few calls bypass Retrofit and build the URL by hand for OkHttp, e.g. the
+  AI chat SSE stream ``"${BuildConfig.HEALTHOS_BASE_URL}v1/conversations/$id/messages/stream"``.
 
-Unparseable call sites (null corePath) are treated as test errors.
+Both kinds are extracted here and every ``(method, path)`` pair must exist in
+``server/contracts/openapi/core-api.yaml``. ``ClimateApi.kt`` is excluded on
+purpose: it targets Open-Meteo, not Core. The realtime socket (``/ws``) is a
+WebSocket upgrade and is not part of the OpenAPI document.
+
+An annotation the extractor cannot parse (for example a constant instead of a
+string literal) fails the test instead of being skipped silently.
 """
 from __future__ import annotations
 
+import re
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 import yaml
-from .route_extractor import extract_routes
 
-_REPO_ROOT = Path(__file__).resolve().parents[3]
-_MOBILE_DIR = _REPO_ROOT / "mobile" / "src" / "api"
-_CONTRACT_PATH = _REPO_ROOT / "contracts" / "openapi" / "core-api.yaml"
+_SERVER_ROOT = Path(__file__).resolve().parents[3]
+_MONOREPO_ROOT = Path(__file__).resolve().parents[4]
+_ANDROID_SRC = _MONOREPO_ROOT / "app" / "src" / "main" / "java"
+_CONTRACT_PATH = _SERVER_ROOT / "contracts" / "openapi" / "core-api.yaml"
+
+# Retrofit interfaces that call third-party hosts rather than Core.
+_NON_CORE_FILES = frozenset({"ClimateApi.kt"})
+
+_HTTP_METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS")
+_ANY_RETROFIT_ANNOTATION = re.compile(r"@(?:%s|HTTP)\b" % "|".join(_HTTP_METHODS))
+_RETROFIT_ANNOTATION = re.compile(
+    r'@(%s)\(\s*(?:value\s*=\s*)?"([^"]*)"\s*\)' % "|".join(_HTTP_METHODS)
+)
+# "${BuildConfig.HEALTHOS_BASE_URL}v1/..." string templates used with OkHttp.
+_BASE_URL_TEMPLATE = re.compile(r'"\$\{BuildConfig\.HEALTHOS_BASE_URL\}([^"]+)"')
+_OKHTTP_METHOD = re.compile(r"\.(post|put|patch|delete|head)\(")
+_OKHTTP_LOOKAHEAD_LINES = 12
+# Kotlin string interpolation: ``${expr}`` or ``$name``.
+_KOTLIN_INTERPOLATION = re.compile(r"\$\{[^}]+\}|\$[A-Za-z_][A-Za-z0-9_]*")
+_PATH_PARAM = re.compile(r"\{[^}]+\}")
 
 
-def _load_contract_paths() -> set[str]:
+@dataclass(frozen=True)
+class CallSite:
+    file: str
+    line: int
+    method: str
+    path: str
+    kind: str
+
+
+def _line_of(text: str, offset: int) -> int:
+    return text.count("\n", 0, offset) + 1
+
+
+def _to_contract_path(raw: str) -> str:
+    path = raw.split("?", 1)[0]
+    return "/" + path.lstrip("/")
+
+
+def _kotlin_sources() -> list[Path]:
+    return sorted(p for p in _ANDROID_SRC.rglob("*.kt") if p.name not in _NON_CORE_FILES)
+
+
+def _extract_call_sites() -> tuple[list[CallSite], list[str]]:
+    sites: list[CallSite] = []
+    unparsed: list[str] = []
+    for source in _kotlin_sources():
+        text = source.read_text(encoding="utf-8")
+        rel = source.relative_to(_MONOREPO_ROOT).as_posix()
+
+        parsed_offsets = set()
+        for match in _RETROFIT_ANNOTATION.finditer(text):
+            parsed_offsets.add(match.start())
+            sites.append(CallSite(
+                file=rel,
+                line=_line_of(text, match.start()),
+                method=match.group(1).lower(),
+                path=_to_contract_path(match.group(2)),
+                kind="retrofit",
+            ))
+        for match in _ANY_RETROFIT_ANNOTATION.finditer(text):
+            if match.start() not in parsed_offsets:
+                unparsed.append(f"{rel}:{_line_of(text, match.start())} {match.group(0)}")
+
+        lines = text.splitlines()
+        for match in _BASE_URL_TEMPLATE.finditer(text):
+            line = _line_of(text, match.start())
+            window = "\n".join(lines[line - 1: line - 1 + _OKHTTP_LOOKAHEAD_LINES])
+            method_match = _OKHTTP_METHOD.search(window)
+            sites.append(CallSite(
+                file=rel,
+                line=line,
+                method=method_match.group(1) if method_match else "get",
+                path=_to_contract_path(_KOTLIN_INTERPOLATION.sub("{param}", match.group(1))),
+                kind="okhttp",
+            ))
+    return sites, unparsed
+
+
+def _load_contract_operations() -> set[tuple[str, str]]:
     with open(_CONTRACT_PATH, encoding="utf-8") as f:
         schema = yaml.safe_load(f) or {}
-    return set(schema.get("paths", {}).keys())
+    operations: set[tuple[str, str]] = set()
+    for path, item in (schema.get("paths") or {}).items():
+        for method in item or {}:
+            if method.upper() in _HTTP_METHODS:
+                operations.add((method.lower(), _PATH_PARAM.sub("{param}", path)))
+    return operations
 
 
-def _normalise_path(path: str) -> str:
-    import re
-    return re.sub(r"\{[^}]+\}", "{id}", path)
+def test_android_sources_are_present() -> None:
+    assert _ANDROID_SRC.is_dir(), f"Android sources not found at {_ANDROID_SRC}"
+    assert _CONTRACT_PATH.is_file(), f"Core contract not found at {_CONTRACT_PATH}"
 
 
-def _path_matches_contract(path: str, contract_paths: set[str]) -> bool:
-    if path in contract_paths:
-        return True
-    norm_mobile = _normalise_path(path)
-    for contract_path in contract_paths:
-        if _normalise_path(contract_path) == norm_mobile:
-            return True
-    return False
+def test_extractor_includes_the_chat_sse_stream() -> None:
+    sites, _ = _extract_call_sites()
+    assert any(
+        s.kind == "okhttp" and s.method == "post"
+        and s.path == "/v1/conversations/{param}/messages/stream"
+        for s in sites
+    ), "the OkHttp SSE call in ChatRepository.kt was not extracted"
+
+
+def test_extractor_excludes_non_core_hosts() -> None:
+    sites, _ = _extract_call_sites()
+    assert not any(Path(s.file).name in _NON_CORE_FILES for s in sites)
 
 
 def test_mobile_route_mapping() -> None:
-    """All mobile Core call sites must reference paths declared in the contract."""
-    contract_paths = _load_contract_paths()
-    call_sites = extract_routes(_MOBILE_DIR, mode="mobile")
+    """Every Android Core call site maps to a declared contract operation."""
+    sites, unparsed = _extract_call_sites()
+    assert len(sites) > 0, "no Android Core call sites were extracted"
 
-    errors: list[str] = []
-    null_paths: list[str] = []
-
-    for site in call_sites:
-        core_path = site["corePath"]
-        if core_path is None:
-            null_paths.append(
-                f"{site['file']}:{site['line']} [{site['callPattern']}] — path unresolvable"
-            )
-            continue
-
-        if not _path_matches_contract(core_path, contract_paths):
-            errors.append(
-                f"{site['file']}:{site['line']} [{site['callPattern']}] "
-                f"calls Core path `{core_path}` not in contract"
-            )
+    operations = _load_contract_operations()
+    missing = [
+        f"{s.file}:{s.line} [{s.kind}] {s.method.upper()} {s.path}"
+        for s in sites
+        if (s.method, _PATH_PARAM.sub("{param}", s.path)) not in operations
+    ]
 
     messages: list[str] = []
-    if null_paths:
+    if unparsed:
         messages.append(
-            f"{len(null_paths)} unresolvable mobile Core call site(s) (extractor errors):\n"
-            + "\n".join(f"  {e}" for e in null_paths)
+            f"{len(unparsed)} Retrofit annotation(s) the extractor cannot resolve:\n"
+            + "\n".join(f"  {u}" for u in unparsed)
         )
-    if errors:
+    if missing:
         messages.append(
-            f"{len(errors)} mobile route(s) call undeclared Core path(s):\n"
-            + "\n".join(f"  {e}" for e in errors)
+            f"{len(missing)} Android call site(s) use operations missing from core-api.yaml:\n"
+            + "\n".join(f"  {m}" for m in missing)
         )
-
     if messages:
         pytest.fail("\n\n".join(messages))

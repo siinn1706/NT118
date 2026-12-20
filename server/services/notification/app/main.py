@@ -1,9 +1,35 @@
 """Notification Service — FastAPI application."""
-from fastapi import FastAPI, HTTPException, status
+import hmac
+import os
+
+from fastapi import Depends, FastAPI, Header, HTTPException, status
 
 from app.notification_dispatch_core import EnvelopeValidationError, dispatch
 
 app = FastAPI(title="HealthOS Notification Service", version="0.1.0")
+
+
+def require_internal_token(
+    x_internal_token: str | None = Header(default=None, alias="X-Internal-Token"),
+) -> None:
+    """Fail-closed shared-secret guard for internal notification dispatch."""
+    expected = (os.environ.get("NOTIFICATION_INTERNAL_TOKEN") or "").strip()
+    if not expected:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={
+                "code": "INTERNAL_AUTH_NOT_CONFIGURED",
+                "message": "Notification internal authentication is not configured.",
+            },
+        )
+    if not x_internal_token or not hmac.compare_digest(x_internal_token, expected):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={
+                "code": "UNAUTHORIZED",
+                "message": "Missing or invalid internal service token.",
+            },
+        )
 
 
 @app.get("/health")
@@ -11,7 +37,7 @@ async def health() -> dict:
     return {"status": "ok", "service": "notification"}
 
 
-@app.post("/dispatch")
+@app.post("/dispatch", dependencies=[Depends(require_internal_token)])
 async def dispatch_endpoint(event: dict) -> dict:
     """Dispatch a notification event.
 

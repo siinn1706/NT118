@@ -18,6 +18,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { CORE_API_URL } from "@/lib/env";
 import { fetchWithTimeout } from "@/lib/bff-fetch-utils";
 import { enforceRateLimit, RATE_LIMITS } from "@/lib/bff-rate-limit";
+import { visitorIpHeaders } from "@/lib/client-ip";
 
 export async function GET(
   req: NextRequest,
@@ -36,14 +37,24 @@ export async function GET(
 
   let res: Response;
   try {
+    // Forward the visitor IP so Core rate-limits each browser separately
+    // instead of putting every web user in the frontend container's bucket.
     res = await fetchWithTimeout(
       `${CORE_API_URL}/v1/auth/check-password-breach/range/${prefix}`,
-      { method: "GET" },
+      { method: "GET", headers: visitorIpHeaders(req.headers) },
     );
   } catch {
     return NextResponse.json(
       { error: { code: "UPSTREAM_ERROR", message: "Could not reach Core API." } },
       { status: 502 },
+    );
+  }
+
+  if (res.status === 429) {
+    const retryAfter = res.headers.get("retry-after");
+    return NextResponse.json(
+      { error: { code: "RATE_LIMIT_EXCEEDED", message: "Too many requests. Please try again later." } },
+      { status: 429, headers: retryAfter ? { "retry-after": retryAfter } : undefined },
     );
   }
 

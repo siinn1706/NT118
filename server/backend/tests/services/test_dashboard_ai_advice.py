@@ -36,6 +36,13 @@ class _FakeRedis:
     async def expire(self, key: str, ttl: int) -> None:
         self.expire_calls.append((key, ttl))
 
+    async def eval(self, _script: str, _numkeys: int, key: str, ttl: str) -> int:
+        self.incr_calls.append(key)
+        self.throttle_count += 1
+        if self.throttle_count == 1:
+            self.expire_calls.append((key, int(ttl)))
+        return self.throttle_count
+
 
 def _user() -> Any:
     return type("User", (), {"id": uuid.uuid4()})()

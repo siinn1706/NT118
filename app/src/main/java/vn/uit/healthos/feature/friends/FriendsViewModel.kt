@@ -307,14 +307,20 @@ class FriendsViewModel @Inject constructor(
     }
 
     private fun applyMessage(message: RealtimeMessage) = _state.update {
+        val openId = repository.activeConversationId
         it.copy(
             friends = it.friends.map { row ->
                 if (row.conversationId != message.conversationId) return@map row
                 val fromFriend = message.senderId == row.userId
+                val isOpen = openId != null && openId == message.conversationId
                 row.copy(
                     lastMessage = message.content,
                     lastMessageMine = !fromFriend,
-                    unread = if (fromFriend) row.unread + 1 else row.unread,
+                    unread = when {
+                        isOpen -> 0
+                        fromFriend -> row.unread + 1
+                        else -> row.unread
+                    },
                 )
             },
         )

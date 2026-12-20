@@ -125,6 +125,10 @@ class CoachViewModel @Inject constructor(
     fun setUsePhoneSleep(enabled: Boolean) {
         viewModelScope.launch {
             preferencesRepository.setUsePhoneSleepSchedule(enabled)
+            if (enabled) {
+                sleepScheduleResolver.refreshPhoneEstimate(force = true)
+                refreshPermissions()
+            }
             trigger.poke()
         }
     }
@@ -144,7 +148,7 @@ class CoachViewModel @Inject constructor(
     /** The user answered the Health Connect dialog: read sleep now if allowed, then recompute. */
     fun onSleepPermissionResult() {
         viewModelScope.launch {
-            sleepScheduleResolver.refreshPhoneEstimate()
+            sleepScheduleResolver.refreshPhoneEstimate(force = true)
             refreshPermissions()
             trigger.poke()
         }

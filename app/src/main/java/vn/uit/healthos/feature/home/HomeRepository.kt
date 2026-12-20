@@ -8,8 +8,15 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
+import vn.uit.healthos.core.data.outbox.OutboxRepository
 import vn.uit.healthos.core.network.ApiResult
 import vn.uit.healthos.core.network.apiCall
+import vn.uit.healthos.feature.hydration.HydrationDao
+import vn.uit.healthos.feature.steps.OUTBOX_TYPE_METRIC_INGEST
+import vn.uit.healthos.feature.widget.ServerHydrationBaselineStore
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -21,11 +28,32 @@ data class CachedDashboard(
 )
 
 @Singleton
-class HomeRepository @Inject constructor(
+class HomeRepository internal constructor(
     private val api: DashboardApi,
     private val cacheDao: DashboardCacheDao,
+    private val hydrationDao: HydrationDao,
+    private val hasPendingOutbox: suspend (type: String, token: String) -> Boolean,
+    private val updateHydrationBaseline: suspend (date: LocalDate, serverMl: Int, localTotalMl: Int) -> Unit,
     private val json: Json,
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val zoneProvider: () -> ZoneId = ZoneId::systemDefault,
 ) {
+    @Inject
+    constructor(
+        api: DashboardApi,
+        cacheDao: DashboardCacheDao,
+        hydrationDao: HydrationDao,
+        outboxRepository: OutboxRepository,
+        hydrationBaselineStore: ServerHydrationBaselineStore,
+        json: Json,
+    ) : this(
+        api = api,
+        cacheDao = cacheDao,
+        hydrationDao = hydrationDao,
+        hasPendingOutbox = outboxRepository::hasPending,
+        updateHydrationBaseline = hydrationBaselineStore::updateBaseline,
+        json = json,
+    )
     fun observeCached(): Flow<CachedDashboard?> = cacheDao.observe().map { entity ->
         entity?.let {
             CachedDashboard(
@@ -48,7 +76,14 @@ class HomeRepository @Inject constructor(
     }.flowOn(Dispatchers.Default)
 
     suspend fun refresh(): ApiResult<Unit> = coroutineScope {
-        val summaryDef = async { apiCall(json) { api.getSummary().data } }
+        val zone = zoneProvider()
+        val today = Instant.ofEpochMilli(clock()).atZone(zone).toLocalDate()
+        val todayStr = today.toString()
+        val hydrationOutboxToken = "hydration-$todayStr-"
+        val localTotalBefore = hydrationDao.totalForDate(todayStr)
+        val hadPendingBefore = hasPendingOutbox(OUTBOX_TYPE_METRIC_INGEST, hydrationOutboxToken)
+
+        val summaryDef = async { apiCall(json) { api.getSummary(tzid = zone.id).data } }
         val exercisesDef = async { apiCall(json) { api.getExerciseSuggestions().data } }
         val vitalsDef = async { apiCall(json) { api.getVitalsExtended(days = 7).data } }
 
@@ -56,17 +91,37 @@ class HomeRepository @Inject constructor(
         val exercisesRes = exercisesDef.await()
         val vitalsRes = vitalsDef.await()
 
+        val currentTodayStr = Instant.ofEpochMilli(clock()).atZone(zoneProvider()).toLocalDate().toString()
+        if (summaryRes is ApiResult.Success && currentTodayStr == todayStr) {
+            val serverMl = summaryRes.data.toKpis().hydrationMl
+            val hadPendingAfter = hasPendingOutbox(OUTBOX_TYPE_METRIC_INGEST, hydrationOutboxToken)
+            val localTotalAfter = hydrationDao.totalForDate(todayStr)
+            if (
+                serverMl != null &&
+                !hadPendingBefore &&
+                !hadPendingAfter &&
+                localTotalAfter == localTotalBefore
+            ) {
+                updateHydrationBaseline(today, serverMl, localTotalBefore)
+            }
+        }
+
         val existing = cacheDao.get()
         val anySuccess = summaryRes is ApiResult.Success ||
             exercisesRes is ApiResult.Success ||
             vitalsRes is ApiResult.Success
 
         if (anySuccess) {
+            // A summary describes one calendar day. When today's summary failed, yesterday's cached one must not be
+            // carried forward under today's timestamp; null lets the UI show its loading/empty state instead.
+            val existingSummaryIsToday = existing?.let {
+                Instant.ofEpochMilli(it.updatedAtMs).atZone(zone).toLocalDate() == today
+            } == true
             cacheDao.upsert(
                 DashboardCacheEntity(
                     summaryJson = (summaryRes as? ApiResult.Success)?.data
                         ?.let { json.encodeToString(DashboardSummaryDto.serializer(), it) }
-                        ?: existing?.summaryJson,
+                        ?: existing?.summaryJson?.takeIf { existingSummaryIsToday },
                     // The coach replaced the dashboard advice on mobile; the column stays only for the stored schema.
                     aiAdviceJson = null,
                     exercisesJson = (exercisesRes as? ApiResult.Success)?.data
@@ -75,7 +130,7 @@ class HomeRepository @Inject constructor(
                     vitalsJson = (vitalsRes as? ApiResult.Success)?.data
                         ?.let { json.encodeToString(ListSerializer(ExtendedVitalPointDto.serializer()), it) }
                         ?: existing?.vitalsJson,
-                    updatedAtMs = System.currentTimeMillis(),
+                    updatedAtMs = clock(),
                 ),
             )
             ApiResult.Success(Unit)

@@ -81,7 +81,18 @@ async def get_redis() -> Redis:
 
 async def close_redis() -> None:
     global _redis, _redis_loop
-    if _redis is not None:
-        await _redis.aclose()
-        _redis = None
-        _redis_loop = None
+    client = _redis
+    client_loop = _redis_loop
+    _redis = None
+    _redis_loop = None
+    if client is None:
+        return
+    try:
+        current_loop = asyncio.get_running_loop()
+    except RuntimeError:
+        current_loop = None
+    if client_loop is None or (client_loop is current_loop and not client_loop.is_closed()):
+        try:
+            await client.aclose()
+        except RuntimeError:
+            pass

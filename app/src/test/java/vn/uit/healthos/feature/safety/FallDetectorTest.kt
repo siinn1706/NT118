@@ -98,4 +98,62 @@ class FallDetectorTest {
         }
         assertFalse("Phone picked up within 2s must cancel fall detection", triggered)
     }
+
+    @Test
+    fun fewerThanThreeFreeFallSamplesDoesNotTrigger() {
+        val detector = FallDetector(FallDetectorConfig.STANDARD)
+        var t = 0L
+        var triggered = false
+        // Only 2 low-g samples spanning 100 ms (>= 80 ms minDuration) must be rejected by minSamples = 3.
+        detector.onMagnitudeG(0.25f, t)
+        t += 100L
+        detector.onMagnitudeG(0.25f, t)
+        t += 20L
+        detector.onMagnitudeG(3.4f, t)
+        t += 20L
+        repeat(140) {
+            if (detector.onMagnitudeG(1.0f, t) is FallDetectionEvent.FallSuspected) triggered = true
+            t += 20L
+        }
+        assertFalse("Less than 3 consecutive free-fall samples must not trigger", triggered)
+    }
+
+    @Test
+    fun sampleGapOver250MsDuringFreeFallResetsDetector() {
+        val detector = FallDetector(FallDetectorConfig.STANDARD)
+        var t = 0L
+        var triggered = false
+        // 4 valid free-fall samples, then a 300 ms sensor gap before impact.
+        repeat(4) {
+            detector.onMagnitudeG(0.2f, t)
+            t += 20L
+        }
+        t += 300L
+        detector.onMagnitudeG(3.5f, t)
+        t += 20L
+        repeat(140) {
+            if (detector.onMagnitudeG(1.0f, t) is FallDetectionEvent.FallSuspected) triggered = true
+            t += 20L
+        }
+        assertFalse("Sample gap > 250 ms during free-fall must reset and not trigger", triggered)
+    }
+
+    @Test
+    fun freeFallLongerThan1500MsResetsDetector() {
+        val detector = FallDetector(FallDetectorConfig.STANDARD)
+        var t = 0L
+        var triggered = false
+        // Stuck sensor emitting 0.2 g for 1600 ms (> 1500 ms maxDuration), then impact + stillness.
+        repeat(81) {
+            detector.onMagnitudeG(0.2f, t)
+            t += 20L
+        }
+        detector.onMagnitudeG(3.5f, t)
+        t += 20L
+        repeat(140) {
+            if (detector.onMagnitudeG(1.0f, t) is FallDetectionEvent.FallSuspected) triggered = true
+            t += 20L
+        }
+        assertFalse("Free-fall lasting > 1500 ms must be rejected", triggered)
+    }
 }

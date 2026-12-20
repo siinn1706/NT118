@@ -5,9 +5,12 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import dagger.multibindings.IntoSet
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
@@ -22,6 +25,9 @@ import vn.uit.healthos.core.data.session.UserDataCleanup
 import vn.uit.healthos.core.network.ApiError
 import vn.uit.healthos.core.network.ApiResult
 import vn.uit.healthos.core.network.apiCall
+import vn.uit.healthos.core.time.localDayTicker
+import vn.uit.healthos.feature.widget.WidgetKind
+import vn.uit.healthos.feature.widget.WidgetUpdater
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -37,6 +43,7 @@ class MealsRepository @Inject constructor(
     snapshotCacheDao: SnapshotCacheDao,
     private val json: Json,
     private val coachTrigger: CoachTrigger,
+    private val widgetUpdater: WidgetUpdater,
 ) {
     private val poller = MealPhotoPoller()
 
@@ -54,22 +61,34 @@ class MealsRepository @Inject constructor(
     val cachedWeek: Flow<Snapshot<List<MealResponseDto>>?> get() = weekStore.snapshots
 
     /**
-     * Today's offline-created meals still waiting to sync. A row survives only while a `meal.create` outbox item
-     * exists: the outbox drops items after too many attempts without telling the handler, so rows left with no
-     * queued item are orphans and are removed here instead of lingering as "pending" forever.
+     * Today's offline-created meals still waiting to sync; rolls over cleanly at local midnight. A row survives only
+     * while a `meal.create` outbox item exists: orphans left after outbox drops are cleaned up here as a safety net.
      */
-    fun observeTodayPendingMeals(): Flow<List<PendingMealEntity>> = combine(
-        pendingMealDao.observeForDate(LocalDate.now(zone).toString()),
-        outboxRepository.pendingCount(OUTBOX_TYPE_MEAL_CREATE),
-    ) { rows, queued ->
-        // Re-read the count: the two Room flows refresh independently, so a stale zero must not delete a fresh row.
-        if (rows.isNotEmpty() && queued == 0 && outboxRepository.pendingCount(OUTBOX_TYPE_MEAL_CREATE).first() == 0) {
-            rows.forEach { pendingMealDao.deleteById(it.localId) }
-            emptyList()
-        } else {
-            rows
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun observeTodayPendingMeals(): Flow<List<PendingMealEntity>> =
+        localDayTicker().flatMapLatest { today ->
+            combine(
+                pendingMealDao.observeForDate(today.toString()),
+                outboxRepository.pendingCount(OUTBOX_TYPE_MEAL_CREATE),
+            ) { rows, queued ->
+                // Re-read the count: the two Room flows refresh independently, so a stale zero must not delete a fresh row.
+                if (rows.isNotEmpty() && queued == 0 && outboxRepository.pendingCount(OUTBOX_TYPE_MEAL_CREATE).first() == 0) {
+                    rows.forEach { pendingMealDao.deleteById(it.localId) }
+                    emptyList()
+                } else {
+                    rows
+                }
+            }
         }
-    }
+
+    /**
+     * Today's unsynced offline calories (excluding any row already matched in [cachedWeek] so a meal never counts twice).
+     */
+    fun observeTodayPendingCalories(): Flow<Double> =
+        combine(observeTodayPendingMeals(), cachedWeek, localDayTicker()) { pending, snapshot, today ->
+            val syncedToday = MealLocalDays.withinLocalDays(snapshot?.value.orEmpty(), today, today, zone)
+            unsyncedPendingMeals(pending, syncedToday).sumOf { it.calories }
+        }.distinctUntilChanged()
 
     /** Fetches the last seven local days of meals into the cache. */
     suspend fun refreshWeek(): ApiResult<Unit> {
@@ -133,6 +152,7 @@ class MealsRepository @Inject constructor(
         val res = apiCall(json) { api.updateMeal(mealId, body).data }
         if (res is ApiResult.Success) {
             weekStore.edit { meals -> meals.withMeal(res.data) }
+            refreshMealWidgets()
             coachTrigger.poke()
         }
         return res
@@ -140,11 +160,33 @@ class MealsRepository @Inject constructor(
 
     suspend fun deleteMeal(mealId: String): ApiResult<Unit> {
         val res = apiCall(json) { api.deleteMeal(mealId) }
-        if (res is ApiResult.Success) {
-            weekStore.edit { meals -> meals.filterNot { it.id == mealId } }
-            coachTrigger.poke()
+        return when {
+            res is ApiResult.Success -> {
+                weekStore.edit { meals -> meals.filterNot { it.id == mealId } }
+                refreshMealWidgets()
+                coachTrigger.poke()
+                res
+            }
+            res is ApiResult.Failure && res.error.httpStatus == 404 -> {
+                weekStore.edit { meals -> meals.filterNot { it.id == mealId } }
+                refreshMealWidgets()
+                coachTrigger.poke()
+                ApiResult.Success(Unit)
+            }
+            res is ApiResult.Failure && res.error.isRetryable -> {
+                weekStore.edit { meals -> meals.filterNot { it.id == mealId } }
+                outboxRepository.enqueue(
+                    type = OUTBOX_TYPE_MEAL_DELETE,
+                    payload = MealDeleteOutboxPayload(mealId = mealId),
+                    serializer = MealDeleteOutboxPayload.serializer(),
+                    dedupeKey = "$OUTBOX_TYPE_MEAL_DELETE:$mealId",
+                )
+                refreshMealWidgets()
+                coachTrigger.poke()
+                ApiResult.Success(Unit)
+            }
+            else -> res
         }
-        return res
     }
 
     /**
@@ -153,15 +195,10 @@ class MealsRepository @Inject constructor(
      */
     suspend fun discardMeal(mealId: String) {
         val res = deleteMeal(mealId)
-        // The abandoned meal leaves the cached list now, even while its delete still waits in the outbox.
-        if (res is ApiResult.Failure) weekStore.edit { meals -> meals.filterNot { it.id == mealId } }
-        if (res is ApiResult.Failure && res.error.isRetryable) {
-            outboxRepository.enqueue(
-                type = OUTBOX_TYPE_MEAL_DELETE,
-                payload = MealDeleteOutboxPayload(mealId = mealId),
-                serializer = MealDeleteOutboxPayload.serializer(),
-                dedupeKey = "$OUTBOX_TYPE_MEAL_DELETE:$mealId",
-            )
+        // The abandoned meal leaves the cached list now, even on non-retryable failures.
+        if (res is ApiResult.Failure) {
+            weekStore.edit { meals -> meals.filterNot { it.id == mealId } }
+            refreshMealWidgets()
         }
     }
 
@@ -179,6 +216,7 @@ class MealsRepository @Inject constructor(
         return when (val res = apiCall(json) { api.createMeal(idempotencyKey = idempotencyKey, body = bodyWithTime).data }) {
             is ApiResult.Success -> {
                 weekStore.edit { meals -> meals.withMeal(res.data) }
+                refreshMealWidgets()
                 coachTrigger.poke()
                 ManualMealSaveResult.Synced(res.data)
             }
@@ -205,6 +243,7 @@ class MealsRepository @Inject constructor(
                             loggedAtIso = loggedAtIso,
                         ),
                     )
+                    refreshMealWidgets()
                     coachTrigger.poke()
                     ManualMealSaveResult.QueuedOffline
                 } else {
@@ -212,6 +251,10 @@ class MealsRepository @Inject constructor(
                 }
             }
         }
+    }
+
+    private suspend fun refreshMealWidgets() {
+        widgetUpdater.update(WidgetKind.DASHBOARD_DEPENDENT + WidgetKind.SMART_COACH)
     }
 
     private fun List<MealResponseDto>.withMeal(meal: MealResponseDto): List<MealResponseDto> {

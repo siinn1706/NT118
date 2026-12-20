@@ -202,4 +202,90 @@ class TokenAuthenticatorTest {
         assertEquals(401, code2)
         assertEquals(newer, store.current())
     }
+
+    @Test
+    fun `does not replay Account A request with Account B token`() {
+        // Account A sends a request with "acc-a" tagged u1; while it is in flight, Account B ("u2") signs in.
+        val accountB = SessionTokens("acc-b", "ref-b", "u2")
+        val seenAuthHeaders = java.util.Collections.synchronizedList(mutableListOf<String?>())
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                seenAuthHeaders.add(request.getHeader("Authorization"))
+                // Simulate account switch happening right as Account A's request hits 401.
+                kotlinx.coroutines.runBlocking { store.save(accountB) }
+                return MockResponse().setResponseCode(401)
+            }
+        }
+        store = InMemoryTokenStore(SessionTokens("acc-a", "ref-a", "u1"))
+        val refreshApi = Retrofit.Builder()
+            .baseUrl(server.url("/"))
+            .client(OkHttpClient())
+            .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+            .build()
+            .create(TokenRefreshApi::class.java)
+        val authClient = OkHttpClient.Builder()
+            .addInterceptor(AuthInterceptor(store))
+            .authenticator(TokenAuthenticator(store, refreshApi, events))
+            .build()
+
+        val code = authClient.newCall(Request.Builder().url(server.url("/v1/data")).build()).execute().use { it.code }
+
+        assertEquals(401, code)
+        assertEquals(listOf("Bearer acc-a"), seenAuthHeaders)
+        assertEquals(0, refreshCalls.get())
+        assertEquals(accountB, store.current())
+    }
+
+    @Test
+    fun `redirect before 401 still refreshes once and succeeds`() {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                "/v1/redirect-me" -> MockResponse()
+                    .setResponseCode(307)
+                    .addHeader("Location", "/v1/data")
+                "/v1/auth/refresh" -> {
+                    refreshCalls.incrementAndGet()
+                    MockResponse().setResponseCode(200).setBody(
+                        """{"data":{"access_token":"new","refresh_token":"r2","user_id":"u1"}}""",
+                    )
+                }
+                else -> if (request.getHeader("Authorization") == "Bearer new") {
+                    MockResponse().setResponseCode(200).setBody("""{"ok":true}""")
+                } else {
+                    MockResponse().setResponseCode(401)
+                }
+            }
+        }
+
+        val code = client.newCall(Request.Builder().url(server.url("/v1/redirect-me")).build()).execute().use { it.code }
+
+        assertEquals(200, code)
+        assertEquals(1, refreshCalls.get())
+        assertEquals(SessionTokens("new", "r2", "u1"), store.current())
+    }
+
+    @Test
+    fun `second 401 after refresh stops retrying`() {
+        val dataCalls = AtomicInteger()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                "/v1/auth/refresh" -> {
+                    refreshCalls.incrementAndGet()
+                    MockResponse().setResponseCode(200).setBody(
+                        """{"data":{"access_token":"still-bad","refresh_token":"r2","user_id":"u1"}}""",
+                    )
+                }
+                else -> {
+                    dataCalls.incrementAndGet()
+                    MockResponse().setResponseCode(401)
+                }
+            }
+        }
+
+        val code = client.newCall(Request.Builder().url(server.url("/v1/data")).build()).execute().use { it.code }
+
+        assertEquals(401, code)
+        assertEquals(1, refreshCalls.get())
+        assertEquals(2, dataCalls.get())
+    }
 }

@@ -24,9 +24,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import vn.uit.healthos.MainActivity
 import vn.uit.healthos.R
+import vn.uit.healthos.core.data.session.AppPreferencesRepository
 import vn.uit.healthos.feature.widget.WidgetKind
 import vn.uit.healthos.feature.widget.WidgetUpdater
 import javax.inject.Inject
@@ -48,12 +50,19 @@ class StepSensorService : Service(), SensorEventListener {
     @Inject
     lateinit var widgetUpdater: WidgetUpdater
 
+    @Inject
+    lateinit var preferencesRepository: AppPreferencesRepository
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var sensorManager: SensorManager? = null
     private var stepSensor: Sensor? = null
     private var lastSyncedAtMs: Long = 0L
     private var lastWidgetRefreshAtMs: Long? = null
     private var lastWidgetSteps: Int = 0
+    @Volatile
+    private var lastDisplayedSteps: Int = 0
+    @Volatile
+    private var appLockEnabled: Boolean = true
 
     /** True once the service runs in the foreground and listens to the sensor. */
     private var counting = false
@@ -72,6 +81,13 @@ class StepSensorService : Service(), SensorEventListener {
         stepSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)
         if (stepSensor != null) {
             counting = true
+            scope.launch {
+                preferencesRepository.appLockEnabled.distinctUntilChanged().collect { locked ->
+                    appLockEnabled = locked
+                    getSystemService(NotificationManager::class.java)
+                        ?.notify(NOTIFICATION_ID, buildNotification(lastDisplayedSteps))
+                }
+            }
             scope.launch { for (raw in readings) applyReading(raw) }
             sensorManager?.registerListener(this, stepSensor, SensorManager.SENSOR_DELAY_NORMAL)
             stepCounterRepository.schedulePeriodicSync()
@@ -117,6 +133,7 @@ class StepSensorService : Service(), SensorEventListener {
 
     private suspend fun applyReading(raw: Long) {
         val updated = stepCounterRepository.onSensorCounterReading(raw)
+        lastDisplayedSteps = updated.steps
         val nm = getSystemService(NotificationManager::class.java)
         nm?.notify(NOTIFICATION_ID, buildNotification(updated.steps))
 
@@ -153,6 +170,7 @@ class StepSensorService : Service(), SensorEventListener {
         ).apply {
             description = getString(R.string.steps_channel_desc)
             setShowBadge(false)
+            lockscreenVisibility = Notification.VISIBILITY_PRIVATE
         }
         manager.createNotificationChannel(channel)
     }
@@ -166,10 +184,21 @@ class StepSensorService : Service(), SensorEventListener {
             },
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+        val title = getString(R.string.steps_notification_title)
+        val publicBody = getString(R.string.steps_notification_public_body)
+        val publicVersion = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_healthos)
+            .setContentTitle(title)
+            .setContentText(publicBody)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .build()
+        val body = if (appLockEnabled) publicBody else getString(R.string.steps_notification_body, steps)
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle(getString(R.string.steps_notification_title))
-            .setContentText(getString(R.string.steps_notification_body, steps))
+            .setSmallIcon(R.drawable.ic_stat_healthos)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(publicVersion)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(openIntent)

@@ -1,6 +1,7 @@
 package vn.uit.healthos.feature.auth
 
 import app.cash.turbine.test
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -8,6 +9,8 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -17,6 +20,7 @@ import org.junit.Test
 import vn.uit.healthos.core.network.ApiError
 import vn.uit.healthos.core.network.ApiResult
 import vn.uit.healthos.core.network.AuthTokenDto
+import vn.uit.healthos.core.network.DataEnvelope
 import vn.uit.healthos.R
 import vn.uit.healthos.core.ui.UiText
 
@@ -187,6 +191,180 @@ class AuthViewModelTest {
         assertEquals(UiText.Res(R.string.error_otp_required), vm.state.value.errorMessage)
     }
 
+    @Test
+    fun startForgotPasswordClearsStaleResetVerificationState() = runTest {
+        val repo = FakeAuthRepository(
+            verifyResetOtpResult = ApiResult.Success(
+                OtpVerifiedDto(email = "u@example.com", nextStep = "reset_password", resetToken = "ticket-123"),
+            ),
+        )
+        val vm = AuthViewModel(repo)
+        vm.onResetEmailChange("u@example.com")
+        vm.requestResetOtp()
+        advanceUntilIdle()
+        vm.onOtpCodeChange("123456")
+        vm.verifyOtp()
+        advanceUntilIdle()
+        assertTrue(vm.state.value.resetOtpVerified)
+        assertEquals("ticket-123", vm.state.value.resetToken)
+
+        vm.startForgotPassword()
+
+        assertFalse(vm.state.value.resetOtpVerified)
+        assertEquals(null, vm.state.value.resetToken)
+        assertEquals("", vm.state.value.resetNewPassword)
+        assertEquals("", vm.state.value.resetConfirmPassword)
+    }
+
+    @Test
+    fun backendFieldErrorsMapToActiveScreenKeys() = runTest {
+        val signUpRepo = FakeAuthRepository(
+            requestSignupOtpResult = ApiResult.Failure(
+                ApiError("VALIDATION_ERROR", "Weak", 422, fieldErrors = mapOf("password" to "too weak")),
+            ),
+        )
+        val signUpVm = AuthViewModel(signUpRepo)
+        signUpVm.onDisplayNameChange("Alice")
+        signUpVm.onUsernameChange("alice123")
+        signUpVm.onEmailChange("alice@example.com")
+        signUpVm.onSignUpPasswordChange("Strong!123")
+        signUpVm.onSignUpConfirmPasswordChange("Strong!123")
+        advanceUntilIdle()
+        signUpVm.requestSignUpOtp()
+        advanceUntilIdle()
+        assertEquals("INVALID", signUpVm.state.value.fieldErrors["signUpPassword"])
+
+        val resetEmailRepo = FakeAuthRepository(
+            requestResetOtpResult = ApiResult.Failure(
+                ApiError("VALIDATION_ERROR", "Bad email", 422, fieldErrors = mapOf("email" to "invalid")),
+            ),
+        )
+        val resetEmailVm = AuthViewModel(resetEmailRepo)
+        resetEmailVm.onResetEmailChange("alice@example.com")
+        resetEmailVm.requestResetOtp()
+        advanceUntilIdle()
+        assertEquals("INVALID", resetEmailVm.state.value.fieldErrors["resetEmail"])
+
+        val resetPwRepo = FakeAuthRepository(
+            verifyResetOtpResult = ApiResult.Success(
+                OtpVerifiedDto(email = "alice@example.com", nextStep = "reset_password", resetToken = "tok-1"),
+            ),
+            resetPasswordResult = ApiResult.Failure(
+                ApiError("VALIDATION_ERROR", "Bad password", 422, fieldErrors = mapOf("new_password" to "reused")),
+            ),
+        )
+        val resetPwVm = AuthViewModel(resetPwRepo)
+        resetPwVm.onResetEmailChange("alice@example.com")
+        resetPwVm.requestResetOtp()
+        advanceUntilIdle()
+        resetPwVm.onOtpCodeChange("123456")
+        resetPwVm.verifyOtp()
+        advanceUntilIdle()
+        resetPwVm.onResetNewPasswordChange("Strong!123")
+        resetPwVm.onResetConfirmPasswordChange("Strong!123")
+        resetPwVm.submitResetPassword()
+        advanceUntilIdle()
+        assertEquals("INVALID", resetPwVm.state.value.fieldErrors["resetNewPassword"])
+
+        val mfaRepo = FakeAuthRepository(
+            loginResult = ApiResult.Success(LoginOutcome.MfaRequired("ch-1", 300)),
+            mfaResult = ApiResult.Failure(
+                ApiError("VALIDATION_ERROR", "Invalid code", 422, fieldErrors = mapOf("code" to "expired")),
+            ),
+        )
+        val mfaVm = AuthViewModel(mfaRepo)
+        mfaVm.onIdentifierChange("alice@example.com")
+        mfaVm.onPasswordChange("Strong!123")
+        mfaVm.signIn()
+        advanceUntilIdle()
+        mfaVm.onMfaCodeChange("123456")
+        mfaVm.verifyMfa()
+        advanceUntilIdle()
+        assertEquals("INVALID", mfaVm.state.value.fieldErrors["mfa"])
+
+        val otpRepo = FakeAuthRepository(
+            verifyResetOtpResult = ApiResult.Failure(
+                ApiError("VALIDATION_ERROR", "Wrong OTP", 422, fieldErrors = mapOf("code" to "wrong")),
+            ),
+        )
+        val otpVm = AuthViewModel(otpRepo)
+        otpVm.onResetEmailChange("alice@example.com")
+        otpVm.requestResetOtp()
+        advanceUntilIdle()
+        otpVm.onOtpCodeChange("123456")
+        otpVm.verifyOtp()
+        advanceUntilIdle()
+        assertEquals("INVALID", otpVm.state.value.fieldErrors["otp"])
+    }
+
+    @Test
+    fun doubleSubmitIsIgnoredWhileLoading() = runTest {
+        val gate = CompletableDeferred<ApiResult<LoginOutcome>>()
+        val repo = FakeAuthRepository(loginDeferred = gate)
+        val vm = AuthViewModel(repo)
+        vm.onIdentifierChange("alice@example.com")
+        vm.onPasswordChange("Secret!123")
+
+        vm.signIn()
+        vm.signIn()
+        assertTrue(vm.state.value.loading)
+
+        gate.complete(ApiResult.Success(LoginOutcome.SignedIn(sampleToken("completed"))))
+        advanceUntilIdle()
+
+        assertEquals(1, repo.loginCalls)
+        assertFalse(vm.state.value.loading)
+    }
+
+    @Test
+    fun networkAuthRepositoryPersistsOnboardingStatusBeforeSigningIn() = runTest {
+        val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
+        val token = sampleToken(onboardingStatus = "pending")
+        val tokenElement = json.encodeToJsonElement(AuthTokenDto.serializer(), token)
+        val events = mutableListOf<String>()
+        val stubApi = object : AuthApi {
+            override suspend fun login(body: LoginBody): DataEnvelope<JsonElement> = DataEnvelope(tokenElement)
+            override suspend fun loginMfa(body: MfaLoginVerifyBody): DataEnvelope<AuthTokenDto> = DataEnvelope(token)
+            override suspend fun requestOtp(body: RequestOtpBody): DataEnvelope<OtpRequestedDto> =
+                DataEnvelope(OtpRequestedDto())
+            override suspend fun verifyOtp(body: VerifyOtpBody): DataEnvelope<JsonElement> = DataEnvelope(tokenElement)
+            override suspend fun resetPassword(body: ResetPasswordBody): DataEnvelope<JsonElement> =
+                DataEnvelope(tokenElement)
+            override suspend fun logout(body: LogoutBody): DataEnvelope<JsonElement> = DataEnvelope(tokenElement)
+            override suspend fun checkEmail(email: String): AvailabilityDto = AvailabilityDto(true)
+            override suspend fun checkUsername(username: String): AvailabilityDto = AvailabilityDto(true)
+            override suspend fun wsTicket(): DataEnvelope<WsTicketDto> = DataEnvelope(WsTicketDto("t"))
+        }
+
+        val repo = NetworkAuthRepository(
+            api = stubApi,
+            json = json,
+            currentRefreshToken = { null },
+            onSignedInCleanup = { userId -> events += "cleanup:$userId" },
+            onSignedOutCleanup = {},
+            saveOnboardingStatus = { status -> events += "onboarding:$status" },
+            saveSession = { session -> events += "signIn:${session.userId}" },
+            clearSession = {},
+        )
+
+        val expectedOrder = listOf("cleanup:u-1", "onboarding:pending", "signIn:u-1")
+
+        assertTrue(repo.login("new@example.com", "Secret!123") is ApiResult.Success)
+        assertEquals(expectedOrder, events)
+
+        events.clear()
+        assertTrue(repo.verifyMfa("ch-1", "123456") is ApiResult.Success)
+        assertEquals(expectedOrder, events)
+
+        events.clear()
+        assertTrue(repo.verifySignupOtp("new@example.com", "123456") is ApiResult.Success)
+        assertEquals(expectedOrder, events)
+
+        events.clear()
+        assertTrue(repo.resetPassword("new@example.com", "Strong!123", "tok-1") is ApiResult.Success)
+        assertEquals(expectedOrder, events)
+    }
+
     private fun sampleToken(onboardingStatus: String) = AuthTokenDto(
         accessToken = "acc-1",
         refreshToken = "ref-1",
@@ -198,7 +376,10 @@ class AuthViewModelTest {
 
     private class FakeAuthRepository(
         private val loginResult: ApiResult<LoginOutcome> = ApiResult.Failure(ApiError("UNSET", "unset")),
+        private val loginDeferred: CompletableDeferred<ApiResult<LoginOutcome>>? = null,
         private val mfaResult: ApiResult<AuthTokenDto> = ApiResult.Failure(ApiError("UNSET", "unset")),
+        private val requestSignupOtpResult: ApiResult<OtpRequestedDto> = ApiResult.Success(OtpRequestedDto(otp = "654321")),
+        private val requestResetOtpResult: ApiResult<OtpRequestedDto> = ApiResult.Success(OtpRequestedDto()),
         private val verifyResetOtpResult: ApiResult<OtpVerifiedDto> = ApiResult.Success(
             OtpVerifiedDto(email = "user@example.com", nextStep = "reset_password", resetToken = "ticket-default"),
         ),
@@ -209,15 +390,15 @@ class AuthViewModelTest {
 
         override suspend fun login(identifier: String, password: String): ApiResult<LoginOutcome> {
             loginCalls++
-            return loginResult
+            return loginDeferred?.await() ?: loginResult
         }
 
         override suspend fun verifyMfa(challengeId: String, code: String): ApiResult<AuthTokenDto> = mfaResult
         override suspend fun requestSignupOtp(email: String, name: String, username: String, password: String) =
-            ApiResult.Success(OtpRequestedDto(otp = "654321"))
+            requestSignupOtpResult
 
         override suspend fun verifySignupOtp(email: String, code: String) = mfaResult
-        override suspend fun requestResetOtp(email: String) = ApiResult.Success(OtpRequestedDto())
+        override suspend fun requestResetOtp(email: String) = requestResetOtpResult
         override suspend fun verifyResetOtp(email: String, code: String) = verifyResetOtpResult
 
         override suspend fun resetPassword(
@@ -230,7 +411,6 @@ class AuthViewModelTest {
         }
         override suspend fun checkEmailAvailable(email: String) = ApiResult.Success(true)
         override suspend fun checkUsernameAvailable(username: String) = ApiResult.Success(true)
-        override suspend fun refreshSessionInfo() = ApiResult.Failure(ApiError("UNSET", "unset"))
         override suspend fun logout() = Unit
     }
 }

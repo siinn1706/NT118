@@ -16,14 +16,13 @@ import uuid
 from collections.abc import Awaitable, Callable
 from typing import Annotated, Any
 
-from botocore.exceptions import ClientError
 from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile, status
 from fastapi.responses import Response, StreamingResponse
 from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.database import AsyncSessionLocal, get_db
-from app.adapters.storage import get_storage_client, upload_file
+from app.adapters.storage import read_object_with_meta, upload_file
 from app.core.config import settings
 from app.core.metrics import record_ws_fanout_failure
 from app.core.rate_limit import rate_limit_conversation_create, rate_limit_user_lookup
@@ -85,6 +84,7 @@ from app.services.upload_security import (
     extension_for_mime,
     read_upload_bounded,
     sanitize_response_filename,
+    stored_file_response_headers,
 )
 from app.ws.handlers import manager as ws_manager
 
@@ -318,20 +318,6 @@ async def upload_chat_image(
     return ChatAttachmentUploadResponse(data=attachment)
 
 
-def _read_storage_object_with_meta(bucket: str, key: str) -> tuple[bytes, str]:
-    client = get_storage_client()
-    response = client.get_object(Bucket=bucket, Key=key)
-    body = response["Body"]
-    try:
-        data = body.read()
-    finally:
-        close_fn = getattr(body, "close", None)
-        if callable(close_fn):
-            close_fn()
-    content_type = response.get("ContentType") or "application/octet-stream"
-    return data, content_type
-
-
 @router.get(
     "/conversations/{conversation_id}/attachments/{attachment_id:path}",
     response_class=Response,
@@ -430,19 +416,25 @@ async def get_chat_attachment(
 
     try:
         data, content_type = await asyncio.to_thread(
-            _read_storage_object_with_meta, settings.storage_bucket_docs, attachment_id
+            read_object_with_meta, settings.storage_bucket_docs, attachment_id
         )
-    except ClientError as exc:
-        code = str(exc.response.get("Error", {}).get("Code", ""))
-        if code in {"NoSuchKey", "NoSuchBucket", "404", "NotFound"}:
-            raise _http_error(404, "CHAT_ATTACHMENT_NOT_FOUND", "Attachment not found.") from exc
-        raise
+    except FileNotFoundError as exc:
+        raise _http_error(404, "CHAT_ATTACHMENT_NOT_FOUND", "Attachment not found.") from exc
+    except RuntimeError as exc:
+        raise _http_error(
+            503, "STORAGE_UNAVAILABLE", "Attachment storage is temporarily unavailable."
+        ) from exc
 
-    return Response(
-        content=data,
-        media_type=content_type,
-        headers={"Cache-Control": "private, max-age=3600"},
+    # Serve only the image types the upload path accepts; anything else in the
+    # bucket is forced to a non-rendering download.
+    media_type, headers = stored_file_response_headers(
+        content_type,
+        allowed_inline=CHAT_IMAGE_ALLOWED_MIME_TYPES,
+        filename=attachment_id,
+        fallback_filename="attachment",
+        cache_control="private, max-age=300",
     )
+    return Response(content=data, media_type=media_type, headers=headers)
 
 
 @router.get(
@@ -605,7 +597,11 @@ async def accept_conversation(
 @router.post(
     "/conversations/{conversation_id}/reject",
     status_code=status.HTTP_204_NO_CONTENT,
-    responses={400: {"model": ErrorResponse}, 401: {"model": ErrorResponse}},
+    responses={
+        400: {"model": ErrorResponse},
+        401: {"model": ErrorResponse},
+        403: {"model": ErrorResponse},
+    },
     summary="Reject a pending conversation request",
 )
 async def reject_conversation(
@@ -615,6 +611,8 @@ async def reject_conversation(
 ) -> None:
     try:
         await chat_svc.reject_conversation(db, conversation_id, current_user.id)
+    except PermissionError as exc:
+        raise _http_error(403, "CHAT_FORBIDDEN", str(exc))
     except ValueError as exc:
         raise _http_error(400, "CHAT_ERROR", str(exc))
     await db.commit()
@@ -1200,8 +1198,11 @@ async def remove_group_member(
         },
     )
     ws_manager.leave_user_room(str(user_id), f"conv:{conversation_id}")
-    await _notify_conversation(conversation_id, "chat.conversation.updated", conv_data)
-    await _notify_conversation_members(db, conversation_id, "chat.conversation.updated", conv_data)
+    # When the last member left, the group is soft-deleted and nobody is
+    # left to notify.
+    if dto.participants:
+        await _notify_conversation(conversation_id, "chat.conversation.updated", conv_data)
+        await _notify_conversation_members(db, conversation_id, "chat.conversation.updated", conv_data)
     return ConversationResponse(data=dto)
 
 

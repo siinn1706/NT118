@@ -27,6 +27,26 @@ from app.schemas.health_metrics import (
 from app.services import health_metrics as health_metric_svc
 
 router = APIRouter(prefix="/health-metrics", tags=["Health Metrics"])
+_MAX_DATE_RANGE_DAYS = 366
+
+
+def _validate_date_range(
+    date_from: datetime.date | None,
+    date_to: datetime.date | None,
+) -> None:
+    if date_from is not None and date_to is not None:
+        if date_from > date_to:
+            raise ApiException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                code="INVALID_DATE_RANGE",
+                message="date_from must be on or before date_to.",
+            )
+        if (date_to - date_from).days > _MAX_DATE_RANGE_DAYS:
+            raise ApiException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                code="DATE_RANGE_TOO_LARGE",
+                message=f"Date range cannot exceed {_MAX_DATE_RANGE_DAYS} days.",
+            )
 
 
 @router.get(
@@ -46,7 +66,7 @@ async def list_health_metrics(
     page: int = Query(default=1, ge=1),
     per_page: int = Query(default=20, ge=1, le=100),
 ) -> HealthMetricListResponse:
-
+    _validate_date_range(date_from, date_to)
     metrics, total = await health_metric_svc.list_health_metrics(
         db=db,
         user_id=current_user.id,
@@ -78,6 +98,7 @@ async def get_aggregated_metrics(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    _validate_date_range(date_from, date_to)
     data = await health_metric_svc.aggregate_by_period(
         db, current_user.id, metric_type, period, date_from, date_to
     )
@@ -100,7 +121,20 @@ async def compare_metrics_endpoint(
     days = days_map[period]
     date_to = datetime.datetime.now(datetime.timezone.utc).date()
     date_from = date_to - datetime.timedelta(days=days - 1)
-    metric_types = [MetricTypeEnum(m.strip()) for m in metrics.split(",")]
+    try:
+        metric_types = [MetricTypeEnum(m.strip()) for m in metrics.split(",") if m.strip()]
+    except ValueError as exc:
+        raise ApiException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            code="INVALID_METRIC_TYPE",
+            message=f"Unsupported metric type: {exc}",
+        ) from exc
+    if not (2 <= len(metric_types) <= 4):
+        raise ApiException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            code="VALIDATION_ERROR",
+            message="Select between 2 and 4 valid metric types to compare.",
+        )
     data = await health_metric_svc.compare_metrics(
         db, current_user.id, metric_types, date_from, date_to
     )

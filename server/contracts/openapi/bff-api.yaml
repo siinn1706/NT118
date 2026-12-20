@@ -233,7 +233,7 @@ paths:
                   maxLength: 128
       responses:
         "200":
-          description: Password reset completed (`{ data: { reset: true } }`) or MFA challenge returned (`{ data: { mfa_required: true, challenge_id } }`)
+          description: 'Password reset completed (`{ data: { reset: true } }`) or MFA challenge returned (`{ data: { mfa_required: true, challenge_id } }`)'
         "400":
           description: Invalid/expired reset_token (`RESET_TOKEN_INVALID`) or invalid request
           content:
@@ -1079,3 +1079,182 @@ paths:
         "200":
           description: Matching users
 
+  /auth/check-password-breach/range/{prefix}:
+    get:
+      tags: [Auth]
+      security: []
+      summary: HIBP k-anonymity range lookup (proxy → Core BE)
+      description: |
+        Public. The browser sends only the first 5 hex characters of
+        `SHA1(password)`. The BFF applies its own per-IP limit, forwards the
+        visitor IP to Core (`X-Forwarded-For` / `CF-Connecting-IP`) so Core's
+        per-IP limit applies per browser, and passes Core's `429` through.
+      parameters:
+        - name: prefix
+          in: path
+          required: true
+          schema: { type: string, pattern: "^[0-9A-Fa-f]{5}$" }
+      responses:
+        "200":
+          description: "`SUFFIX:COUNT` lines"
+          content:
+            text/plain: {}
+        "400":
+          description: Prefix is not 5 hex characters
+        "429":
+          description: Rate limited (BFF or Core)
+        "502":
+          description: HIBP or Core unavailable
+
+  /users/{id}/avatar:
+    get:
+      tags: [Users]
+      summary: Stream a user's avatar image (binary proxy → Core BE)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: 'Binary image stream (`X-Content-Type-Options: nosniff`)'
+        "401":
+          description: Not authenticated
+        "404":
+          description: Avatar not found or invalid id
+
+  /meals/{meal_id}/image:
+    get:
+      tags: [Meals]
+      summary: Stream an owned meal's photo (binary proxy → Core BE)
+      parameters:
+        - name: meal_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: 'Binary image stream (`X-Content-Type-Options: nosniff`)'
+        "401":
+          description: Not authenticated
+        "404":
+          description: Meal image not found
+
+  /public/emergency/{token}:
+    get:
+      tags: [Emergency]
+      security: []
+      summary: Public emergency card (unauthenticated proxy → Core BE)
+      description: |
+        Never reads the session cookie or forwards `Authorization`. Responses
+        carry `Cache-Control: private, no-store` and `X-Robots-Tag: noindex`.
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Emergency card data
+        "404":
+          description: Unknown, revoked, or unpublished card
+        "429":
+          description: Rate limited
+
+  /reports/export-pdf/{requestId}/file:
+    get:
+      tags: [Reports]
+      summary: Stream a completed PDF health report (binary proxy → Core BE)
+      description: |
+        Streams the bytes from Core `GET /v1/reports/export-pdf/{request_id}/file`;
+        the browser never receives an object-storage URL.
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: 'PDF bytes (`application/pdf`, `X-Content-Type-Options: nosniff`)'
+          content:
+            application/pdf: {}
+        "401":
+          description: Not authenticated
+        "404":
+          description: Not found, not owned, or not ready
+        "410":
+          description: Export expired
+        "503":
+          description: Storage unavailable
+
+  /users/me/export/{requestId}/file:
+    get:
+      tags: [Users]
+      summary: Stream a completed account data export archive (binary proxy → Core BE)
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: "`.tar.gz` archive (`application/gzip`, `X-Content-Type-Options: nosniff`)"
+          content:
+            application/gzip: {}
+        "401":
+          description: Not authenticated
+        "404":
+          description: Not found, not owned, or not ready
+        "410":
+          description: Export expired
+        "503":
+          description: Storage unavailable
+
+  /appointments/{id}/assets/{assetId}/file:
+    get:
+      tags: [Appointments]
+      summary: Stream one appointment asset (binary proxy → Core BE)
+      description: |
+        JPEG/PNG/WebP/PDF are served inline with their own type; anything else
+        is downgraded to `application/octet-stream` + `attachment`.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: assetId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: 'Asset bytes (`X-Content-Type-Options: nosniff`)'
+        "401":
+          description: Not authenticated
+        "404":
+          description: Asset not found or not owned
+        "503":
+          description: Storage unavailable
+
+  /appointments/{id}/prescription/assets/{assetId}/file:
+    get:
+      tags: [Appointments]
+      summary: Stream one prescription asset (binary proxy → Core BE)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: assetId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: 'Asset bytes (`X-Content-Type-Options: nosniff`)'
+        "401":
+          description: Not authenticated
+        "404":
+          description: Asset not found or not owned
+        "503":
+          description: Storage unavailable

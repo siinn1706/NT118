@@ -7,12 +7,14 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.telephony.SmsMessage
+import android.telephony.SubscriptionManager
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 
 /**
  * Explicit-only receiver (not exported) for SOS notification actions and SMS sent/delivered reports.
- * Every controller call is synchronous, so no `goAsync` is needed.
+ * Every controller call is synchronous (including the one-shot SMS retry on the other SIM, which is a quick
+ * binder hand-off), so no `goAsync` is needed.
  */
 @AndroidEntryPoint
 class SosEventReceiver : BroadcastReceiver() {
@@ -27,23 +29,31 @@ class SosEventReceiver : BroadcastReceiver() {
             ACTION_SEND_NOW -> sosController.sendNow(eventId)
             ACTION_SMS_SENT -> {
                 val outcome = if (resultCode == Activity.RESULT_OK) SmsPartOutcome.SENT else SmsPartOutcome.SEND_FAILED
-                recordSms(intent, eventId, outcome)
+                recordSms(intent, eventId, outcome, resultCode)
             }
             ACTION_SMS_DELIVERED -> {
                 val format = intent.getStringExtra(EXTRA_FORMAT)
                 val status = intent.getByteArrayExtra(EXTRA_PDU)?.let { pdu ->
                     runCatching { SmsMessage.createFromPdu(pdu, format)?.status }.getOrNull()
                 }
-                SmsDeliveryReport.outcome(format, status)?.let { recordSms(intent, eventId, it) }
+                SmsDeliveryReport.outcome(format, status)?.let { recordSms(intent, eventId, it, resultCode) }
             }
         }
     }
 
-    private fun recordSms(intent: Intent, eventId: String, outcome: SmsPartOutcome) {
+    private fun recordSms(intent: Intent, eventId: String, outcome: SmsPartOutcome, resultCode: Int) {
         val phoneKey = intent.getStringExtra(EXTRA_PHONE_KEY) ?: return
         val part = intent.getIntExtra(EXTRA_PART, -1)
         if (part < 0) return
-        sosController.recordSmsPart(eventId, phoneKey, part, outcome)
+        sosController.recordSmsPart(
+            eventId = eventId,
+            phoneKey = phoneKey,
+            part = part,
+            outcome = outcome,
+            attempt = intent.getIntExtra(EXTRA_ATTEMPT, 0),
+            usedSubId = intent.getIntExtra(EXTRA_SUB_ID, SubscriptionManager.INVALID_SUBSCRIPTION_ID),
+            resultCode = resultCode,
+        )
     }
 
     companion object {
@@ -54,6 +64,8 @@ class SosEventReceiver : BroadcastReceiver() {
         private const val EXTRA_EVENT_ID = "sos_event_id"
         private const val EXTRA_PHONE_KEY = "sos_phone_key"
         private const val EXTRA_PART = "sos_part"
+        private const val EXTRA_ATTEMPT = "sos_attempt"
+        private const val EXTRA_SUB_ID = "sos_sub_id"
 
         // Filled in by the telephony stack on delivery reports.
         private const val EXTRA_PDU = "pdu"
@@ -77,7 +89,7 @@ class SosEventReceiver : BroadcastReceiver() {
         }
 
         /**
-         * One PendingIntent per (event, contact, part, kind), made distinct by its data URI. The delivered report
+         * One PendingIntent per (event, contact, attempt, part, kind), made distinct by its data URI. The delivered report
          * must be mutable so the telephony stack can attach the status PDU; it stays explicit, which Android 14
          * requires for mutable PendingIntents.
          */
@@ -87,15 +99,19 @@ class SosEventReceiver : BroadcastReceiver() {
             eventId: String,
             phoneKey: String,
             part: Int,
+            attempt: Int = 0,
+            subId: Int = SubscriptionManager.INVALID_SUBSCRIPTION_ID,
         ): PendingIntent {
             val kind = if (action == ACTION_SMS_DELIVERED) "delivered" else "sent"
             val intent = Intent(context, SosEventReceiver::class.java)
                 .setAction(action)
                 .setPackage(context.packageName)
-                .setData(Uri.parse("healthos-sos://sms/$eventId/$phoneKey/$part/$kind"))
+                .setData(Uri.parse("healthos-sos://sms/$eventId/$phoneKey/$attempt/$part/$kind"))
                 .putExtra(EXTRA_EVENT_ID, eventId)
                 .putExtra(EXTRA_PHONE_KEY, phoneKey)
                 .putExtra(EXTRA_PART, part)
+                .putExtra(EXTRA_ATTEMPT, attempt)
+                .putExtra(EXTRA_SUB_ID, subId)
             val mutability = if (action == ACTION_SMS_DELIVERED) PendingIntent.FLAG_MUTABLE else PendingIntent.FLAG_IMMUTABLE
             return PendingIntent.getBroadcast(context, 0, intent, mutability or PendingIntent.FLAG_UPDATE_CURRENT)
         }

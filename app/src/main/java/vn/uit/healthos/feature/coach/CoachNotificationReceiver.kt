@@ -31,6 +31,9 @@ class CoachNotificationReceiver : BroadcastReceiver() {
     @Inject
     lateinit var notifier: CoachNotifier
 
+    @Inject
+    lateinit var coachRepository: CoachRepository
+
     override fun onReceive(context: Context, intent: Intent) {
         val action = intent.action
         if (action != ACTION_ADD_WATER && action != ACTION_DISMISS) return
@@ -40,6 +43,7 @@ class CoachNotificationReceiver : BroadcastReceiver() {
             try {
                 if (action == ACTION_ADD_WATER && todaySnapshotRepository.access() == WidgetAccess.VISIBLE) {
                     hydrationRepository.addWater(HydrationWidget.CUP_ML)
+                    coachRepository.recomputeLocal()
                 }
                 if (id >= 0) notifier.cancel(id)
             } catch (e: CancellationException) {

@@ -23,7 +23,7 @@ describe("Android assetlinks route", () => {
         relation: ["delegate_permission/common.handle_all_urls"],
         target: {
           namespace: "android_app",
-          package_name: "com.nt208.healthos",
+          package_name: "vn.uit.healthos",
           sha256_cert_fingerprints: [validFingerprint.toUpperCase()],
         },
       },

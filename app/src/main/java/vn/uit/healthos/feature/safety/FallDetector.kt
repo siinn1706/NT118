@@ -6,6 +6,9 @@ import kotlin.math.sqrt
 data class FallDetectorConfig(
     val freeFallThresholdG: Float = 0.5f,
     val freeFallMinDurationMs: Long = 80L,
+    val freeFallMaxDurationMs: Long = 1_500L,
+    val freeFallMinSamples: Int = 3,
+    val maxSampleGapMs: Long = 250L,
     val impactThresholdG: Float = 2.5f,
     val impactWindowMs: Long = 1_000L,
     val postImpactSettleMs: Long = 400L,
@@ -46,6 +49,8 @@ class FallDetector(
 
     private var phase = Phase.IDLE
     private var freeFallStartMs = 0L
+    private var lastFreeFallSampleMs = 0L
+    private var freeFallSampleCount = 0
     private var freeFallEndMs = 0L
     private var impactAtMs = 0L
     private var peakImpactG = 0f
@@ -60,6 +65,8 @@ class FallDetector(
     fun reset() {
         phase = Phase.IDLE
         freeFallStartMs = 0L
+        lastFreeFallSampleMs = 0L
+        freeFallSampleCount = 0
         freeFallEndMs = 0L
         impactAtMs = 0L
         peakImpactG = 0f
@@ -80,15 +87,30 @@ class FallDetector(
                 if (magnitudeG < config.freeFallThresholdG) {
                     phase = Phase.IN_FREE_FALL
                     freeFallStartMs = timestampMs
+                    lastFreeFallSampleMs = timestampMs
+                    freeFallSampleCount = 1
                 }
             }
 
             Phase.IN_FREE_FALL -> {
-                if (magnitudeG < config.freeFallThresholdG) {
-                    // Stay in free-fall.
+                val gap = timestampMs - lastFreeFallSampleMs
+                if (gap < 0L || gap > config.maxSampleGapMs) {
+                    reset()
+                    if (magnitudeG < config.freeFallThresholdG) {
+                        phase = Phase.IN_FREE_FALL
+                        freeFallStartMs = timestampMs
+                        lastFreeFallSampleMs = timestampMs
+                        freeFallSampleCount = 1
+                    }
+                } else if (magnitudeG < config.freeFallThresholdG) {
+                    freeFallSampleCount++
+                    lastFreeFallSampleMs = timestampMs
                 } else {
                     val duration = timestampMs - freeFallStartMs
-                    if (duration >= config.freeFallMinDurationMs) {
+                    if (
+                        freeFallSampleCount >= config.freeFallMinSamples &&
+                        duration in config.freeFallMinDurationMs..config.freeFallMaxDurationMs
+                    ) {
                         freeFallEndMs = timestampMs
                         if (magnitudeG >= config.impactThresholdG) {
                             enterImpact(magnitudeG, timestampMs)
@@ -96,7 +118,7 @@ class FallDetector(
                             phase = Phase.AWAITING_IMPACT
                         }
                     } else {
-                        phase = Phase.IDLE
+                        reset()
                     }
                 }
             }

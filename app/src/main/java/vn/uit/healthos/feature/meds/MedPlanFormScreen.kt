@@ -1,11 +1,13 @@
 package vn.uit.healthos.feature.meds
 
+import android.net.Uri
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import vn.uit.healthos.core.designsystem.component.GlassBanner
 import vn.uit.healthos.core.designsystem.component.GlassBannerTone
 import vn.uit.healthos.core.designsystem.component.GlassIconButton
 import vn.uit.healthos.core.designsystem.component.GlassChip
+import vn.uit.healthos.core.designsystem.component.GlassSpinner
 import vn.uit.healthos.core.designsystem.component.GlassTextField
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -22,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -36,12 +39,15 @@ import vn.uit.healthos.core.designsystem.component.AdaptiveColumns
 import vn.uit.healthos.core.designsystem.component.BentoCard
 import vn.uit.healthos.core.designsystem.component.DetailScaffold
 import vn.uit.healthos.core.designsystem.component.PrimaryButton
+import vn.uit.healthos.core.designsystem.component.SecondaryButton
 import vn.uit.healthos.core.ui.asString
+import vn.uit.healthos.feature.meds.ocr.MedLabelScanSheet
 
 private val MED_FORMS = listOf(
     "tablet" to R.string.meds_form_tablet,
     "capsule" to R.string.meds_form_capsule,
     "liquid" to R.string.meds_form_liquid,
+    "drops" to R.string.meds_form_drops,
     "other" to R.string.meds_form_other,
 )
 
@@ -52,11 +58,24 @@ fun MedPlanFormScreen(
     onUpdateForm: ((MedPlanFormState) -> MedPlanFormState) -> Unit,
     onAddDoseTime: () -> Unit,
     onRemoveDoseTime: (String) -> Unit,
+    onOpenScanSheet: () -> Unit,
+    onDismissScanSheet: () -> Unit,
+    onScanImageUri: (Uri) -> Unit,
+    onDismissScanBanner: () -> Unit,
     onSubmit: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val form = state.form
+
+    if (state.showScanSheet) {
+        MedLabelScanSheet(
+            scanning = state.scanningLabel,
+            scanError = state.scanError?.asString(),
+            onImageCaptured = onScanImageUri,
+            onDismiss = onDismissScanSheet,
+        )
+    }
 
     DetailScaffold(
         title = stringResource(R.string.meds_add_plan_title),
@@ -72,6 +91,50 @@ fun MedPlanFormScreen(
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            SecondaryButton(
+                text = stringResource(R.string.meds_ocr_scan_button),
+                onClick = onOpenScanSheet,
+                enabled = !state.saving && !state.scanningLabel,
+                leadingIcon = Icons.Rounded.DocumentScanner,
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            if (!state.showScanSheet && state.scanningLabel) {
+                BentoCard(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        GlassSpinner(
+                            size = 24.dp,
+                            contentDescription = stringResource(R.string.meds_ocr_scanning),
+                        )
+                        Text(
+                            text = stringResource(R.string.meds_ocr_scanning),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
+            }
+
+            if (state.scanReviewBannerVisible) {
+                GlassBanner(
+                    message = stringResource(R.string.meds_ocr_review_banner),
+                    tone = GlassBannerTone.Info,
+                    onDismiss = onDismissScanBanner,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
+            if (!state.showScanSheet && state.scanError != null) {
+                GlassBanner(
+                    message = state.scanError.asString(),
+                    tone = GlassBannerTone.Error,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
             BentoCard(modifier = Modifier.fillMaxWidth()) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     GlassTextField(

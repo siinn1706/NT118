@@ -8,7 +8,6 @@ import vn.uit.healthos.core.designsystem.motion.glassMorphAnchor
 import vn.uit.healthos.core.designsystem.motion.rememberGlassMorphAnchor
 import vn.uit.healthos.core.designsystem.motion.rememberGlassMorphController
 import android.Manifest
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -68,6 +67,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
@@ -100,6 +100,7 @@ import vn.uit.healthos.core.designsystem.component.PlainButton
 import vn.uit.healthos.core.designsystem.component.PrimaryButton
 import vn.uit.healthos.core.designsystem.component.SecondaryButton
 import vn.uit.healthos.core.designsystem.component.VitalOrb
+import vn.uit.healthos.core.designsystem.component.VitalOrbDefaults
 import vn.uit.healthos.core.designsystem.glass.GlassStyle
 import vn.uit.healthos.core.designsystem.glass.GlassTintMode
 import vn.uit.healthos.core.designsystem.glass.LocalBottomChromeInset
@@ -111,12 +112,15 @@ import vn.uit.healthos.core.ui.BackgroundRefreshBar
 import vn.uit.healthos.core.ui.asString
 import vn.uit.healthos.feature.climate.ClimateCard
 import vn.uit.healthos.feature.coach.CoachCard
+import vn.uit.healthos.feature.coach.breathing.BreathingMode
+import vn.uit.healthos.feature.coach.breathing.BreathingSheet
 import vn.uit.healthos.feature.home.charts.WeeklyTrendChart
 import vn.uit.healthos.feature.hydration.HydrationCard
 import vn.uit.healthos.feature.meds.DoseCacheEntity
 import vn.uit.healthos.feature.profile.ProfileAvatar
 import vn.uit.healthos.feature.safety.SosCountdownActivity
 import vn.uit.healthos.feature.safety.card.EmergencyCardActivity
+import vn.uit.healthos.feature.safety.sosPermissions
 import vn.uit.healthos.feature.steps.StepSensorService
 import kotlin.math.roundToInt
 
@@ -155,10 +159,27 @@ fun HomeScreen(
     actions: HomeActions,
     navigation: HomeNavigation,
     modifier: Modifier = Modifier,
+    pendingBreathingMode: BreathingMode? = null,
+    onPendingBreathingHandled: () -> Unit = {},
 ) {
     val context = LocalContext.current
     var activityGranted by remember { mutableStateOf(context.isGranted(Manifest.permission.ACTIVITY_RECOGNITION)) }
     var locationGranted by remember { mutableStateOf(context.isGranted(Manifest.permission.ACCESS_COARSE_LOCATION)) }
+    var activeBreathingWire by rememberSaveable { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(pendingBreathingMode) {
+        if (pendingBreathingMode != null) {
+            activeBreathingWire = pendingBreathingMode.wire
+            onPendingBreathingHandled()
+        }
+    }
+
+    BreathingMode.fromWire(activeBreathingWire)?.let { mode ->
+        BreathingSheet(
+            initialMode = mode,
+            onDismiss = { activeBreathingWire = null },
+        )
+    }
 
     val activityLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
@@ -173,6 +194,11 @@ fun HomeScreen(
     ) { granted ->
         locationGranted = granted
         if (granted) actions.onLocationPermissionGranted()
+    }
+    val sosPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) {
+        context.startActivity(SosCountdownActivity.manualSosIntent(context))
     }
 
     LaunchedEffect(activityGranted) {
@@ -224,7 +250,14 @@ fun HomeScreen(
                 state = state,
                 onOpenMe = navigation.onOpenMe,
                 onOpenSafety = navigation.onOpenSafety,
-                onLongPressSos = { context.startActivity(SosCountdownActivity.manualSosIntent(context)) },
+                onLongPressSos = {
+                    val missing = sosPermissions().filterNot { context.isGranted(it) }.toTypedArray()
+                    if (missing.isEmpty()) {
+                        context.startActivity(SosCountdownActivity.manualSosIntent(context))
+                    } else {
+                        sosPermissionLauncher.launch(missing)
+                    }
+                },
                 modifier = Modifier.padding(horizontal = 20.dp),
             )
 
@@ -233,7 +266,7 @@ fun HomeScreen(
                 onAddCup = actions.onAddHydrationCup,
                 onMeasureHr = { navigation.onOpenPpg(ppgSharedBoundsTarget(fromHeartRateTile = false)) },
                 onAskAi = { navigation.onOpenChat(null) },
-                onEmergencyCard = { context.startActivity(Intent(context, EmergencyCardActivity::class.java)) },
+                onEmergencyCard = { context.startActivity(EmergencyCardActivity.openIntent(context)) },
             )
 
             Column(
@@ -263,7 +296,12 @@ fun HomeScreen(
                         onDone = { actions.onEditLayout(false) },
                     )
                 } else {
-                    BentoGrid(state = state, actions = actions, navigation = navigation)
+                    BentoGrid(
+                        state = state,
+                        actions = actions,
+                        navigation = navigation,
+                        onStartBreathing = { mode -> activeBreathingWire = mode.wire },
+                    )
                     PlainButton(
                         text = stringResource(R.string.home_edit_layout),
                         onClick = { actions.onEditLayout(true) },
@@ -504,7 +542,12 @@ private fun SetupCard(items: List<SetupItem>) {
 }
 
 @Composable
-private fun BentoGrid(state: HomeUiState, actions: HomeActions, navigation: HomeNavigation) {
+private fun BentoGrid(
+    state: HomeUiState,
+    actions: HomeActions,
+    navigation: HomeNavigation,
+    onStartBreathing: (BreathingMode) -> Unit,
+) {
     val tiles = state.layout.visible.filter { tile -> tile.hasContent(state) }
     HomeLayout.rows(tiles).forEach { row ->
         // A pair of half tiles shares the row only while both fit their column unbroken at the current font size;
@@ -516,7 +559,13 @@ private fun BentoGrid(state: HomeUiState, actions: HomeActions, navigation: Home
             equalHeight = true,
         ) {
             row.forEach { tile ->
-                HomeTileContent(tile = tile, state = state, actions = actions, navigation = navigation)
+                HomeTileContent(
+                    tile = tile,
+                    state = state,
+                    actions = actions,
+                    navigation = navigation,
+                    onStartBreathing = onStartBreathing,
+                )
             }
         }
     }
@@ -531,7 +580,13 @@ private fun HomeTile.hasContent(state: HomeUiState): Boolean = when (this) {
 }
 
 @Composable
-private fun HomeTileContent(tile: HomeTile, state: HomeUiState, actions: HomeActions, navigation: HomeNavigation) {
+private fun HomeTileContent(
+    tile: HomeTile,
+    state: HomeUiState,
+    actions: HomeActions,
+    navigation: HomeNavigation,
+    onStartBreathing: (BreathingMode) -> Unit,
+) {
     when (tile) {
         HomeTile.VITAL -> VitalTile(state.vitalScore)
         // The leaderboard grows out of the steps tile.
@@ -594,6 +649,7 @@ private fun HomeTileContent(tile: HomeTile, state: HomeUiState, actions: HomeAct
                 onAddWater = actions.onAddHydrationCup,
                 onOpenSnap = navigation.onOpenSnap,
                 onOpenChat = navigation.onOpenChat,
+                onStartBreathing = onStartBreathing,
             )
         }
         HomeTile.CLIMATE -> state.climateConditions?.let { ClimateCard(conditions = it, advice = state.climateAdvice) }
@@ -617,6 +673,8 @@ private fun VitalTile(score: Float?) {
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             if (score != null && percent != null) {
+                val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+                val orbInk = VitalOrbDefaults.contentColorFor(score = score, isDark = isDark, colors = LocalVitalColors.current)
                 VitalOrb(
                     score = score,
                     size = 104.dp,
@@ -625,7 +683,7 @@ private fun VitalTile(score: Float?) {
                     Text(
                         text = "$percent",
                         style = MaterialTheme.typography.headlineMedium.tabular(),
-                        color = MaterialTheme.colorScheme.onPrimary,
+                        color = orbInk,
                     )
                 }
             } else {
