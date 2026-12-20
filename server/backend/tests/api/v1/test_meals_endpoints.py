@@ -688,6 +688,17 @@ async def test_create_idempotency_key_reused_with_different_body_is_rejected(
             payload = _manual_meal_payload()
             first = await client.post("/v1/meals", json=payload, headers=headers)
             replay = await client.post("/v1/meals", json=payload, headers=headers)
+            # An offline retry that serializes the same meal slightly differently still replays.
+            reserialized = await client.post(
+                "/v1/meals",
+                json={
+                    **payload,
+                    "name": f"{payload['name']} ",
+                    "logged_at": "2026-05-28T06:30:00Z",
+                    "ingredients": [{**item, "ingredient_id": None} for item in payload["ingredients"]],
+                },
+                headers=headers,
+            )
             other = await client.post(
                 "/v1/meals", json={**payload, "name": "Pho bo"}, headers=headers
             )
@@ -697,6 +708,8 @@ async def test_create_idempotency_key_reused_with_different_body_is_rejected(
     assert first.status_code == 201
     assert replay.status_code == 201
     assert replay.json()["data"]["id"] == first.json()["data"]["id"]
+    assert reserialized.status_code == 201
+    assert reserialized.json()["data"]["id"] == first.json()["data"]["id"]
     assert other.status_code == 422
     assert other.json()["error"]["code"] == "IDEMPOTENCY_KEY_REUSED"
     assert created == [payload["name"]]

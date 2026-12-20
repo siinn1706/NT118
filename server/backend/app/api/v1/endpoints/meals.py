@@ -9,7 +9,7 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, Query, Request, Response, UploadFile, status
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 from redis.asyncio import Redis
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -137,6 +137,16 @@ async def _read_validated_meal_image(image: UploadFile) -> tuple[bytes, str, str
 _FINGERPRINT_CHUNK_BYTES = 64 * 1024
 
 
+def _strip_strings(value: object) -> object:
+    if isinstance(value, str):
+        return value.strip()
+    if isinstance(value, dict):
+        return {key: _strip_strings(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_strip_strings(item) for item in value]
+    return value
+
+
 async def _meal_create_fingerprint(
     request: Request,
     content_type: str,
@@ -148,15 +158,21 @@ async def _meal_create_fingerprint(
 ) -> str:
     """Fingerprint the meal-create payload so an Idempotency-Key is bound to one body.
 
-    JSON bodies hash their parsed value (field order does not matter). Multipart
-    bodies hash the form fields plus the image bytes instead of the raw body,
-    because every retry gets a fresh multipart boundary.
+    JSON bodies hash the validated meal, so field order, an explicit null for an
+    omitted field, the spelling of a timestamp and whitespace around text do not
+    count as a different meal; a body that does not validate hashes as parsed.
+    Multipart bodies hash the form fields plus the image bytes instead of the raw
+    body, because every retry gets a fresh multipart boundary.
     """
     if "application/json" in content_type:
         try:
             body: object = await request.json()
         except ValueError:
             body = (await request.body()).decode("utf-8", errors="replace")
+        try:
+            body = _strip_strings(MealCreateBody.model_validate(body).model_dump(mode="json"))
+        except ValidationError:
+            pass
         return idem_svc.fingerprint_payload({"json": body})
 
     image_digest: str | None = None

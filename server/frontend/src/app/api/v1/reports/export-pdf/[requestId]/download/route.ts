@@ -1,18 +1,13 @@
 /**
- * BFF — PDF report download URL (B7 P10).
+ * BFF — PDF report download.
  *
  * GET /api/v1/reports/export-pdf/{requestId}/download
- *   → GET /v1/reports/export-pdf/{requestId}/download
+ *   → 307 to ./file, the BFF route that streams the PDF.
+ *
+ * The core route now answers with a redirect to its own /file stream, which a
+ * JSON proxy cannot pass on, so this route redirects to the BFF stream instead.
+ * The relative Location keeps the browser on the public origin.
  */
-import { NextRequest } from "next/server";
-import { coreProxy } from "@/lib/core-api-proxy";
-
-interface RouteContext {
-  params: Promise<{ requestId: string }>;
-}
-
-export async function GET(req: NextRequest, ctx: RouteContext) {
-  const { requestId } = await ctx.params;
-  const safe = encodeURIComponent(requestId);
-  return coreProxy(req, `/v1/reports/export-pdf/${safe}/download`);
+export function GET() {
+  return new Response(null, { status: 307, headers: { Location: "file" } });
 }
