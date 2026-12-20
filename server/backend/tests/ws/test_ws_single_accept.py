@@ -116,7 +116,10 @@ def test_ws_per_user_cap():
 
     original = manager.MAX_CONNECTIONS_PER_USER
     manager.MAX_CONNECTIONS_PER_USER = 1
-    ticket_a = _valid_ticket()
+    # Tickets are single-use, so the second socket needs its own ticket for the same user.
+    user_id = str(uuid.uuid4())
+    ticket_a = create_ws_ticket(subject=user_id)
+    ticket_b = create_ws_ticket(subject=user_id)
     try:
         with TestClient(app).websocket_connect("/ws") as ws1:
             ws1.send_text(json.dumps({"type": "auth", "ticket": ticket_a}))
@@ -125,7 +128,7 @@ def test_ws_per_user_cap():
             assert hello.get("event") in ("server:hello", "conv:joined")
 
             with TestClient(app).websocket_connect("/ws") as ws2:
-                ws2.send_text(json.dumps({"type": "auth", "ticket": ticket_a}))
+                ws2.send_text(json.dumps({"type": "auth", "ticket": ticket_b}))
                 error = json.loads(ws2.receive_text())
                 assert error.get("event") == "error"
                 assert error.get("payload", {}).get("code") == "TOO_MANY_CONNECTIONS"
@@ -304,6 +307,28 @@ def test_ws_auth_rejects_revoked_ticket(ws_revocation_store):
 
     assert err["payload"]["code"] == "AUTH_INVALID_TOKEN"
     assert close_code == 4401
+
+
+def test_ws_ticket_is_single_use(ws_revocation_store):
+    """A ticket authenticates one socket; replaying it on a new socket is rejected."""
+    from app.core.security import JWT_BLACKLIST_PREFIX, decode_token_with_type
+
+    ticket = _valid_ticket()
+    with TestClient(app).websocket_connect("/ws") as ws:
+        ws.send_text(json.dumps({"type": "auth", "ticket": ticket}))
+        ws.send_text(json.dumps({"event": "client:hello", "payload": {}}))
+        assert json.loads(ws.receive_text()).get("event") in ("server:hello", "conv:joined")
+
+    jti = decode_token_with_type(ticket, expected_type="ws_ticket", allow_legacy_access=False)["jti"]
+    burned_key = f"{JWT_BLACKLIST_PREFIX}{jti}"
+    assert burned_key in ws_revocation_store.revoked
+    ttl = ws_revocation_store.ttls[burned_key]
+    assert ttl is not None and 1 <= ttl <= 120
+
+    for _ in range(2):
+        err, close_code = _first_frame_rejection(ticket)
+        assert err["payload"]["code"] == "AUTH_INVALID_TOKEN"
+        assert close_code == 4401
 
 
 def test_ws_auth_rejects_ticket_without_jti():

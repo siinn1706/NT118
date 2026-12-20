@@ -8,6 +8,16 @@
 
 ### Fixed
 
+#### Round-3 Tester Fixes (2026-12-20)
+- **Health Connect ingest**: `health_metrics.external_version` is mapped as `BigInteger`, so epoch-millisecond versions from the app are saved instead of failing every step and hydration row with `UPSERT_FAILED`. An ingest response that lists row errors is no longer cached under its Idempotency-Key, so the client's retry is processed again.
+- **Report PDF download**: `GET /v1/reports/export-pdf/{id}/download` now answers `307` to the authenticated `/file` stream for the same export instead of returning a presigned internal MinIO URL.
+- **WebSocket tickets are single-use**: the first-frame auth marks the ticket `jti` used (`SET NX` with the ticket's remaining lifetime), so a replayed ticket is refused with `4401`. Clients already fetch a fresh ticket per connect.
+- **Meal Idempotency-Key reuse**: the same key with a different body now returns `422 IDEMPOTENCY_KEY_REUSED` instead of replaying the first meal; the same key and body still replay.
+- **Chat permission errors**: non-members get `403 CHAT_FORBIDDEN` instead of `400 CHAT_ERROR` on reject, accept, member changes, conversation PATCH, settings and leave.
+- **Leaving a group**: `DELETE /v1/conversations/{id}/members/{self}` now returns `204`, the same as `POST /leave`; removing another member still returns the conversation.
+- **Blood type**: profile updates accept only A+, A-, B+, B-, AB+, AB-, O+ and O- (blank clears it); anything else is `422`.
+- **Backend tests**: the WS authorization tests no longer share pooled connections across event loops, and the contract tests skip cleanly when only the backend directory is present.
+
 #### Security and Scheduler Fixes from the Codebase Review (2026-12-10)
 - **OAuth account linking**: Link init and callback now confirm the session with Core `/v1/auth/me` instead of decoding the session JWT unverified, so a forged cookie can no longer attach a provider to another account.
 - **Debug OTP echo**: With `DEBUG=true` and no SMTP, Core returns the OTP only to direct local requests; requests relayed by a tunnel or proxy, and requests whose email was sent, never receive the code.

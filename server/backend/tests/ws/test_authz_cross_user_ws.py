@@ -20,6 +20,7 @@ import pytest_asyncio
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from starlette.testclient import TestClient
 
+from app.adapters.database import engine as app_engine
 from app.core.config import settings as app_settings
 from app.core.security import create_ws_ticket
 from app.main import app
@@ -38,9 +39,23 @@ _NOW = datetime.datetime.now(datetime.timezone.utc)
 
 
 # ── Session that fully commits (needed for WS handler to see data) ─────────────
+async def _drop_app_engine_pool() -> None:
+    """Forget pooled connections of the app-wide engine without closing them.
+
+    Each ``TestClient`` runs the app on its own portal event loop, and the WS
+    handler opens connections through the global ``AsyncSessionLocal``. A
+    connection pooled during one test is bound to that test's (now closed)
+    loop; reusing it from the next test's loop raises asyncpg's "Future
+    attached to a different loop". ``close=False`` drops the pool without
+    awaiting ``close()`` on a loop that no longer runs.
+    """
+    await app_engine.dispose(close=False)
+
+
 @pytest_asyncio.fixture()
 async def ws_db():
     """A committed-session fixture for WS tests. Manually tracks IDs for cleanup."""
+    await _drop_app_engine_pool()
     engine = create_async_engine(app_settings.database_url, echo=False)
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
     cleanup_ids: list[tuple[type, uuid.UUID]] = []
@@ -57,6 +72,7 @@ async def ws_db():
         await session.commit()
 
     await engine.dispose()
+    await _drop_app_engine_pool()
 
 
 # ── Helpers ────────────────────────────────────────────────────────────────────

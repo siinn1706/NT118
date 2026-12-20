@@ -10,6 +10,7 @@ Protocol contract (mirrored in frontend src/lib/ws-auth-protocol.ts):
   2. Client sends: {"type": "auth", "ticket": "<ws_ticket>"}
   3. Server validates. Invalid -> close(4401). Timeout -> close(4401).
      Revocation store unavailable -> close(1013), fail closed.
+  4. Tickets are single-use: the jti is burned the first time it is presented.
 """
 from __future__ import annotations
 
@@ -17,6 +18,7 @@ import asyncio
 import datetime
 import json
 import logging
+import time
 import uuid
 from typing import Optional
 
@@ -115,10 +117,15 @@ async def authenticate_first_frame(ws: WebSocket) -> Optional[uuid.UUID]:
         await _reject(ws, "AUTH_INVALID_TOKEN", "Invalid or expired ticket.")
         return None
 
+    # Burn the ticket atomically: SET NX on the revocation key succeeds for exactly
+    # one connection, so a ticket that was revoked or already used is rejected and
+    # a leaked ticket cannot open a second socket. The key lives as long as the
+    # ticket could still decode.
+    ttl_seconds = max(1, int(payload.get("exp", 0) - time.time()))
     try:
         redis_conn = await get_redis()
-        revoked = await asyncio.wait_for(
-            redis_conn.exists(f"{JWT_BLACKLIST_PREFIX}{jti}"),
+        burned = await asyncio.wait_for(
+            redis_conn.set(f"{JWT_BLACKLIST_PREFIX}{jti}", "1", ex=ttl_seconds, nx=True),
             timeout=_REVOCATION_CHECK_TIMEOUT_SECONDS,
         )
     except Exception as exc:  # noqa: BLE001 - any store failure must fail closed
@@ -130,7 +137,7 @@ async def authenticate_first_frame(ws: WebSocket) -> Optional[uuid.UUID]:
             close_code=AUTH_UNAVAILABLE_CLOSE_CODE,
         )
         return None
-    if revoked:
+    if not burned:
         await _reject(ws, "AUTH_INVALID_TOKEN", "Invalid or expired ticket.")
         return None
 

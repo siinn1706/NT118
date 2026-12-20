@@ -1103,7 +1103,7 @@ async def test_create_meal_preserves_idempotency_slot_when_status_bump_fails_aft
     )
 
     fake_request = SimpleNamespace(headers={"Idempotency-Key": "meal-idem-1", "content-type": "multipart/form-data"})
-    fake_upload = SimpleNamespace(filename="pho.jpg")
+    fake_upload = SimpleNamespace(filename="pho.jpg", read=AsyncMock(return_value=b""), seek=AsyncMock())
 
     resp = await meals_ep.create_meal(
         request=fake_request,
@@ -1182,7 +1182,7 @@ async def test_create_meal_does_not_release_idempotency_slot_if_cache_store_fail
             name_form="Bun Cha",
             notes_form=None,
             logged_at_form=now,
-            image=SimpleNamespace(filename="buncha.jpg"),
+            image=SimpleNamespace(filename="buncha.jpg", read=AsyncMock(return_value=b""), seek=AsyncMock()),
         )
     assert release_mock.await_count == 0
 

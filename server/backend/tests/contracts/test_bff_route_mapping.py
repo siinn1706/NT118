@@ -20,11 +20,18 @@ import pytest
 import yaml
 
 from .device_scope import is_allowed_bff_route_drift, is_pending_stub_path
+from .repo_paths import CONTRACT_PATH, SERVER_ROOT, skip_module_unless_present
 from .route_extractor import extract_routes
 
-_REPO_ROOT = Path(__file__).resolve().parents[3]
-_BFF_DIR = _REPO_ROOT / "frontend" / "src" / "app" / "api" / "v1"
-_CONTRACT_PATH = _REPO_ROOT / "contracts" / "openapi" / "core-api.yaml"
+skip_module_unless_present(
+    SERVER_ROOT / "frontend" / "src" / "app" / "api" / "v1" if SERVER_ROOT is not None else None,
+    CONTRACT_PATH,
+    reason="BFF sources or the Core contract are not checked out next to the backend",
+)
+assert SERVER_ROOT is not None and CONTRACT_PATH is not None
+
+_BFF_DIR = SERVER_ROOT / "frontend" / "src" / "app" / "api" / "v1"
+_CONTRACT_PATH: Path = CONTRACT_PATH
 
 
 def _load_contract_paths() -> set[str]:

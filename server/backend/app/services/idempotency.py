@@ -15,6 +15,11 @@ lower-level primitives for callers that need bespoke flow.
 
 Scope is a per-route bucket (e.g. `"meals.create"`) so two unrelated POSTs
 can share the same client-supplied key without colliding.
+
+Callers may bind a key to a request fingerprint (see `fingerprint_payload`).
+The fingerprint is stored next to the cached envelope, and a later request
+that reuses the key with a different fingerprint resolves to MISMATCH instead
+of silently replaying the first response for a different payload.
 """
 from __future__ import annotations
 
@@ -46,6 +51,7 @@ class IdempotencyOutcome(enum.Enum):
     OWN = "own"          # caller should perform the work then call `store`
     REPLAY = "replay"    # cached envelope returned (return it verbatim)
     CONFLICT = "conflict"  # peer is still in flight past the wait timeout
+    MISMATCH = "mismatch"  # key already used for a request with a different fingerprint
 
 
 @dataclass
@@ -54,8 +60,24 @@ class IdempotencyResult:
     payload: Optional[dict[str, Any]] = None  # set when outcome == REPLAY
 
 
+# Stored entries that carry a fingerprint wrap the envelope in these fields.
+# Entries without them (no fingerprint supplied) are the bare envelope.
+_FINGERPRINT_FIELD = "__idem_fingerprint__"
+_ENVELOPE_FIELD = "__idem_envelope__"
+
+
 def _key(key: str, scope: str, user_id: uuid.UUID) -> str:
     return f"idem:{scope}:{user_id}:{key}"
+
+
+def fingerprint_payload(value: Any) -> str:
+    """Stable SHA-256 of a JSON-compatible request payload.
+
+    Keys are sorted so semantically equal JSON bodies hash the same regardless
+    of field order; non-JSON scalars (datetimes, UUIDs) are stringified.
+    """
+    canonical = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 def build_scoped_ingest_key(
@@ -90,6 +112,28 @@ async def try_acquire(redis: Redis, key: str, scope: str, *, user_id: uuid.UUID)
     return bool(set_result)
 
 
+async def _load(
+    redis: Redis,
+    key: str,
+    scope: str,
+    *,
+    user_id: uuid.UUID,
+) -> Optional[tuple[dict[str, Any], Optional[str]]]:
+    """Return `(envelope, fingerprint)` for a stored entry, or None if not yet stored."""
+    raw = await redis.get(_key(key, scope, user_id))
+    if raw is None or raw == PENDING_SENTINEL:
+        return None
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError:
+        logger.warning("Corrupted idempotency entry for %s/%s/%s; discarding", scope, user_id, key)
+        return None
+    if isinstance(data, dict) and _ENVELOPE_FIELD in data:
+        fingerprint = data.get(_FINGERPRINT_FIELD)
+        return data[_ENVELOPE_FIELD], fingerprint if isinstance(fingerprint, str) else None
+    return data, None
+
+
 async def replay(
     redis: Redis,
     key: str,
@@ -98,14 +142,8 @@ async def replay(
     user_id: uuid.UUID,
 ) -> Optional[dict[str, Any]]:
     """Return the previously stored envelope, or None if not yet stored."""
-    raw = await redis.get(_key(key, scope, user_id))
-    if raw is None or raw == PENDING_SENTINEL:
-        return None
-    try:
-        return json.loads(raw)
-    except json.JSONDecodeError:
-        logger.warning("Corrupted idempotency entry for %s/%s/%s; discarding", scope, user_id, key)
-        return None
+    loaded = await _load(redis, key, scope, user_id=user_id)
+    return loaded[0] if loaded is not None else None
 
 
 async def store(
@@ -116,9 +154,17 @@ async def store(
     *,
     user_id: uuid.UUID,
     ttl_s: int = DEFAULT_TTL_S,
+    fingerprint: Optional[str] = None,
 ) -> None:
-    """Persist the response envelope under the idempotency key for `ttl_s`."""
-    await redis.set(_key(key, scope, user_id), json.dumps(payload), ex=ttl_s)
+    """Persist the response envelope under the idempotency key for `ttl_s`.
+
+    When `fingerprint` is given it is stored with the envelope so later
+    requests reusing the key with a different payload resolve to MISMATCH.
+    """
+    value: Any = payload
+    if fingerprint is not None:
+        value = {_FINGERPRINT_FIELD: fingerprint, _ENVELOPE_FIELD: payload}
+    await redis.set(_key(key, scope, user_id), json.dumps(value), ex=ttl_s)
 
 
 async def release(redis: Redis, key: str, scope: str, *, user_id: uuid.UUID) -> None:
@@ -134,6 +180,7 @@ async def acquire_or_wait(
     user_id: uuid.UUID,
     wait_s: float = _DEFAULT_WAIT_S,
     poll_interval_s: float = _POLL_INTERVAL_S,
+    fingerprint: Optional[str] = None,
 ) -> IdempotencyResult:
     """Race-free idempotency entry point.
 
@@ -146,11 +193,20 @@ async def acquire_or_wait(
                   `wait_s` (slow upstream, or crashed worker that never
                   cleared the marker). Surface 409 to the caller; the
                   pending TTL on the slot will expire on its own.
+      * MISMATCH — `fingerprint` was given and the stored response belongs to
+                  a request with a different fingerprint. Surface 422; the
+                  original response is never replayed for a different payload.
     """
+    def _resolve(loaded: tuple[dict[str, Any], Optional[str]]) -> IdempotencyResult:
+        envelope, stored_fingerprint = loaded
+        if fingerprint is not None and stored_fingerprint is not None and stored_fingerprint != fingerprint:
+            return IdempotencyResult(IdempotencyOutcome.MISMATCH)
+        return IdempotencyResult(IdempotencyOutcome.REPLAY, payload=envelope)
+
     # 1. Already-stored response? Return it.
-    cached = await replay(redis, key, scope, user_id=user_id)
-    if cached is not None:
-        return IdempotencyResult(IdempotencyOutcome.REPLAY, payload=cached)
+    loaded = await _load(redis, key, scope, user_id=user_id)
+    if loaded is not None:
+        return _resolve(loaded)
 
     # 2. Try to acquire the slot ourselves.
     if await try_acquire(redis, key, scope, user_id=user_id):
@@ -160,8 +216,8 @@ async def acquire_or_wait(
     deadline = asyncio.get_event_loop().time() + wait_s
     while asyncio.get_event_loop().time() < deadline:
         await asyncio.sleep(poll_interval_s)
-        cached = await replay(redis, key, scope, user_id=user_id)
-        if cached is not None:
-            return IdempotencyResult(IdempotencyOutcome.REPLAY, payload=cached)
+        loaded = await _load(redis, key, scope, user_id=user_id)
+        if loaded is not None:
+            return _resolve(loaded)
 
     return IdempotencyResult(IdempotencyOutcome.CONFLICT)
