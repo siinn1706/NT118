@@ -209,6 +209,104 @@ class NfcPayloadPolicyTest {
     }
 
     @Test
+    fun `paths outside the exact emergency card shape are rejected in every build`() {
+        listOf(
+            "https://app.healthos.vn/e/../admin",
+            "https://app.healthos.vn/e/%2e%2e/admin",
+            "https://app.healthos.vn/e/%2E%2E",
+            "https://app.healthos.vn/e/tok%2Fadmin",
+            "https://app.healthos.vn/e/./tok",
+            "https://app.healthos.vn/e/tok/extra",
+            "https://app.healthos.vn/e/tok/",
+            "https://app.healthos.vn//e/tok",
+            "https://app.healthos.vn/e/tok.html",
+        ).forEach { bad -> assertInvalidInEveryBuild(bad) }
+    }
+
+    @Test
+    fun `queries and fragments are rejected in every build`() {
+        listOf(
+            "https://app.healthos.vn/e/tok?next=https://evil.example",
+            "https://app.healthos.vn/e/tok?",
+            "https://app.healthos.vn/e/tok#frag",
+            "https://app.healthos.vn/e/tok#",
+        ).forEach { bad -> assertInvalidInEveryBuild(bad) }
+    }
+
+    @Test
+    fun `names that resolve to loopback are rejected in every build`() {
+        listOf(
+            "https://127.0.0.1.nip.io/e/abc",
+            "https://app.127-0-0-1.sslip.io/e/abc",
+            "https://7f000001.nip.io/e/abc",
+            "https://localtest.me/e/abc",
+            "https://app.localtest.me/e/abc",
+            "https://lvh.me/e/abc",
+            "https://dev.localhost./e/abc",
+        ).forEach { bad -> assertInvalidInEveryBuild(bad) }
+    }
+
+    @Test
+    fun `wildcard ip echo names are rejected in release but usable for a lan backend in debug`() {
+        val lan = "http://192.168.1.20.nip.io:3000/e/abc"
+        assertTrue(validate(lan, requirePublicHttps = false) is NfcValidationResult.Valid)
+        listOf(lan, "https://8.8.8.8.nip.io/e/abc", "https://app-10-0-0-1.sslip.io/e/abc").forEach { bad ->
+            assertEquals(
+                "Expected INVALID_URL for $bad in release",
+                NfcValidationResult.Invalid(NfcValidationError.INVALID_URL),
+                validate(bad, requirePublicHttps = true),
+            )
+        }
+        // A real domain that merely contains a similar word stays valid.
+        assertTrue(validate("https://nip.io.healthos.vn/e/abc", requirePublicHttps = true) is NfcValidationResult.Valid)
+    }
+
+    @Test
+    fun `ipv6 forms embedding an ipv4 address are classified by that address`() {
+        listOf(
+            "https://[64:ff9b::7f00:1]/e/abc",
+            "https://[64:ff9b::127.0.0.1]/e/abc",
+            "https://[::ffff:0:7f00:1]/e/abc",
+            "https://[2002:7f00:1::1]/e/abc",
+        ).forEach { bad -> assertInvalidInEveryBuild(bad) }
+        listOf(
+            "https://[64:ff9b::a00:1]/e/abc",
+            "https://[64:ff9b::192.168.1.5]/e/abc",
+            "https://[64:ff9b:1::a00:1]/e/abc",
+            "https://[2002:c0a8:105::1]/e/abc",
+        ).forEach { bad ->
+            assertEquals(
+                "Expected INVALID_URL for $bad in release",
+                NfcValidationResult.Invalid(NfcValidationError.INVALID_URL),
+                validate(bad, requirePublicHttps = true),
+            )
+        }
+        assertTrue(validate("https://[64:ff9b::808:808]/e/abc", requirePublicHttps = true) is NfcValidationResult.Valid)
+    }
+
+    @Test
+    fun `ports outside the tcp range are rejected while valid ports pass`() {
+        listOf(
+            "https://app.healthos.vn:65536/e/abc",
+            "https://app.healthos.vn:0/e/abc",
+            "https://app.healthos.vn:99999/e/abc",
+            "https://app.healthos.vn:99999999999/e/abc",
+        ).forEach { bad -> assertInvalidInEveryBuild(bad) }
+        assertTrue(validate("https://app.healthos.vn:65535/e/abc", requirePublicHttps = true) is NfcValidationResult.Valid)
+        assertTrue(validate("https://app.healthos.vn:443/e/abc", requirePublicHttps = true) is NfcValidationResult.Valid)
+    }
+
+    private fun assertInvalidInEveryBuild(url: String) {
+        listOf(true, false).forEach { release ->
+            assertEquals(
+                "Expected INVALID_URL for $url (requirePublicHttps=$release)",
+                NfcValidationResult.Invalid(NfcValidationError.INVALID_URL),
+                validate(url, requirePublicHttps = release),
+            )
+        }
+    }
+
+    @Test
     fun `format failures distinguish lost rf field from non ndef tags`() {
         assertEquals(NfcWriteFailureReason.TagLost, NfcTagWriter.classifyFormatFailure(TagLostException()))
         assertEquals(NfcWriteFailureReason.UnsupportedTag, NfcTagWriter.classifyFormatFailure(IOException()))
