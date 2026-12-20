@@ -73,11 +73,18 @@ data class HealthIngestBatch(
 )
 
 @Serializable
+data class HealthIngestErrorRowDto(
+    @SerialName("external_id") val externalId: String,
+    val reason: String,
+)
+
+@Serializable
 data class HealthIngestResultDto(
     val inserted: Int = 0,
     val updated: Int = 0,
     val deleted: Int = 0,
     val skipped: Int = 0,
+    val errors: List<HealthIngestErrorRowDto> = emptyList(),
 )
 
 @Serializable
