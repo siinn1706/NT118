@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import datetime
-import re
+import unicodedata
 import uuid
 from typing import Any, Literal
 
@@ -46,13 +46,29 @@ class MealCreateIngredient(BaseModel):
     is_matched: bool | None = None
 
 
-# Spaces and zero-width characters (U+200B-U+200D, U+2060, U+FEFF) that str.strip() leaves behind.
-_NAME_EDGES = re.compile(r"^[\s\u200b-\u200d\u2060\ufeff]+|[\s\u200b-\u200d\u2060\ufeff]+$")
+# Characters that print as nothing but are not format characters: Braille blank and the Hangul fillers.
+_BLANK_GLYPHS = frozenset("\u2800\u3164\u115f\u1160\uffa0")
+
+
+def _is_blank_char(char: str) -> bool:
+    return char.isspace() or char in _BLANK_GLYPHS
 
 
 def clean_meal_name(value: str | None) -> str | None:
-    """A meal name without the blank characters around it ("" when nothing else is left)."""
-    return None if value is None else _NAME_EDGES.sub("", value)
+    """A meal name without invisible characters ("" when nothing visible is left).
+
+    Format characters (zero-width spaces and joiners, soft hyphens, BOM) are dropped anywhere in the name, and
+    spaces and blank glyphs are trimmed from both ends.
+    """
+    if value is None:
+        return None
+    visible = "".join(char for char in value if unicodedata.category(char) != "Cf")
+    start, end = 0, len(visible)
+    while start < end and _is_blank_char(visible[start]):
+        start += 1
+    while end > start and _is_blank_char(visible[end - 1]):
+        end -= 1
+    return visible[start:end]
 
 
 def _required_name(value: str | None) -> str | None:

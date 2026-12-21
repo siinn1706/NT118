@@ -84,7 +84,7 @@ object MedLabelParser {
     // Leading dosage-form / Rx headers in front of the drug name ("Viên nén bao phim Paracetamol 500mg",
     // "Rx Thuốc kê đơn Amoxicillin 500mg"), matched on folded text.
     private val LEADING_FORM_PREFIX = Regex(
-        """^(?:\s*(?:rx\b\.?|thuoc\s+ke\s+don|thuoc\s+nho\s+(?:mat|mui|tai)|nho\s+(?:mat|mui|tai)|thuoc\s+xit(?:\s+(?:mui|hong))?|xit\s+(?:mui|hong)|(?:eye|ear|nasal)\s+drops|nasal\s+spray|vien\s+dat(?:\s+(?:am\s+dao|hau\s+mon))?|(?:thuoc|kem)\s+(?:boi|mo|dung)(?:\s+ngoai)?(?:\s+da(?:\s+dau)?)?(?![a-z0-9])|siro(?:\s+ho)?|vien\s+nen(?:\s+bao(?:\s+phim|\s+duong)?)?(?:\s+tan\s+trong\s+ruot)?|vien\s+nang(?:\s+cung|\s+mem)?|vien\s+sui|hon\s+dich\s+uong|dung\s+dich\s+uong|dung\s+dich\s+nho\s+(?:mat|mui|tai))\s*[:\-–]?)+\s*""",
+        """^(?:\s*(?:rx\b\.?|thuoc\s+ke\s+don|thuoc\s+nho\s+(?:mat|mui|tai)|nho\s+(?:mat|mui|tai)|thuoc\s+xit(?:\s+(?:mui|hong))?|xit\s+(?:mui|hong)|(?:eye|ear|nasal)\s+drops|nasal\s+spray|vien\s+dat(?:\s+(?:am\s+dao|hau\s+mon))?|(?:thuoc|kem)\s+(?:boi|mo|dung)(?:\s+ngoai)?(?:\s+da(?:\s+(?:dau|mat))?)?(?![a-z0-9])|siro(?:\s+ho)?|vien\s+nen(?:\s+bao(?:\s+phim|\s+duong)?)?(?:\s+tan\s+trong\s+ruot)?|vien\s+nang(?:\s+cung|\s+mem)?|vien\s+sui|hon\s+dich\s+uong|dung\s+dich\s+uong|dung\s+dich\s+nho\s+(?:mat|mui|tai))\s*[:\-–]?)+\s*""",
     )
 
     // "<Label>: <digits>" lines such as "Tuổi: 42" or "Mã BN: 123456" are never drug names.
@@ -239,6 +239,7 @@ object MedLabelParser {
         "kem boi",
         "thuoc mo",
         "ngoai da",
+        "dung ngoai",
         "xit mui",
         "xit hong",
         "cream",
@@ -492,8 +493,10 @@ object MedLabelParser {
     }
 
     private fun extractDoseTimes(lines: List<ParsedLine>): List<String> {
-        val nonNoise = lines.filterNot { it.isAdminNoise }
-        val scheduledLines = nonNoise.mapNotNull { scheduledPart(it.folded) }
+        val scheduledLines = lines.mapNotNull { line ->
+            val folded = if (line.isAdminNoise) dosageSentences(line.folded) else line.folded
+            folded?.let(::scheduledPart)
+        }
         val scheduled = scheduledLines.joinToString("\n")
 
         // 1. Explicit clock times first ("07:00", "8h30", "20h"), ignoring date-time stamps and hour durations, and
@@ -603,6 +606,16 @@ object MedLabelParser {
             if (cut > 0) sentence.substring(0, cut) else null
         }
         .filter { it.isNotBlank() }
+        .takeIf { it.isNotEmpty() }
+        ?.joinToString(". ")
+
+    /**
+     * The dosage sentences of a line judged administrative noise: "HSD 21.12.2026. Sáng 8h" still schedules 08:00,
+     * while "Nhà thuốc ABC. Mở cửa 7h" schedules nothing.
+     */
+    private fun dosageSentences(folded: String): String? = SENTENCE_END.split(folded)
+        .map { it.trim() }
+        .filter { isDosageLine(it) && !isAdminNoiseLine(it, it) }
         .takeIf { it.isNotEmpty() }
         ?.joinToString(". ")
 
