@@ -694,7 +694,7 @@ async def test_create_idempotency_key_reused_with_different_body_is_rejected(
                 json={
                     **payload,
                     "name": f"{payload['name']} ",
-                    "logged_at": "2026-05-28T06:30:00Z",
+                    "logged_at": "2026-05-28T13:30:00+07:00",
                     "ingredients": [{**item, "ingredient_id": None} for item in payload["ingredients"]],
                 },
                 headers=headers,
@@ -713,3 +713,14 @@ async def test_create_idempotency_key_reused_with_different_body_is_rejected(
     assert other.status_code == 422
     assert other.json()["error"]["code"] == "IDEMPOTENCY_KEY_REUSED"
     assert created == [payload["name"]]
+
+
+@pytest.mark.parametrize("blank", ["", "   ", "\t\n"])
+def test_manual_meal_name_must_have_text(blank: str):
+    from pydantic import ValidationError
+
+    from app.schemas.meals import MealCreateBody
+
+    with pytest.raises(ValidationError):
+        MealCreateBody.model_validate({"name": blank})
+    assert MealCreateBody.model_validate({"name": "  Pho bo "}).name == "Pho bo"
