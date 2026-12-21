@@ -185,6 +185,7 @@ fun AnalysisResultScreen(
                 label = stringResource(R.string.meals_add_ingredient_search),
                 modifier = Modifier.fillMaxWidth(),
             )
+            IngredientNoMatch(state)
             state.ingredientResults.forEach { ing ->
                 BentoCard(onClick = { onAddIngredient(ing) }, modifier = Modifier.fillMaxWidth()) {
                     Row(
