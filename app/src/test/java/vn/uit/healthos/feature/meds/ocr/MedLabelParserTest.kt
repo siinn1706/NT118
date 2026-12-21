@@ -604,4 +604,52 @@ class MedLabelParserTest {
         assertEquals(listOf("08:00"), MedLabelParser.parse("Paracetamol 500mg\nHSD 21.12.2026. Sáng 8h").doseTimes)
         assertEquals(emptyList<String>(), MedLabelParser.parse("Paracetamol 500mg\nNhà thuốc ABC. Mở cửa 7h").doseTimes)
     }
+
+    @Test
+    fun `an as-needed spacing before a comma sets no reminder`() {
+        val none = emptyList<String>()
+        assertEquals(none, MedLabelParser.parse("Paracetamol 500mg\nUống 1 viên mỗi 6 giờ, khi sốt").doseTimes)
+        assertEquals(
+            none,
+            MedLabelParser.parse("Ibuprofen 400mg\nTake 1 tablet every 6 hours, as needed for pain").doseTimes,
+        )
+        assertEquals(
+            listOf("08:00", "20:00"),
+            MedLabelParser.parse("Paracetamol 500mg\nNgày 2 lần sáng tối, khi đau tăng liều").doseTimes,
+        )
+    }
+
+    @Test
+    fun `headers stop at a word end`() {
+        assertEquals("Sirolimus", MedLabelParser.parse("Sirolimus 1mg").name)
+        assertEquals("Hoastex", MedLabelParser.parse("Siro Hoastex 100ml").name)
+        assertEquals("Prospan", MedLabelParser.parse("Siro ho Prospan").name)
+    }
+
+    @Test
+    fun `an hour and minutes after a meal is a gap, not a clock time`() {
+        assertEquals(emptyList<String>(), MedLabelParser.parse("Paracetamol 500mg\nUống 1h30 sau ăn").doseTimes)
+        assertEquals(listOf("13:30"), MedLabelParser.parse("Paracetamol 500mg\nChiều 1h30 sau ăn").doseTimes)
+    }
+
+    @Test
+    fun `pharmacy opening hours are not dose times`() {
+        assertEquals(
+            emptyList<String>(),
+            MedLabelParser.parse("Paracetamol 500mg\nNhà thuốc ABC. Sáng 7h - Tối 22h").doseTimes,
+        )
+        assertEquals(
+            listOf("08:00"),
+            MedLabelParser.parse("Paracetamol 500mg\nNhà thuốc ABC, mở cửa 7h đến 22h. Sáng 8h").doseTimes,
+        )
+    }
+
+    @Test
+    fun `a minimum spacing is a limit, not a schedule`() {
+        val result = MedLabelParser.parse(
+            "Paracetamol 500mg\nUống 1 viên lúc 8h, cách nhau ít nhất 4 giờ, không quá 4 lần/ngày",
+        )
+        assertEquals(listOf("08:00"), result.doseTimes)
+        assertEquals(listOf("00:00", "08:00", "16:00"), MedLabelParser.parse("Paracetamol 500mg\nUống lúc 8h, cách 8h").doseTimes)
+    }
 }
