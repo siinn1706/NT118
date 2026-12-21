@@ -76,6 +76,14 @@ object MedLabelParser {
 
     private val SENTENCE_END = Regex("""[.;](?=\s|$)""")
 
+    // A minimum spacing ("cách nhau ít nhất 4 giờ", "at least 6 hours apart") limits as-needed doses; it is no schedule.
+    private val MIN_INTERVAL_REGEX = Regex("""\b(?:it\s+nhat|toi\s+thieu|at\s+least)\b""")
+
+    // Opening hours on a pharmacy line ("Sáng 7h - Tối 22h", "7h đến 22h") are not dose times.
+    private val TIME_RANGE_REGEX = Regex(
+        """\d{1,2}\s*(?:h|gio|:)\s*\d{0,2}\s*(?:[-–~]|den)\s*(?:(?:sang|trua|chieu|toi|dem)\s*)?\d{1,2}\s*(?:h|gio|:)""",
+    )
+
     // As-needed dosing: no fixed reminder times may be derived from such a line.
     private val PRN_REGEX = Regex(
         """\bkhi\s+(?:sot|dau|can|ho|buon\s+non|non|kho\s+tho|tieu\s+chay|met)\b|\bneu\s+(?:sot|dau)\b|\bas\s+needed\b|\bprn\b""",
@@ -84,7 +92,7 @@ object MedLabelParser {
     // Leading dosage-form / Rx headers in front of the drug name ("Viên nén bao phim Paracetamol 500mg",
     // "Rx Thuốc kê đơn Amoxicillin 500mg"), matched on folded text.
     private val LEADING_FORM_PREFIX = Regex(
-        """^(?:\s*(?:rx\b\.?|thuoc\s+ke\s+don|thuoc\s+nho\s+(?:mat|mui|tai)|nho\s+(?:mat|mui|tai)|thuoc\s+xit(?:\s+(?:mui|hong))?|xit\s+(?:mui|hong)|(?:eye|ear|nasal)\s+drops|nasal\s+spray|vien\s+dat(?:\s+(?:am\s+dao|hau\s+mon))?|(?:thuoc|kem|dung\s+dich)\s+(?:boi|mo|dung)(?:\s+ngoai)?(?:\s+da(?:\s+(?:dau|mat))?)?(?![a-z0-9])|siro(?:\s+ho)?|vien\s+nen(?:\s+bao(?:\s+phim|\s+duong)?)?(?:\s+tan\s+trong\s+ruot)?|vien\s+nang(?:\s+cung|\s+mem)?|vien\s+sui|hon\s+dich\s+uong|dung\s+dich\s+uong|dung\s+dich\s+nho\s+(?:mat|mui|tai))\s*[:\-–]?)+\s*""",
+        """^(?:\s*(?:rx\b\.?|thuoc\s+ke\s+don|thuoc\s+nho\s+(?:mat|mui|tai)|nho\s+(?:mat|mui|tai)|thuoc\s+xit(?:\s+(?:mui|hong))?|xit\s+(?:mui|hong)|(?:eye|ear|nasal)\s+drops|nasal\s+spray|vien\s+dat(?:\s+(?:am\s+dao|hau\s+mon))?|(?:thuoc|kem|dung\s+dich)\s+(?:boi|mo|dung)(?:\s+ngoai)?(?:\s+da(?:\s+(?:dau|mat))?)?|siro(?:\s+ho)?|vien\s+nen(?:\s+bao(?:\s+phim|\s+duong)?)?(?:\s+tan\s+trong\s+ruot)?|vien\s+nang(?:\s+cung|\s+mem)?|vien\s+sui|hon\s+dich\s+uong|dung\s+dich\s+uong|dung\s+dich\s+nho\s+(?:mat|mui|tai))(?![a-z0-9])\s*[:\-–]?)+\s*""",
     )
 
     // "<Label>: <digits>" lines such as "Tuổi: 42" or "Mã BN: 123456" are never drug names.
@@ -567,11 +575,11 @@ object MedLabelParser {
             val minutes = m.groupValues[2]
             if (minutes.isEmpty() && isHourDuration(text, m.range)) continue
             val hour = m.groupValues[1].toInt()
-            // "2h sau ăn" is a gap after a meal, but "Chiều 2h sau ăn" is 14:00 taken after a meal.
+            // "2h sau ăn" and "1h30 sau ăn" are gaps after a meal, but "Chiều 2h sau ăn" is 14:00 taken after a meal.
             val mealGap = hour <= MAX_MEAL_GAP_HOURS &&
                 MEAL_GAP_AFTER.containsMatchIn(text.substring(m.range.last + 1)) &&
                 !hasOwnPeriodBefore(text, m.range.first)
-            if (minutes.isEmpty() && mealGap) continue
+            if (mealGap) continue
             matches += ClockMatch(m.range.first, m.range.last + 1, hour, minutes.toIntOrNull() ?: 0)
         }
         matches.sortBy { it.start }
@@ -597,25 +605,36 @@ object MedLabelParser {
      * The part of a folded line that sets fixed reminders. An as-needed condition ("khi sốt") never does, whatever
      * times or periods it names: a sentence that opens with one ("Khi sốt trên 38 độ: sáng 8h, tối 8h") is dropped,
      * and one added after a comma ("Ngày 2 lần sáng tối, khi đau tăng liều") is cut off, keeping the fixed schedule
-     * before it. Sentences end at "." or ";" followed by a space, so "1.5" and "21.12.2026" stay whole.
+     * before it. A spacing alone before the comma ("Uống 1 viên mỗi 6 giờ, khi sốt") is how often the as-needed dose
+     * may be taken, so that sentence is dropped too. Sentences end at "." or ";" followed by a space, so "1.5" and
+     * "21.12.2026" stay whole.
      */
     private fun scheduledPart(folded: String): String? = SENTENCE_END.split(folded)
         .mapNotNull { sentence ->
             val prn = PRN_REGEX.find(sentence) ?: return@mapNotNull sentence
             val cut = sentence.lastIndexOf(',', prn.range.first)
-            if (cut > 0) sentence.substring(0, cut) else null
+            sentence.substring(0, cut.coerceAtLeast(0)).takeIf { cut > 0 && namesFixedTimes(it) }
         }
         .filter { it.isNotBlank() }
         .takeIf { it.isNotEmpty() }
         ?.joinToString(". ")
 
+    /** Whether [folded] names clock times or day periods, not counting the hours of a dosing interval. */
+    private fun namesFixedTimes(folded: String): Boolean {
+        val withoutIntervals = INTERVAL_HOURS_REGEXES.fold(DATE_TIME_REGEX.replace(folded, " ")) { text, regex ->
+            regex.replace(text, " ")
+        }
+        return clockTimesInLine(withoutIntervals).isNotEmpty() ||
+            PERIOD_RULES.any { (pattern, _) -> pattern.containsMatchIn(withoutIntervals) }
+    }
+
     /**
      * The dosage sentences of a line judged administrative noise: "HSD 21.12.2026. Sáng 8h" still schedules 08:00,
-     * while "Nhà thuốc ABC. Mở cửa 7h" schedules nothing.
+     * while "Nhà thuốc ABC. Mở cửa 7h" and opening hours ("Sáng 7h - Tối 22h") schedule nothing.
      */
     private fun dosageSentences(folded: String): String? = SENTENCE_END.split(folded)
         .map { it.trim() }
-        .filter { isDosageLine(it) && !isAdminNoiseLine(it, it) }
+        .filter { isDosageLine(it) && !isAdminNoiseLine(it, it) && !TIME_RANGE_REGEX.containsMatchIn(it) }
         .takeIf { it.isNotEmpty() }
         ?.joinToString(". ")
 
@@ -637,7 +656,7 @@ object MedLabelParser {
 
     /** A single fixed interval that divides the day ("cách 8h"), or null for ranges and other spacings. */
     private fun fixedIntervalHours(folded: String): Int? {
-        if (INTERVAL_RANGE_REGEX.containsMatchIn(folded)) return null
+        if (INTERVAL_RANGE_REGEX.containsMatchIn(folded) || MIN_INTERVAL_REGEX.containsMatchIn(folded)) return null
         val hours = INTERVAL_HOURS_REGEXES.firstNotNullOfOrNull { regex ->
             regex.find(folded)?.groupValues?.get(1)?.toIntOrNull()
         } ?: return null
@@ -656,7 +675,7 @@ object MedLabelParser {
      * waking day into supported reminder slots yield null, leaving times for the user to set.
      */
     private fun intervalFrequency(folded: String): Int? {
-        if (INTERVAL_RANGE_REGEX.containsMatchIn(folded)) return null
+        if (INTERVAL_RANGE_REGEX.containsMatchIn(folded) || MIN_INTERVAL_REGEX.containsMatchIn(folded)) return null
         val hours = INTERVAL_HOURS_REGEXES.firstNotNullOfOrNull { regex ->
             regex.find(folded)?.groupValues?.get(1)?.toIntOrNull()
         } ?: return null
