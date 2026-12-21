@@ -11,8 +11,10 @@ import dagger.multibindings.Multibinds
 import dagger.Module
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import vn.uit.healthos.core.data.session.TokenStore
 
 @HiltWorker
@@ -33,7 +35,9 @@ class OutboxWorker @AssistedInject constructor(
             log = { Log.w(TAG, it) },
         )
         // The immediate chain and a delayed retry can fire together; one run at a time keeps items from being sent twice.
-        val result = runLock.withLock { processor.run() }
+        // A run is never cut off mid-send: scheduleSync() cancels the delayed retry, and cancelling a request the server
+        // already took would leave its item queued to be sent again.
+        val result = withContext(NonCancellable) { runLock.withLock { processor.run() } }
         // WorkManager's own exponential backoff grows to hours; schedule the retry ourselves with a capped delay.
         if (result == OutboxRunResult.RETRY) repository.scheduleRetry(inputData.getInt(KEY_ATTEMPT, 0) + 1)
         // Held items wait for the next sign-in, which schedules a new run.

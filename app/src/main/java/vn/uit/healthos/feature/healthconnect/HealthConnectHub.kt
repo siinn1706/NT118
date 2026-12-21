@@ -50,6 +50,7 @@ import vn.uit.healthos.feature.steps.DevicesApi
 import vn.uit.healthos.feature.steps.HealthIngestBatch
 import vn.uit.healthos.feature.steps.HealthRecordIn
 import vn.uit.healthos.feature.steps.StepCounterRepository
+import vn.uit.healthos.feature.steps.toIngestOutcome
 import vn.uit.healthos.feature.widget.WidgetKind
 import vn.uit.healthos.feature.widget.WidgetUpdater
 import java.io.IOException
@@ -484,7 +485,7 @@ private class AndroidHealthConnectSyncBackend(
                 idempotencyKey = idempotencyKey,
                 body = batch,
             )
-        }.map { }
+        }.toIngestOutcome()
         if (first is ApiResult.Failure && first.error.httpStatus == 404) {
             deviceRegistration.invalidate(firstDeviceId)
             val secondDeviceId = when (val reg = deviceRegistration.getOrRegisterDeviceId()) {
@@ -497,7 +498,7 @@ private class AndroidHealthConnectSyncBackend(
                     idempotencyKey = UUID.randomUUID().toString(),
                     body = batch,
                 )
-            }.map { }
+            }.toIngestOutcome()
         }
         return first
     }
