@@ -66,6 +66,8 @@ data class OnboardingUiState(
     val heightCm: String = "",
     val weightKg: String = "",
     val bloodType: String = "",
+    /** The valid group the server held when onboarding loaded the profile, so un-picking it can clear it. */
+    val serverBloodType: String? = null,
     val activityLevel: ActivityLevel = ActivityLevel.MODERATE,
     val goalDirection: GoalDirection = GoalDirection.MAINTAIN,
     val targetWeightKg: String = "",
@@ -139,6 +141,7 @@ class OnboardingViewModel @Inject constructor(
                         weightKg = profile.weightKg?.let(::formatDecimalWeight) ?: s.weightKg,
                         targetWeightKg = prefillTargetWeight(profile.weightKg, s.goalDirection).ifBlank { s.targetWeightKg },
                         bloodType = normalizedBloodType(profile.bloodType.orEmpty()).orEmpty(),
+                        serverBloodType = normalizedBloodType(profile.bloodType.orEmpty()),
                         contacts = profile.emergencyContacts?.takeIf { it.isNotEmpty() }?.map {
                             EmergencyContactForm(
                                 name = it.name,
@@ -267,7 +270,7 @@ class OnboardingViewModel @Inject constructor(
                 fullName = s.fullName.trim(),
                 dateOfBirth = s.dateOfBirth.trim(),
                 gender = s.sex.apiValue,
-                bloodType = normalizedBloodType(s.bloodType),
+                bloodType = bloodTypeToSend(s.bloodType, s.serverBloodType),
                 heightCm = s.heightCm.toDoubleOrNull(),
                 weightKg = s.weightKg.toDoubleOrNull(),
                 emergencyContacts = validContacts,
@@ -462,3 +465,11 @@ internal val BLOOD_TYPES = listOf("A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O
 
 /** The canonical group for [raw] (trimmed, upper-cased), or null when it is blank or not one of [BLOOD_TYPES]. */
 internal fun normalizedBloodType(raw: String): String? = raw.trim().uppercase().takeIf { it in BLOOD_TYPES }
+
+/**
+ * The `blood_type` to send: the picked group; "" (which the server reads as "clear") when the user un-picked the
+ * group the server held; otherwise null. The JSON drops nulls (`explicitNulls = false`), so null leaves the stored
+ * value alone, including one saved before groups were checked.
+ */
+internal fun bloodTypeToSend(picked: String, serverBloodType: String?): String? =
+    normalizedBloodType(picked) ?: if (serverBloodType != null) "" else null
