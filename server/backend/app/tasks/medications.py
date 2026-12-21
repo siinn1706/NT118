@@ -326,7 +326,9 @@ def resume_expired_medication_pauses() -> dict:
             plans_resumed += 1
 
             reminders = db.execute(
-                select(Reminder).where(Reminder.medication_plan_id == plan.id)
+                select(Reminder).where(
+                    Reminder.medication_plan_id == plan.id, Reminder.done.is_(False)
+                )
                 .with_for_update()
             ).scalars().all()
             rem_ids = [reminder.id for reminder in reminders]

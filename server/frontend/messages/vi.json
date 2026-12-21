@@ -1094,8 +1094,7 @@
         "submitting": "Đang lưu…",
         "cancel": "Huỷ",
         "validationError": "Vui lòng kiểm tra lại các trường được đánh dấu.",
-        "saveError": "Không thể lưu thuốc. Vui lòng thử lại.",
-        "scheduleRebuildWarning": "Sửa lịch sẽ xoá lịch sử tuân thủ của thuốc này. Tiếp tục?"
+        "saveError": "Không thể lưu thuốc. Vui lòng thử lại."
       },
       "weekdayShort": {
         "mon": "T2",

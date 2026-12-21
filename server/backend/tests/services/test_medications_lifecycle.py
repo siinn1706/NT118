@@ -312,6 +312,87 @@ async def test_marking_dose_done_reflects_in_adherence(temp_user):
     assert adh.percent > 0
 
 
+async def test_schedule_edit_keeps_taken_doses_and_stays_retired_after_resume(temp_user):
+    """Changing dose times replaces the reminders but keeps the doses already taken in history and adherence."""
+    from app.services import reminders as reminder_svc
+
+    user_id = temp_user
+    async with AsyncSessionLocal() as db:
+        plan = await med_svc.create_plan(
+            db, user_id,
+            MedicationPlanCreateBody(name="Edit Keeps History", dose_times=["08:00"], repeat="daily"),
+        )
+        old_reminder = (
+            await db.execute(select(Reminder).where(Reminder.medication_plan_id == plan.id))
+        ).scalars().one()
+        occ = (
+            await db.execute(
+                select(ReminderOccurrence).where(ReminderOccurrence.reminder_id == old_reminder.id)
+            )
+        ).scalars().first()
+        occ.scheduled_at = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=2)
+        await db.commit()
+
+    async with AsyncSessionLocal() as db:
+        await reminder_svc.mark_done_occurrence(db, user_id, old_reminder.id, occurrence_id=occ.id)
+        await db.commit()
+
+    async with AsyncSessionLocal() as db:
+        updated = await med_svc.update_plan(
+            db, user_id, plan.id, MedicationPlanUpdateBody(dose_times=["09:00", "21:00"]),
+        )
+        await db.commit()
+    assert updated is not None and updated.dose_count == 2
+
+    async with AsyncSessionLocal() as db:
+        detail = await med_svc.get_plan_detail(db, user_id, plan.id)
+        adherence = await med_svc.compute_adherence(db, user_id, plan.id, period="7d")
+        history = await med_svc.dose_history(
+            db, user_id,
+            range_from=datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=1),
+            range_to=datetime.datetime.now(datetime.timezone.utc),
+        )
+    assert sorted(dose.time for dose in detail.doses) == ["09:00", "21:00"]
+    assert adherence is not None and adherence.taken == 1
+    assert [h.occurrence_id for h in history] == [occ.id]
+
+    async with AsyncSessionLocal() as db:
+        await med_svc.pause_plan(db, user_id, plan.id)
+        await db.commit()
+    async with AsyncSessionLocal() as db:
+        resumed = await med_svc.resume_plan(db, user_id, plan.id)
+        await db.commit()
+        retired = await db.get(Reminder, old_reminder.id)
+    assert resumed is not None and resumed.dose_count == 2
+    assert retired is not None and not retired.is_active and retired.done
+
+
+async def test_schedule_edit_on_a_paused_plan_stays_silent_until_resume(temp_user):
+    user_id = temp_user
+    async with AsyncSessionLocal() as db:
+        plan = await med_svc.create_plan(
+            db, user_id,
+            MedicationPlanCreateBody(name="Paused Edit", dose_times=["08:00"], repeat="daily"),
+        )
+        await med_svc.pause_plan(db, user_id, plan.id)
+        await db.commit()
+
+    async with AsyncSessionLocal() as db:
+        updated = await med_svc.update_plan(
+            db, user_id, plan.id, MedicationPlanUpdateBody(dose_times=["10:00"]),
+        )
+        await db.commit()
+        assert updated is not None and updated.dose_count == 0
+        assert await _count_pending(db, plan.id) == 0
+
+    async with AsyncSessionLocal() as db:
+        resumed = await med_svc.resume_plan(db, user_id, plan.id)
+        await db.commit()
+        detail = await med_svc.get_plan_detail(db, user_id, plan.id)
+    assert resumed is not None and resumed.dose_count == 1
+    assert [dose.time for dose in detail.doses] == ["10:00"]
+
+
 async def test_pause_does_not_depress_adherence(temp_user):
     """Review M5 — system-cancelled occurrences (from pause) are excluded
     from the adherence denominator. A user pausing for a flu must not see
