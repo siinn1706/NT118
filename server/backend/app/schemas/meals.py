@@ -10,6 +10,16 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from app.schemas.common import DataResponse, PaginatedResponse
 
 
+MEAL_NAME_MAX_LENGTH = 255
+
+
+def _no_lone_surrogates(value: str | None) -> str | None:
+    """JSON may carry an unpaired surrogate ("\\ud800"), which no database text column can store."""
+    if value is not None and any("\ud800" <= char <= "\udfff" for char in value):
+        raise ValueError("text contains an invalid character")
+    return value
+
+
 class NutritionResult(BaseModel):
     dish_name: str | None = None
     serving_type: str | None = None
@@ -45,6 +55,8 @@ class MealCreateIngredient(BaseModel):
     fat_g: float | None = Field(default=None, ge=0, le=10000)
     is_matched: bool | None = None
 
+    _valid_text = field_validator("ingredient_name", "ingredient_name_en")(_no_lone_surrogates)
+
 
 # Characters that print as nothing but are not format characters: Braille blank and the Hangul fillers.
 _BLANK_GLYPHS = frozenset("\u2800\u3164\u115f\u1160\uffa0")
@@ -72,12 +84,20 @@ def clean_meal_name(value: str | None) -> str | None:
     return unicodedata.normalize("NFC", visible[start:end])
 
 
-def _required_name(value: str | None) -> str | None:
-    """Store the name trimmed; a name of only blank characters is no name."""
-    cleaned = clean_meal_name(value)
-    if cleaned == "":
+def check_meal_name(name: str) -> str:
+    """Raise ValueError unless an already cleaned name can be stored; NFC can lengthen a name past the limit."""
+    if name == "":
         raise ValueError("name must not be blank")
-    return cleaned
+    _no_lone_surrogates(name)
+    if len(name) > MEAL_NAME_MAX_LENGTH:
+        raise ValueError(f"name must be at most {MEAL_NAME_MAX_LENGTH} characters")
+    return name
+
+
+def _required_name(value: str | None) -> str | None:
+    """Store the name cleaned; a name of only blank characters is no name."""
+    cleaned = clean_meal_name(value)
+    return None if cleaned is None else check_meal_name(cleaned)
 
 
 class MealCreateBody(BaseModel):
@@ -86,6 +106,8 @@ class MealCreateBody(BaseModel):
     logged_at: datetime.datetime | None = None
     meal_type: Literal["breakfast", "lunch", "dinner", "snack"] | None = None
     ingredients: list[MealCreateIngredient] = Field(default_factory=list, max_length=100)
+
+    _valid_notes = field_validator("notes")(_no_lone_surrogates)
 
     _name_has_text = field_validator("name")(_required_name)
 

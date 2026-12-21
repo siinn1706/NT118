@@ -759,3 +759,49 @@ def test_meal_bodies_trim_names():
     assert MealCreateBody.model_validate({"name": "Pho\u031b\u0309"}).name == "Ph\u1edf"
     assert MealCreateBody.model_validate({"name": "\u0301Pho"}).name == "Pho"
     assert MealUpdateBody.model_validate({}).name is None
+
+
+def test_meal_bodies_reject_names_longer_than_the_column_after_nfc():
+    # U+FB2C composes to three characters under NFC, so 255 of them become 765.
+    with pytest.raises(ValidationError):
+        MealCreateBody.model_validate({"name": "\ufb2c" * 255})
+    with pytest.raises(ValidationError):
+        MealUpdateBody.model_validate({"name": "\ufb2c" * 255})
+    assert len(MealCreateBody.model_validate({"name": "a" * 255}).name) == 255
+
+
+def test_meal_bodies_reject_lone_surrogates():
+    with pytest.raises(ValidationError):
+        MealCreateBody.model_validate({"name": "a\ud800"})
+    with pytest.raises(ValidationError):
+        MealCreateBody.model_validate({"name": "Pho", "notes": "\udfff"})
+    with pytest.raises(ValidationError):
+        MealCreateBody.model_validate(
+            {"name": "Pho", "ingredients": [{"ingredient_name": "x\ud800", "grams": 1}]}
+        )
+
+
+def test_fingerprint_of_a_lone_surrogate_does_not_raise():
+    from app.services import idempotency as idem_svc
+
+    assert len(idem_svc.fingerprint_payload({"json": {"name": "a\ud800"}})) == 64
+    # Valid text hashes exactly as before (UTF-8 of the non-ASCII JSON).
+    assert idem_svc.fingerprint_payload({"name": "Phở"}) == (
+        __import__("hashlib").sha256('{"name":"Phở"}'.encode()).hexdigest()
+    )
+
+
+@pytest.mark.asyncio
+async def test_json_create_with_lone_surrogate_and_idempotency_key_is_rejected(authed_client: AsyncClient):
+    res = await authed_client.post(
+        "/v1/meals",
+        content='{"name":"a\\ud800"}',
+        headers={"Content-Type": "application/json", "Idempotency-Key": str(uuid.uuid4())},
+    )
+    assert res.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_multipart_create_rejects_a_name_too_long_after_nfc(authed_client: AsyncClient):
+    res = await authed_client.post("/v1/meals", data={"name": "\ufb2c" * 255})
+    assert res.status_code == 400

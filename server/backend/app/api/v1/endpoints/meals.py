@@ -36,6 +36,7 @@ from app.schemas.meals import (
     MealListResponse,
     MealResponse,
     MealUpdateBody,
+    check_meal_name,
     clean_meal_name,
 )
 from app.core.metrics import record_idempotency_outcome
@@ -185,14 +186,22 @@ async def _meal_create_fingerprint(
     image_digest: str | None = None
     if image is not None and image.filename:
         hasher = hashlib.sha256()
+        hashed = 0
         while chunk := await image.read(_FINGERPRINT_CHUNK_BYTES):
+            hashed += len(chunk)
+            # Stop at the upload limit instead of hashing an oversized file that will be rejected anyway.
+            if hashed > _MAX_UPLOAD_BYTES:
+                raise ApiException(status_code=413, code="FILE_TOO_LARGE", message="File too large. Maximum 10 MiB.")
             hasher.update(chunk)
         await image.seek(0)
         image_digest = hasher.hexdigest()
+    # Normalized as the JSON path is: the same instant in another offset and whitespace around notes are one meal.
+    if logged_at is not None and logged_at.tzinfo is not None:
+        logged_at = logged_at.astimezone(datetime.timezone.utc)
     return idem_svc.fingerprint_payload(
         {
             "name": name,
-            "notes": notes,
+            "notes": notes.strip() if notes is not None else None,
             "logged_at": logged_at.isoformat() if logged_at else None,
             "image_sha256": image_digest,
         }
@@ -317,6 +326,11 @@ async def create_meal(
             )
         else:
             name = name_form
+            if name:
+                try:
+                    check_meal_name(name)
+                except ValueError as exc:
+                    raise _bad_request(str(exc)) from exc
             logged_at = logged_at_form
             if image:
                 multipart_notes = meal_svc.build_manual_nutrition_result(

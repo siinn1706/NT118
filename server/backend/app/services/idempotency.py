@@ -77,7 +77,9 @@ def fingerprint_payload(value: Any) -> str:
     of field order; non-JSON scalars (datetimes, UUIDs) are stringified.
     """
     canonical = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str)
-    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    # JSON may decode to an unpaired surrogate; "surrogatepass" hashes it instead of raising, and leaves the hash of
+    # every valid body unchanged, so keys stored before this change still match.
+    return hashlib.sha256(canonical.encode("utf-8", errors="surrogatepass")).hexdigest()
 
 
 def build_scoped_ingest_key(
