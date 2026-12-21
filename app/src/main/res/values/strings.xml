@@ -249,6 +249,7 @@
     <string name="meals_portion_section">Chọn khẩu phần</string>
     <string name="meals_ingredients_section">Thành phần nhận diện</string>
     <string name="meals_add_ingredient_search">Tìm &amp; thêm nguyên liệu…</string>
+    <string name="meals_ingredient_no_match">Không tìm thấy nguyên liệu nào khớp “%1$s”</string>
     <string name="meals_manual_title">Thêm bữa ăn thủ công</string>
     <string name="meals_notes_optional">Ghi chú (không bắt buộc)</string>
     <string name="meal_type_breakfast">Sáng</string>
