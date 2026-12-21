@@ -585,4 +585,18 @@ class MedLabelParserTest {
             MedLabelParser.parse("Paracetamol 500mg\nKhi sốt trên 38 độ: sáng 8h, tối 8h").doseTimes,
         )
     }
+
+    @Test
+    fun `face-cream and external-use headers leave only the drug`() {
+        assertEquals("Klenzit", MedLabelParser.parse("Kem bôi da mặt Klenzit").name)
+        val external = MedLabelParser.parse("Thuốc dùng ngoài Betadine 10%")
+        assertEquals("Betadine", external.name)
+        assertEquals("other", external.form)
+    }
+
+    @Test
+    fun `a dose sentence beside an expiry date still sets the reminder`() {
+        assertEquals(listOf("08:00"), MedLabelParser.parse("Paracetamol 500mg\nHSD 21.12.2026. Sáng 8h").doseTimes)
+        assertEquals(emptyList<String>(), MedLabelParser.parse("Paracetamol 500mg\nNhà thuốc ABC. Mở cửa 7h").doseTimes)
+    }
 }

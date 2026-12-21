@@ -741,7 +741,9 @@ def test_manual_meal_name_must_have_text(blank: str):
     assert MealCreateBody.model_validate({"name": "  Pho bo "}).name == "Pho bo"
 
 
-@pytest.mark.parametrize("blank", ["   ", "\t\n", "\u00a0", "\u3000", "\u200b", " \ufeff "])
+@pytest.mark.parametrize(
+    "blank", ["   ", "\t\n", "\u00a0", "\u3000", "\u200b", " \ufeff ", "\u2800", "\u00ad", "\u3164 \u200d"]
+)
 def test_meal_bodies_reject_blank_names(blank: str):
     with pytest.raises(ValidationError):
         MealCreateBody.model_validate({"name": blank})
@@ -752,4 +754,5 @@ def test_meal_bodies_reject_blank_names(blank: str):
 def test_meal_bodies_trim_names():
     assert MealCreateBody.model_validate({"name": "\u200b Che \u00a0"}).name == "Che"
     assert MealUpdateBody.model_validate({"name": " Bun bo "}).name == "Bun bo"
+    assert MealCreateBody.model_validate({"name": " Bun\u200b rieu\u00ad "}).name == "Bun rieu"
     assert MealUpdateBody.model_validate({}).name is None
