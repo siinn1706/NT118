@@ -10,7 +10,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { getProfileSchema, type ProfileFormValues } from "@/lib/validators/profile-schema";
 import { bffFetchClient } from "@/lib/api-client";
 import { normalizeProfile } from "@/lib/user-profile-normalize";
-import type { UserProfile, UserProfileUpdate } from "@/types/api";
+import type { UserProfile } from "@/types/api";
 
 import { ProfileHeader } from "./ProfileHeader";
 import { BasicInfoSection } from "./BasicInfoSection";
@@ -18,6 +18,7 @@ import { BodyBasicsSection } from "./BodyBasicsSection";
 import { ContactSection } from "./ContactSection";
 import { EmergencyContactSection } from "./EmergencyContactSection";
 import { MedicalBasicsSection } from "./MedicalBasicsSection";
+import { formValuesToUpdate } from "./profile-form-update";
 
 interface ProfileFormProviderProps {
   profile: UserProfile;
@@ -54,30 +55,6 @@ function profileToFormValues(profile: UserProfile): ProfileFormValues {
       current_medications: medicalInfo.current_medications ?? null,
       notes: medicalInfo.notes ?? null,
       insurance: medicalInfo.insurance ?? null,
-    },
-  };
-}
-
-function formValuesToUpdate(values: ProfileFormValues): UserProfileUpdate {
-  return {
-    full_name: values.full_name,
-    date_of_birth: values.date_of_birth ?? null,
-    gender: values.gender ?? null,
-    blood_type: values.blood_type ?? null,
-    height_cm: values.height_cm ?? null,
-    weight_kg: values.weight_kg ?? null,
-    phone: values.phone ?? null,
-    address: values.address ?? null,
-    emergency_contacts: values.emergency_contacts.map((ec) => ({
-      name: ec.name,
-      relationship: ec.relationship,
-      phone: ec.phone ?? "",
-    })),
-    medical_info: {
-      allergies: values.medical_info?.allergies ?? null,
-      chronic_conditions: values.medical_info?.chronic_conditions ?? null,
-      current_medications: values.medical_info?.current_medications ?? null,
-      notes: values.medical_info?.notes ?? null,
     },
   };
 }
@@ -156,7 +133,8 @@ export function ProfileFormProvider({ profile }: ProfileFormProviderProps) {
 
     const { data, error } = await bffFetchClient("/api/v1/users/me", {
       method: "PATCH",
-      body: JSON.stringify(formValuesToUpdate(values)),
+      // The form's default values follow the last saved profile (form.reset after each save).
+      body: JSON.stringify(formValuesToUpdate(values, form.formState.defaultValues?.blood_type)),
     });
 
     setIsSaving(false);
