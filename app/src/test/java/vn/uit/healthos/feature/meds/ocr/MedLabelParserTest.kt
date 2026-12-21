@@ -549,4 +549,40 @@ class MedLabelParserTest {
         assertEquals("Fucidin", MedLabelParser.parse("Kem bôi da Fucidin 2%").name)
         assertEquals("Prospan", MedLabelParser.parse("Siro ho Prospan\nUống 5ml x 3 lần/ngày").name)
     }
+
+    @Test
+    fun `a drug name starting with Da keeps its letters after a cream header`() {
+        assertEquals("Daktarin", MedLabelParser.parse("Kem bôi Daktarin 2%").name)
+        assertEquals("Daivonex", MedLabelParser.parse("Thuốc mỡ Daivonex").name)
+    }
+
+    @Test
+    fun `external-use headers are stripped from the name`() {
+        assertEquals("Fucidin", MedLabelParser.parse("Thuốc bôi ngoài da Fucidin 2%").name)
+        assertEquals("Fucidin", MedLabelParser.parse("Kem bôi ngoài da Fucidin 2%").name)
+        assertEquals("Nizoral", MedLabelParser.parse("Kem bôi da đầu Nizoral 2%").name)
+        val external = MedLabelParser.parse("Thuốc dùng ngoài da Fucidin 2%")
+        assertEquals("Fucidin", external.name)
+        assertEquals("other", external.form)
+    }
+
+    @Test
+    fun `an as-needed sentence after a fixed schedule keeps the schedule`() {
+        assertEquals(
+            listOf("08:00", "20:00"),
+            MedLabelParser.parse("Paracetamol 500mg\nSáng 8h, tối 8h. Khi sốt uống thêm").doseTimes,
+        )
+        assertEquals(
+            listOf("08:00", "20:00"),
+            MedLabelParser.parse("Paracetamol 500mg\nSáng, tối. Khi sốt uống thêm 1 viên").doseTimes,
+        )
+        assertEquals(
+            listOf("08:00", "20:00"),
+            MedLabelParser.parse("Paracetamol 500mg\nNgày 2 lần sáng tối, khi đau tăng liều").doseTimes,
+        )
+        assertEquals(
+            emptyList<String>(),
+            MedLabelParser.parse("Paracetamol 500mg\nKhi sốt trên 38 độ: sáng 8h, tối 8h").doseTimes,
+        )
+    }
 }

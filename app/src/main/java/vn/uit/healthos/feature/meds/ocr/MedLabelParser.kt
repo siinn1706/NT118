@@ -74,6 +74,8 @@ object MedLabelParser {
         Regex("""\bq\s*(\d{1,2})\s*h\b"""),
     )
 
+    private val SENTENCE_END = Regex("""[.;](?=\s|$)""")
+
     // As-needed dosing: no fixed reminder times may be derived from such a line.
     private val PRN_REGEX = Regex(
         """\bkhi\s+(?:sot|dau|can|ho|buon\s+non|non|kho\s+tho|tieu\s+chay|met)\b|\bneu\s+(?:sot|dau)\b|\bas\s+needed\b|\bprn\b""",
@@ -82,7 +84,7 @@ object MedLabelParser {
     // Leading dosage-form / Rx headers in front of the drug name ("Viên nén bao phim Paracetamol 500mg",
     // "Rx Thuốc kê đơn Amoxicillin 500mg"), matched on folded text.
     private val LEADING_FORM_PREFIX = Regex(
-        """^(?:\s*(?:rx\b\.?|thuoc\s+ke\s+don|thuoc\s+nho\s+(?:mat|mui|tai)|nho\s+(?:mat|mui|tai)|thuoc\s+xit(?:\s+(?:mui|hong))?|xit\s+(?:mui|hong)|(?:eye|ear|nasal)\s+drops|nasal\s+spray|vien\s+dat(?:\s+(?:am\s+dao|hau\s+mon))?|thuoc\s+(?:boi|mo)(?:\s+da)?|kem\s+boi(?:\s+da)?|siro(?:\s+ho)?|vien\s+nen(?:\s+bao(?:\s+phim|\s+duong)?)?(?:\s+tan\s+trong\s+ruot)?|vien\s+nang(?:\s+cung|\s+mem)?|vien\s+sui|hon\s+dich\s+uong|dung\s+dich\s+uong|dung\s+dich\s+nho\s+(?:mat|mui|tai))\s*[:\-–]?)+\s*""",
+        """^(?:\s*(?:rx\b\.?|thuoc\s+ke\s+don|thuoc\s+nho\s+(?:mat|mui|tai)|nho\s+(?:mat|mui|tai)|thuoc\s+xit(?:\s+(?:mui|hong))?|xit\s+(?:mui|hong)|(?:eye|ear|nasal)\s+drops|nasal\s+spray|vien\s+dat(?:\s+(?:am\s+dao|hau\s+mon))?|(?:thuoc|kem)\s+(?:boi|mo|dung)(?:\s+ngoai)?(?:\s+da(?:\s+dau)?)?(?![a-z0-9])|siro(?:\s+ho)?|vien\s+nen(?:\s+bao(?:\s+phim|\s+duong)?)?(?:\s+tan\s+trong\s+ruot)?|vien\s+nang(?:\s+cung|\s+mem)?|vien\s+sui|hon\s+dich\s+uong|dung\s+dich\s+uong|dung\s+dich\s+nho\s+(?:mat|mui|tai))\s*[:\-–]?)+\s*""",
     )
 
     // "<Label>: <digits>" lines such as "Tuổi: 42" or "Mã BN: 123456" are never drug names.
@@ -236,6 +238,7 @@ object MedLabelParser {
         "thuoc boi",
         "kem boi",
         "thuoc mo",
+        "ngoai da",
         "xit mui",
         "xit hong",
         "cream",
@@ -490,15 +493,14 @@ object MedLabelParser {
 
     private fun extractDoseTimes(lines: List<ParsedLine>): List<String> {
         val nonNoise = lines.filterNot { it.isAdminNoise }
-        // Lines with an as-needed condition ("khi sốt") never set fixed reminders, whatever times or periods they name.
-        val scheduledLines = nonNoise.filterNot { PRN_REGEX.containsMatchIn(it.folded) }
-        val scheduled = scheduledLines.joinToString("\n") { it.folded }
+        val scheduledLines = nonNoise.mapNotNull { scheduledPart(it.folded) }
+        val scheduled = scheduledLines.joinToString("\n")
 
         // 1. Explicit clock times first ("07:00", "8h30", "20h"), ignoring date-time stamps and hour durations, and
         // read in the day period written next to them ("chiều 2h" is 14:00).
         val explicit = linkedSetOf<Int>()
         for (line in scheduledLines) {
-            val text = DATE_TIME_REGEX.replace(line.folded, " ")
+            val text = DATE_TIME_REGEX.replace(line, " ")
             explicit += clockTimesInLine(text)
         }
         if (explicit.isNotEmpty()) {
@@ -587,6 +589,22 @@ object MedLabelParser {
             applyPeriod(match.hour, period) * 60 + match.minute
         }
     }
+
+    /**
+     * The part of a folded line that sets fixed reminders. An as-needed condition ("khi sốt") never does, whatever
+     * times or periods it names: a sentence that opens with one ("Khi sốt trên 38 độ: sáng 8h, tối 8h") is dropped,
+     * and one added after a comma ("Ngày 2 lần sáng tối, khi đau tăng liều") is cut off, keeping the fixed schedule
+     * before it. Sentences end at "." or ";" followed by a space, so "1.5" and "21.12.2026" stay whole.
+     */
+    private fun scheduledPart(folded: String): String? = SENTENCE_END.split(folded)
+        .mapNotNull { sentence ->
+            val prn = PRN_REGEX.find(sentence) ?: return@mapNotNull sentence
+            val cut = sentence.lastIndexOf(',', prn.range.first)
+            if (cut > 0) sentence.substring(0, cut) else null
+        }
+        .filter { it.isNotBlank() }
+        .takeIf { it.isNotEmpty() }
+        ?.joinToString(". ")
 
     /** A day period right before [start] that is not the suffix of an earlier time ("8h sáng, 2h sau ăn"). */
     private fun hasOwnPeriodBefore(text: String, start: Int): Boolean {
