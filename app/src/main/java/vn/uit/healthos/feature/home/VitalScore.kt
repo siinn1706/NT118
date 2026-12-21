@@ -137,12 +137,16 @@ data class TodayMetrics(
                 else -> null
             }
 
+            // Steps and water have daily goals, so once anything is tracked today they count even at 0: leaving a 0 out
+            // re-weights the rest, and logging the first glass of water would then lower the score.
+            val tracked = stepsToday > 0 || kpis.steps != null || hydrationMl > 0 || kpis.hydrationMl != null ||
+                (calories != null && calories > 0.0) || hr != null
             val score = VitalScore.compute(
-                steps = stepsToday.takeIf { it > 0 || kpis.steps != null },
+                steps = stepsToday.takeIf { tracked },
                 stepGoal = stepGoal,
                 caloriesConsumed = calories,
                 calorieTarget = calorieTarget,
-                hydrationMl = hydrationMl.takeIf { it > 0 || kpis.hydrationMl != null },
+                hydrationMl = hydrationMl.takeIf { tracked },
                 hydrationTargetMl = hydrationTargetMl,
                 restingHeartRateBpm = hr,
             )
