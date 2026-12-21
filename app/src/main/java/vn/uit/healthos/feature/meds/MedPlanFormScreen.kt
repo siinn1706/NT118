@@ -67,6 +67,7 @@ fun MedPlanFormScreen(
     modifier: Modifier = Modifier,
 ) {
     val form = state.form
+    val editing = form.editingPlanId != null
 
     if (state.showScanSheet) {
         MedLabelScanSheet(
@@ -78,7 +79,7 @@ fun MedPlanFormScreen(
     }
 
     DetailScaffold(
-        title = stringResource(R.string.meds_add_plan_title),
+        title = stringResource(if (editing) R.string.meds_edit_plan_title else R.string.meds_add_plan_title),
         onBack = onBack,
         modifier = modifier,
     ) { padding ->
@@ -91,13 +92,15 @@ fun MedPlanFormScreen(
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            SecondaryButton(
-                text = stringResource(R.string.meds_ocr_scan_button),
-                onClick = onOpenScanSheet,
-                enabled = !state.saving && !state.scanningLabel,
-                leadingIcon = Icons.Rounded.DocumentScanner,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            if (!editing) {
+                SecondaryButton(
+                    text = stringResource(R.string.meds_ocr_scan_button),
+                    onClick = onOpenScanSheet,
+                    enabled = !state.saving && !state.scanningLabel,
+                    leadingIcon = Icons.Rounded.DocumentScanner,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
 
             if (!state.showScanSheet && state.scanningLabel) {
                 BentoCard(modifier = Modifier.fillMaxWidth()) {
@@ -207,26 +210,36 @@ fun MedPlanFormScreen(
 
             BentoCard(modifier = Modifier.fillMaxWidth()) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    // Side by side only while both fields fit their half; otherwise one under the other.
-                    AdaptiveColumns(maxColumns = 2, horizontalSpacing = 12.dp) {
-                        GlassTextField(
-                            value = form.startDate,
-                            onValueChange = { v -> onUpdateForm { it.copy(startDate = v) } },
-                            label = stringResource(R.string.meds_start_date),
-                        )
+                    if (editing) {
+                        // The start date and supply are set once; supply changes go through "refill" on the detail.
                         GlassTextField(
                             value = form.endDate,
                             onValueChange = { v -> onUpdateForm { it.copy(endDate = v) } },
                             label = stringResource(R.string.meds_end_date_optional),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    } else {
+                        // Side by side only while both fields fit their half; otherwise one under the other.
+                        AdaptiveColumns(maxColumns = 2, horizontalSpacing = 12.dp) {
+                            GlassTextField(
+                                value = form.startDate,
+                                onValueChange = { v -> onUpdateForm { it.copy(startDate = v) } },
+                                label = stringResource(R.string.meds_start_date),
+                            )
+                            GlassTextField(
+                                value = form.endDate,
+                                onValueChange = { v -> onUpdateForm { it.copy(endDate = v) } },
+                                label = stringResource(R.string.meds_end_date_optional),
+                            )
+                        }
+                        GlassTextField(
+                            value = form.refillSupplyText,
+                            onValueChange = { v -> onUpdateForm { it.copy(refillSupplyText = v.filter(Char::isDigit)) } },
+                            label = stringResource(R.string.meds_refill_supply_label),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
-                    GlassTextField(
-                        value = form.refillSupplyText,
-                        onValueChange = { v -> onUpdateForm { it.copy(refillSupplyText = v.filter(Char::isDigit)) } },
-                        label = stringResource(R.string.meds_refill_supply_label),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
                 }
             }
 

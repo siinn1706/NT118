@@ -55,6 +55,7 @@ fun MedDetailScreen(
     onTogglePause: () -> Unit,
     onRefill: (Int) -> Unit,
     onDelete: () -> Unit,
+    onEdit: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -223,6 +224,13 @@ fun MedDetailScreen(
                     modifier = Modifier.glassMorphAnchor(refillAnchor),
                 )
             }
+
+            SecondaryButton(
+                text = stringResource(R.string.meds_edit_plan_action),
+                onClick = onEdit,
+                enabled = !state.saving,
+                modifier = Modifier.fillMaxWidth(),
+            )
 
             SecondaryButton(
                 text = stringResource(R.string.meds_delete_plan_action),

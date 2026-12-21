@@ -52,6 +52,10 @@ data class MedPlanFormState(
     val endDate: String = "",
     val refillSupplyText: String = "30",
     val notes: String = "",
+    /** The plan being edited, or null while creating a new one. */
+    val editingPlanId: String? = null,
+    /** The dose times the edited plan had when the form opened; dose times are sent only when they change. */
+    val originalDoseTimes: List<String> = emptyList(),
 )
 
 /** A dose of today's timeline with its time already formatted. */
@@ -86,6 +90,9 @@ data class MedsUiState(
 
 sealed interface MedsNavEvent {
     data object BackToList : MedsNavEvent
+
+    /** A plan edit was saved: back to that plan's detail. */
+    data object BackToDetail : MedsNavEvent
 }
 
 @HiltViewModel
@@ -303,6 +310,29 @@ class MedsViewModel @Inject constructor(
         _state.update { it.withFreshForm() }
     }
 
+    /** Opens the form filled with the plan on show, to edit it in place (its dose history is kept). */
+    fun startEditPlan() {
+        val plan = _state.value.selectedPlan ?: return
+        scanJob?.cancel()
+        val doseTimes = plan.doses.map { it.time }.distinct().sorted()
+        _state.update {
+            it.withFreshForm().copy(
+                form = MedPlanFormState(
+                    name = plan.name,
+                    strength = plan.strength.orEmpty(),
+                    form = plan.form ?: "tablet",
+                    instructions = plan.instructions.orEmpty(),
+                    doseTimes = doseTimes.ifEmpty { listOf("08:00") },
+                    startDate = plan.startDate,
+                    endDate = plan.endDate.orEmpty(),
+                    notes = plan.notes.orEmpty(),
+                    editingPlanId = plan.id,
+                    originalDoseTimes = doseTimes,
+                ),
+            )
+        }
+    }
+
     fun openScanSheet() {
         _state.update { it.copy(showScanSheet = true, scanError = null) }
     }
@@ -428,7 +458,7 @@ class MedsViewModel @Inject constructor(
         }
     }
 
-    fun submitNewPlan() {
+    fun submitPlan() {
         val f = _state.value.form
         if (f.name.isBlank()) {
             _state.update { it.copy(errorMessage = UiText.Res(R.string.meds_error_name_required)) }
@@ -436,6 +466,11 @@ class MedsViewModel @Inject constructor(
         }
         if (f.doseTimes.isEmpty()) {
             _state.update { it.copy(errorMessage = UiText.Res(R.string.meds_error_dose_time_required)) }
+            return
+        }
+        val editingId = f.editingPlanId
+        if (editingId != null) {
+            submitEdit(editingId, f)
             return
         }
         viewModelScope.launch {
@@ -458,6 +493,24 @@ class MedsViewModel @Inject constructor(
                     _state.update { it.withFreshForm().copy(saving = false) }
                     loader.refresh(userRequested = false)
                     _events.send(MedsNavEvent.BackToList)
+                }
+                is ApiResult.Failure -> {
+                    _state.update { it.copy(saving = false, errorMessage = res.error.toUiText()) }
+                }
+            }
+        }
+    }
+
+    private fun submitEdit(planId: String, f: MedPlanFormState) {
+        val reminderIds = _state.value.selectedPlan?.takeIf { it.id == planId }?.doses?.map { it.reminderId }.orEmpty()
+        viewModelScope.launch {
+            _state.update { it.copy(saving = true, errorMessage = null) }
+            when (val res = repository.updatePlan(planId, reminderIds, f.toUpdateBody())) {
+                is ApiResult.Success -> {
+                    _state.update { it.withFreshForm().copy(saving = false) }
+                    loadPlanDetail(planId)
+                    loader.refresh(userRequested = false)
+                    _events.send(MedsNavEvent.BackToDetail)
                 }
                 is ApiResult.Failure -> {
                     _state.update { it.copy(saving = false, errorMessage = res.error.toUiText()) }
@@ -500,4 +553,18 @@ internal fun MedsUiState.withFreshForm(): MedsUiState = copy(
     scanReviewBannerVisible = false,
     scanError = null,
     errorMessage = null,
+)
+
+/**
+ * The PATCH body for an edited plan. Cleared text fields are sent as "" so the server clears them too; dose times
+ * are sent only when they changed, since sending them replaces the plan's reminders.
+ */
+internal fun MedPlanFormState.toUpdateBody(): MedicationPlanUpdateBody = MedicationPlanUpdateBody(
+    name = name.trim(),
+    strength = strength.trim(),
+    form = form,
+    instructions = instructions.trim(),
+    endDate = endDate.trim().ifBlank { null },
+    doseTimes = doseTimes.sorted().takeIf { it != originalDoseTimes.sorted() },
+    notes = notes.trim(),
 )
