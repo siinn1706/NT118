@@ -36,6 +36,7 @@ from app.schemas.meals import (
     MealListResponse,
     MealResponse,
     MealUpdateBody,
+    clean_meal_name,
 )
 from app.core.metrics import record_idempotency_outcome
 from app.core.rate_limit import rate_limit_meal_create
@@ -245,6 +246,8 @@ async def create_meal(
     logged_at_form: Annotated[datetime.datetime | None, Form(alias="logged_at")] = None,
     image: UploadFile | None = File(default=None),
 ) -> MealDataResponse:
+    # Multipart names skip MealCreateBody, so trim them here; a blank one is rejected below.
+    name_form = clean_meal_name(name_form)
     # The IndexedDB offline queue retries the same payload with the same key after
     # a network blip; we want a single
     # logical meal row per key. We use `acquire_or_wait` so two concurrent
