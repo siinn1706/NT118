@@ -11,6 +11,7 @@ import kotlinx.serialization.json.Json
 import vn.uit.healthos.core.data.outbox.OutboxHandler
 import vn.uit.healthos.core.network.ApiError
 import vn.uit.healthos.core.network.ApiResult
+import vn.uit.healthos.core.network.DataEnvelope
 import vn.uit.healthos.core.network.apiCall
 import java.util.UUID
 import javax.inject.Inject
@@ -86,18 +87,13 @@ class StepSyncHandler @Inject constructor(
                 ),
             ),
         )
-        val result = when (
-            val response = apiCall(json) {
-                devicesApi.ingest(
-                    deviceId = deviceId,
-                    idempotencyKey = payload.idempotencyKey,
-                    body = batch,
-                )
-            }
-        ) {
-            is ApiResult.Success -> ingestOutcome(response.data.data)
-            is ApiResult.Failure -> response
-        }
+        val result = apiCall(json) {
+            devicesApi.ingest(
+                deviceId = deviceId,
+                idempotencyKey = payload.idempotencyKey,
+                body = batch,
+            )
+        }.toIngestOutcome()
         return if (result is ApiResult.Failure && result.error.httpStatus == 404) {
             IngestAttempt.DeviceGone(deviceId, result.error)
         } else {
@@ -119,6 +115,12 @@ internal fun ingestOutcome(result: HealthIngestResultDto): ApiResult<Unit> {
             httpStatus = INGEST_ROW_FAILED_STATUS,
         ),
     )
+}
+
+/** [ingestOutcome] of a successful ingest call; a failed call stays as it is. */
+internal fun ApiResult<DataEnvelope<HealthIngestResultDto>>.toIngestOutcome(): ApiResult<Unit> = when (this) {
+    is ApiResult.Success -> ingestOutcome(data.data)
+    is ApiResult.Failure -> this
 }
 
 /** Treated like a 5xx so [ApiError.isRetryable] keeps the item queued. */
