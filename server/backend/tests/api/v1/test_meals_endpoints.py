@@ -755,6 +755,7 @@ def test_meal_bodies_trim_names():
     assert MealCreateBody.model_validate({"name": "\u200b Che \u00a0"}).name == "Che"
     assert MealUpdateBody.model_validate({"name": " Bun bo "}).name == "Bun bo"
     assert MealCreateBody.model_validate({"name": " Bun\u200b rieu\u00ad "}).name == "Bun rieu"
-    # "Phở" typed with a combining hook-above keeps its mark.
-    assert MealCreateBody.model_validate({"name": "Pho\u031b\u0309"}).name == "Pho\u031b\u0309"
+    # "Phở" typed with combining marks is stored in its composed form.
+    assert MealCreateBody.model_validate({"name": "Pho\u031b\u0309"}).name == "Ph\u1edf"
+    assert MealCreateBody.model_validate({"name": "\u0301Pho"}).name == "Pho"
     assert MealUpdateBody.model_validate({}).name is None
