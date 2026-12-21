@@ -1,6 +1,10 @@
 package vn.uit.healthos.core.data.outbox
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import vn.uit.healthos.core.network.ApiError
 import vn.uit.healthos.core.network.ApiResult
 
@@ -59,8 +63,12 @@ class OutboxProcessor(
             val batch = store.pending(afterId = cursor, limit = batchSize)
             if (batch.isEmpty()) break
             for (item in batch) {
+                // A cancelled run (scheduleSync() replacing a delayed retry, WorkManager's time limit, lost network)
+                // stops between items. Each item is sent and recorded without interruption: cancelling a request the
+                // server already took would leave its item queued to be sent again.
+                currentCoroutineContext().ensureActive()
                 cursor = item.id
-                when (process(item)) {
+                when (withContext(NonCancellable) { process(item) }) {
                     Outcome.DONE -> Unit
                     Outcome.RETRY -> needsRetry = true
                     Outcome.HELD -> held = true

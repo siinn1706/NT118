@@ -1,5 +1,7 @@
 package vn.uit.healthos.core.data.outbox
 
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -310,5 +312,22 @@ class OutboxProcessorTest {
         assertEquals(300_000L, OutboxBackoff.delayMs(5))
         assertEquals(300_000L, OutboxBackoff.delayMs(37))
         assertEquals(300_000L, OutboxBackoff.delayMs(Int.MAX_VALUE))
+    }
+
+    @Test
+    fun `a run cancelled mid-send records that item and stops before the next`() = runTest {
+        val store = FakeStore(listOf(item(1), item(2)))
+        val sent = mutableListOf<String>()
+        lateinit var run: Job
+        val handler = OutboxHandler { payload ->
+            sent += payload
+            run.cancel()
+            ApiResult.Success(Unit)
+        }
+        run = launch { processor(store, mapOf("meal.create" to handler)).run() }
+        run.join()
+
+        assertEquals(listOf("""{"id":1}"""), sent)
+        assertEquals(listOf(2L), store.items.map { it.id })
     }
 }
