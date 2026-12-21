@@ -520,6 +520,11 @@ class MedLabelParserTest {
     @Test
     fun `an as-needed line with a clock time sets no reminder`() {
         assertEquals(emptyList<String>(), MedLabelParser.parse("Paracetamol 500mg\nUống 8h cách 8h khi sốt").doseTimes)
+        assertEquals(
+            emptyList<String>(),
+            MedLabelParser.parse("Paracetamol 500mg\nKhi sốt trên 38 độ: sáng 8h, tối 8h").doseTimes,
+        )
+        assertEquals(emptyList<String>(), MedLabelParser.parse("Paracetamol 500mg\nKhi đau: uống sáng, tối").doseTimes)
     }
 
     @Test
@@ -541,6 +546,7 @@ class MedLabelParserTest {
     @Test
     fun `cream and syrup phrases are stripped from the name`() {
         assertEquals("Fucidin", MedLabelParser.parse("Kem bôi Fucidin\nBôi 2 lần/ngày").name)
+        assertEquals("Fucidin", MedLabelParser.parse("Kem bôi da Fucidin 2%").name)
         assertEquals("Prospan", MedLabelParser.parse("Siro ho Prospan\nUống 5ml x 3 lần/ngày").name)
     }
 }

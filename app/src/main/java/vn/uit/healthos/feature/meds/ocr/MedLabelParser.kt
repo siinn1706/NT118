@@ -82,7 +82,7 @@ object MedLabelParser {
     // Leading dosage-form / Rx headers in front of the drug name ("Viên nén bao phim Paracetamol 500mg",
     // "Rx Thuốc kê đơn Amoxicillin 500mg"), matched on folded text.
     private val LEADING_FORM_PREFIX = Regex(
-        """^(?:\s*(?:rx\b\.?|thuoc\s+ke\s+don|thuoc\s+nho\s+(?:mat|mui|tai)|nho\s+(?:mat|mui|tai)|thuoc\s+xit(?:\s+(?:mui|hong))?|xit\s+(?:mui|hong)|(?:eye|ear|nasal)\s+drops|nasal\s+spray|vien\s+dat(?:\s+(?:am\s+dao|hau\s+mon))?|thuoc\s+(?:boi|mo)|kem\s+boi|siro(?:\s+ho)?|vien\s+nen(?:\s+bao(?:\s+phim|\s+duong)?)?(?:\s+tan\s+trong\s+ruot)?|vien\s+nang(?:\s+cung|\s+mem)?|vien\s+sui|hon\s+dich\s+uong|dung\s+dich\s+uong|dung\s+dich\s+nho\s+(?:mat|mui|tai))\s*[:\-–]?)+\s*""",
+        """^(?:\s*(?:rx\b\.?|thuoc\s+ke\s+don|thuoc\s+nho\s+(?:mat|mui|tai)|nho\s+(?:mat|mui|tai)|thuoc\s+xit(?:\s+(?:mui|hong))?|xit\s+(?:mui|hong)|(?:eye|ear|nasal)\s+drops|nasal\s+spray|vien\s+dat(?:\s+(?:am\s+dao|hau\s+mon))?|thuoc\s+(?:boi|mo)(?:\s+da)?|kem\s+boi(?:\s+da)?|siro(?:\s+ho)?|vien\s+nen(?:\s+bao(?:\s+phim|\s+duong)?)?(?:\s+tan\s+trong\s+ruot)?|vien\s+nang(?:\s+cung|\s+mem)?|vien\s+sui|hon\s+dich\s+uong|dung\s+dich\s+uong|dung\s+dich\s+nho\s+(?:mat|mui|tai))\s*[:\-–]?)+\s*""",
     )
 
     // "<Label>: <digits>" lines such as "Tuổi: 42" or "Mã BN: 123456" are never drug names.
@@ -490,18 +490,18 @@ object MedLabelParser {
 
     private fun extractDoseTimes(lines: List<ParsedLine>): List<String> {
         val nonNoise = lines.filterNot { it.isAdminNoise }
-        val foldedForTimes = nonNoise.joinToString("\n") { it.folded }
+        // Lines with an as-needed condition ("khi sốt") never set fixed reminders, whatever times or periods they name.
+        val scheduledLines = nonNoise.filterNot { PRN_REGEX.containsMatchIn(it.folded) }
+        val scheduled = scheduledLines.joinToString("\n") { it.folded }
 
         // 1. Explicit clock times first ("07:00", "8h30", "20h"), ignoring date-time stamps and hour durations, and
         // read in the day period written next to them ("chiều 2h" is 14:00).
         val explicit = linkedSetOf<Int>()
-        // Lines with an as-needed condition ("khi sốt") never set fixed reminders, even with a clock time on them.
-        for (line in nonNoise.filterNot { PRN_REGEX.containsMatchIn(it.folded) }) {
+        for (line in scheduledLines) {
             val text = DATE_TIME_REGEX.replace(line.folded, " ")
             explicit += clockTimesInLine(text)
         }
         if (explicit.isNotEmpty()) {
-            val scheduled = nonNoise.filterNot { PRN_REGEX.containsMatchIn(it.folded) }.joinToString("\n") { it.folded }
             // One start time plus a fixed interval ("Uống lúc 8h, cách 8h") spans the whole day from that start.
             val interval = if (explicit.size == 1) fixedIntervalHours(scheduled) else null
             val minutes = if (interval != null) {
@@ -516,7 +516,7 @@ object MedLabelParser {
         // 2. Period keywords ("sáng", "trưa", "chiều", "tối").
         val periods = linkedSetOf<String>()
         for ((pattern, hhmm) in PERIOD_RULES) {
-            if (pattern.containsMatchIn(foldedForTimes)) {
+            if (pattern.containsMatchIn(scheduled)) {
                 periods += hhmm
             }
         }
@@ -524,11 +524,7 @@ object MedLabelParser {
             return periods.sorted()
         }
 
-        // 3. Frequency ("2 lần/ngày", "BID", ...) or dosing interval ("cách 8h", "every 8 hours"), taken only from
-        // lines without an as-needed condition: "Mỗi 6h uống 1 viên khi sốt" must not schedule fixed reminders.
-        val scheduled = nonNoise
-            .filterNot { PRN_REGEX.containsMatchIn(it.folded) }
-            .joinToString("\n") { it.folded }
+        // 3. Frequency ("2 lần/ngày", "BID", ...) or dosing interval ("cách 8h", "every 8 hours").
         val viFreq = FREQ_VI_REGEX.find(scheduled)?.let { m ->
             (1..3).firstNotNullOfOrNull { idx -> m.groupValues[idx].takeIf { it.isNotEmpty() }?.toIntOrNull() }
         }
