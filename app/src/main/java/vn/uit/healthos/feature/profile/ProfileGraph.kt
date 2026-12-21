@@ -26,6 +26,10 @@ import vn.uit.healthos.navigation.SharedScreens
 @Serializable
 data object EmergencyContactsRoute
 
+/** Weight, height and daily goals, opened from Settings. */
+@Serializable
+private data object BodyGoalsRoute
+
 private const val CONTACTS_SAVED_KEY = "emergency_contacts_saved"
 
 /** Runs [onSaved] once after the contact editor saved and popped back to this destination. */
@@ -107,9 +111,29 @@ fun NavGraphBuilder.profileGraph(
                 onReducedTransparencyChange = viewModel::setReducedTransparency,
                 onLeaderboardVisibilityChange = viewModel::setLeaderboardVisibility,
                 onAppLockChange = viewModel::setAppLockEnabled,
+                onOpenBodyGoals = { navController.navigate(BodyGoalsRoute) },
                 onBack = { navController.popBackStack() },
             )
         }
+    }
+
+    composable<BodyGoalsRoute> {
+        val viewModel: BodyGoalsViewModel = hiltViewModel()
+        val state by viewModel.state.collectAsStateWithLifecycle()
+
+        LaunchedEffect(viewModel) {
+            viewModel.events.collect { event ->
+                if (event is BodyGoalsEvent.Saved) navController.popBackStack()
+            }
+        }
+
+        BodyGoalsScreen(
+            state = state,
+            onUpdate = viewModel::update,
+            onSave = viewModel::save,
+            onRetryLoad = viewModel::load,
+            onBack = { navController.popBackStack() },
+        )
     }
 
     composable<EmergencyContactsRoute> {

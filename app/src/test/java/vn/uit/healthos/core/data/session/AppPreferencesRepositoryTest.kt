@@ -3,6 +3,7 @@ package vn.uit.healthos.core.data.session
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import vn.uit.healthos.core.designsystem.theme.ThemeMode
@@ -27,7 +28,7 @@ class AppPreferencesRepositoryTest {
 
     @Test fun accountSwitchStillResetsAppearanceStepsAndLock() = runBlocking {
         repository.setThemeMode(ThemeMode.DARK)
-        repository.setStepGoal(12_000)
+        repository.setDailyGoals(stepGoal = 12_000, waterGoalMl = 2_500)
         repository.setAppLockEnabled(true)
 
         repository.resetForAccountSwitch()
@@ -35,6 +36,8 @@ class AppPreferencesRepositoryTest {
         val prefs = repository.current()
         assertEquals(ThemeMode.SYSTEM, prefs.themeMode)
         assertEquals(8_000, prefs.stepGoal)
+        assertNull(prefs.customStepGoal)
+        assertNull(prefs.customWaterGoalMl)
         assertFalse(prefs.appLockEnabled)
     }
 

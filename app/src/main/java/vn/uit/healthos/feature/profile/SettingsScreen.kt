@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Medication
 import androidx.compose.material.icons.rounded.Sos
+import androidx.compose.material.icons.rounded.MonitorWeight
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material.icons.automirrored.rounded.Chat
@@ -88,6 +89,7 @@ fun SettingsScreen(
     onReducedTransparencyChange: (Boolean) -> Unit,
     onLeaderboardVisibilityChange: (LeaderboardVisibility) -> Unit,
     onAppLockChange: (Boolean) -> Unit,
+    onOpenBodyGoals: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -114,6 +116,17 @@ fun SettingsScreen(
                 .padding(horizontal = 20.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            SectionHeader(title = stringResource(R.string.settings_body_goals_section))
+            BentoCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = 4.dp)) {
+                GlassListRow(
+                    title = stringResource(R.string.settings_body_goals_title),
+                    subtitle = stringResource(R.string.settings_body_goals_subtitle),
+                    leadingIcon = Icons.Rounded.MonitorWeight,
+                    iconBackground = MaterialTheme.colorScheme.primary,
+                    onClick = onOpenBodyGoals,
+                )
+            }
+
             SectionHeader(title = stringResource(R.string.settings_appearance_section))
 
             BentoCard(modifier = Modifier.fillMaxWidth()) {

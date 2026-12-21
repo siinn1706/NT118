@@ -254,4 +254,13 @@ class TodayMetricsTest {
 
         assertTrue(withSteps.vitalScore!! > waterOnly.vitalScore!!)
     }
+
+    @Test
+    fun theUsersStepGoalWinsOverTheServerTarget() {
+        val cached = dashboard(updatedAtMs = todayNoonMs, steps = 3000.0, stepTarget = 10000.0, water = 0.0)
+
+        val metrics = compute(cached = cached, prefs = AppPreferences(customStepGoal = 6000))
+
+        assertEquals(6000, metrics.stepGoal)
+    }
 }

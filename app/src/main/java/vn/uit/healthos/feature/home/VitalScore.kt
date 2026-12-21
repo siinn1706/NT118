@@ -113,7 +113,7 @@ data class TodayMetrics(
                 if (fetchedOn == null) all else all.forDay(fetchedOn = fetchedOn, today = today)
             }
             val stepsToday = maxOf(localStepsToday, kpis.steps ?: 0)
-            val stepGoal = kpis.stepTarget ?: prefs.stepGoal
+            val stepGoal = prefs.customStepGoal ?: kpis.stepTarget ?: prefs.stepGoal
             val pendingKcal = localPendingCalories.coerceAtLeast(0.0)
             val calories = when {
                 kpis.caloriesIn != null -> kpis.caloriesIn + pendingKcal
