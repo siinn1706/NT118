@@ -79,4 +79,22 @@
     <string name="report_pdf_export_failed">Không tạo được báo cáo PDF. Hãy kiểm tra bộ nhớ trống rồi thử lại.</string>
     <string name="report_pdf_share_unavailable">Không tìm thấy ứng dụng hỗ trợ chia sẻ tệp PDF trên thiết bị.</string>
     <string name="report_pdf_print_unavailable">Không thể mở trình in PDF trên thiết bị này.</string>
+    <string name="settings_body_goals_section">Sức khỏe</string>
+    <string name="settings_body_goals_title">Chỉ số và mục tiêu</string>
+    <string name="settings_body_goals_subtitle">Cân nặng, chiều cao, mục tiêu bước chân và nước</string>
+    <string name="body_goals_title">Chỉ số và mục tiêu</string>
+    <string name="body_goals_body_section">Cơ thể</string>
+    <string name="body_goals_daily_section">Mục tiêu mỗi ngày</string>
+    <string name="body_goals_weight">Cân nặng (kg)</string>
+    <string name="body_goals_height">Chiều cao (cm)</string>
+    <string name="body_goals_target_weight">Cân nặng mục tiêu (kg)</string>
+    <string name="body_goals_steps">Mục tiêu bước chân</string>
+    <string name="body_goals_water">Mục tiêu nước (ml)</string>
+    <string name="body_goals_default_hint">Để trống để app tự đặt mục tiêu. Ngày nóng, app cộng thêm 500 ml nước.</string>
+    <string name="body_goals_error_number">Vui lòng nhập số hợp lệ.</string>
+    <string name="body_goals_error_weight">Cân nặng phải từ 20 đến 300 kg.</string>
+    <string name="body_goals_error_height">Chiều cao phải từ 80 đến 250 cm.</string>
+    <string name="body_goals_error_target">Cân nặng mục tiêu phải từ 30 đến 200 kg.</string>
+    <string name="body_goals_error_steps">Mục tiêu bước chân phải từ 1.000 đến 50.000.</string>
+    <string name="body_goals_error_water">Mục tiêu nước phải từ 500 đến 6.000 ml.</string>
 </resources>

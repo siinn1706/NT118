@@ -325,7 +325,9 @@ class HomeViewModel @Inject constructor(
      * them; once it is known (climate or weight loaded), a changed goal refreshes the widgets that show it.
      */
     private suspend fun shareHydrationTarget(state: HomeUiState) {
-        if (climateFlow.value == null && profileWeightFlow.value == null) return
+        val goalKnown = climateFlow.value != null || profileWeightFlow.value != null ||
+            state.climateAdvice.baseFromUserGoal
+        if (!goalKnown) return
         if (todaySnapshotRepository.rememberHydrationTarget(state.climateAdvice.totalHydrationTargetMl)) {
             widgetUpdater.update(WidgetKind.HYDRATION_DEPENDENT)
         }
@@ -341,7 +343,7 @@ class HomeViewModel @Inject constructor(
     ): HomeUiState {
         val summary = base.cached?.summary
         val todayIso = base.today.toString()
-        val climateAdvice = ClimateCoach.evaluate(climate, weightKg)
+        val climateAdvice = ClimateCoach.evaluate(climate, weightKg, base.prefs.customWaterGoalMl)
         val metrics = TodayMetrics.compute(
             cached = base.cached,
             today = base.today,

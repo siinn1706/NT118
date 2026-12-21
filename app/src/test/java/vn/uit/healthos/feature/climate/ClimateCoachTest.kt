@@ -51,4 +51,16 @@ class ClimateCoachTest {
         assertEquals(2100, advice.totalHydrationTargetMl)
         assertEquals(OutdoorWarning.NONE, advice.outdoorWarning)
     }
+
+    @Test
+    fun theUsersWaterGoalReplacesTheWeightEstimateButKeepsTheHeatBonus() {
+        val hot = ClimateConditions(
+            temperatureC = 34.0, apparentTempC = 36.0, uvIndex = 3.0, usAqi = 40, pm25 = 8.0, fetchedAtMs = 0,
+        )
+
+        val advice = ClimateCoach.evaluate(hot, weightKg = 70.0, userWaterGoalMl = 2000)
+
+        assertEquals(2000, advice.baseHydrationMl)
+        assertEquals(2000 + ClimateCoach.HEAT_BONUS_ML, advice.totalHydrationTargetMl)
+    }
 }
