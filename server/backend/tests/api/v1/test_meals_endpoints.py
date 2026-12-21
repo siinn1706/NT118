@@ -9,6 +9,7 @@ from unittest.mock import MagicMock
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
+from pydantic import ValidationError
 from sqlalchemy import delete, func, select
 
 from app.adapters.database import AsyncSessionLocal, engine
@@ -17,6 +18,7 @@ from app.api.v1.endpoints import meals as meals_endpoint
 from app.core.security import get_current_user
 from app.main import app
 from app.models.core import Meal, MealStatusEnum, User
+from app.schemas.meals import MealCreateBody, MealUpdateBody
 from app.services import meals as meal_service
 from app.tasks.meal_analysis import (
     _ai_worker_error_payload,
@@ -168,6 +170,19 @@ async def test_unknown_meal_returns_404(authed_client: AsyncClient):
 async def test_patch_rejects_empty_name(authed_client: AsyncClient):
     res = await authed_client.patch(f"/v1/meals/{uuid.uuid4()}", json={"name": ""})
     assert res.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_patch_rejects_blank_name(authed_client: AsyncClient):
+    res = await authed_client.patch(f"/v1/meals/{uuid.uuid4()}", json={"name": "   "})
+    assert res.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_multipart_create_rejects_blank_name(authed_client: AsyncClient):
+    res = await authed_client.post("/v1/meals", data={"name": " \u00a0 "})
+    assert res.status_code == 400
+    assert res.json()["error"]["code"] == "VALIDATION_ERROR"
 
 
 @pytest.mark.asyncio
@@ -724,3 +739,17 @@ def test_manual_meal_name_must_have_text(blank: str):
     with pytest.raises(ValidationError):
         MealCreateBody.model_validate({"name": blank})
     assert MealCreateBody.model_validate({"name": "  Pho bo "}).name == "Pho bo"
+
+
+@pytest.mark.parametrize("blank", ["   ", "\t\n", "\u00a0", "\u3000", "\u200b", " \ufeff "])
+def test_meal_bodies_reject_blank_names(blank: str):
+    with pytest.raises(ValidationError):
+        MealCreateBody.model_validate({"name": blank})
+    with pytest.raises(ValidationError):
+        MealUpdateBody.model_validate({"name": blank})
+
+
+def test_meal_bodies_trim_names():
+    assert MealCreateBody.model_validate({"name": "\u200b Che \u00a0"}).name == "Che"
+    assert MealUpdateBody.model_validate({"name": " Bun bo "}).name == "Bun bo"
+    assert MealUpdateBody.model_validate({}).name is None

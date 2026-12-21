@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import datetime
+import re
 import uuid
 from typing import Any, Literal
 
@@ -45,6 +46,23 @@ class MealCreateIngredient(BaseModel):
     is_matched: bool | None = None
 
 
+# Spaces and zero-width characters (U+200B-U+200D, U+2060, U+FEFF) that str.strip() leaves behind.
+_NAME_EDGES = re.compile(r"^[\s\u200b-\u200d\u2060\ufeff]+|[\s\u200b-\u200d\u2060\ufeff]+$")
+
+
+def clean_meal_name(value: str | None) -> str | None:
+    """A meal name without the blank characters around it ("" when nothing else is left)."""
+    return None if value is None else _NAME_EDGES.sub("", value)
+
+
+def _required_name(value: str | None) -> str | None:
+    """Store the name trimmed; a name of only blank characters is no name."""
+    cleaned = clean_meal_name(value)
+    if cleaned == "":
+        raise ValueError("name must not be blank")
+    return cleaned
+
+
 class MealCreateBody(BaseModel):
     name: str = Field(min_length=1, max_length=255)
     notes: str | None = Field(default=None, max_length=500)
@@ -52,14 +70,7 @@ class MealCreateBody(BaseModel):
     meal_type: Literal["breakfast", "lunch", "dinner", "snack"] | None = None
     ingredients: list[MealCreateIngredient] = Field(default_factory=list, max_length=100)
 
-    @field_validator("name")
-    @classmethod
-    def _name_has_text(cls, value: str) -> str:
-        """Store the name trimmed; a name of only spaces is no name."""
-        trimmed = value.strip()
-        if not trimmed:
-            raise ValueError("name must not be blank")
-        return trimmed
+    _name_has_text = field_validator("name")(_required_name)
 
 
 class MealResponse(BaseModel):
@@ -78,6 +89,8 @@ class MealResponse(BaseModel):
 class MealUpdateBody(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=255)
     logged_at: datetime.datetime | None = None
+
+    _name_has_text = field_validator("name")(_required_name)
     nutrition_result: NutritionResult | None = None
 
 
