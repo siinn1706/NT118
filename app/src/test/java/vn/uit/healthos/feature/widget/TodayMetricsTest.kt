@@ -3,6 +3,7 @@ package vn.uit.healthos.feature.widget
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import vn.uit.healthos.core.data.session.AppPreferences
 import vn.uit.healthos.feature.home.CachedDashboard
@@ -139,13 +140,15 @@ class TodayMetricsTest {
 
     @Test
     fun scoreUsesTheSharedHydrationTarget() {
-        val full = compute(cached = null, localWater = 2400, hydrationTargetMl = 2400)
-        val half = compute(cached = null, localWater = 1200, hydrationTargetMl = 2400)
+        // Steps at their goal, so only the water share moves the score (steps 0.35, water 0.25).
+        val goal = AppPreferences().stepGoal
+        val full = compute(cached = null, localSteps = goal, localWater = 2400, hydrationTargetMl = 2400)
+        val half = compute(cached = null, localSteps = goal, localWater = 1200, hydrationTargetMl = 2400)
 
         assertEquals(2400, full.hydrationTargetMl)
         assertNotNull(full.vitalScore)
         assertEquals(1f, full.vitalScore!!, 0.0001f)
-        assertEquals(0.5f, half.vitalScore!!, 0.0001f)
+        assertEquals(((0.35 + 0.5 * 0.25) / 0.60).toFloat(), half.vitalScore!!, 0.0001f)
     }
 
     @Test
@@ -233,5 +236,22 @@ class TodayMetricsTest {
             localPendingCalories = 450.0,
         )
         assertEquals(1350.0, mergedWithServer.caloriesIn!!, 0.0)
+    }
+
+    @Test
+    fun loggingWaterNeverLowersTheScore() {
+        val stepsOnly = compute(cached = null, localSteps = 2046, hydrationTargetMl = 2150)
+        val withWater = compute(cached = null, localSteps = 2046, localWater = 250, hydrationTargetMl = 2150)
+
+        assertNotNull(stepsOnly.vitalScore)
+        assertTrue(withWater.vitalScore!! > stepsOnly.vitalScore!!)
+    }
+
+    @Test
+    fun walkingNeverLowersTheScore() {
+        val waterOnly = compute(cached = null, localWater = 500, hydrationTargetMl = 2000)
+        val withSteps = compute(cached = null, localSteps = 1000, localWater = 500, hydrationTargetMl = 2000)
+
+        assertTrue(withSteps.vitalScore!! > waterOnly.vitalScore!!)
     }
 }
