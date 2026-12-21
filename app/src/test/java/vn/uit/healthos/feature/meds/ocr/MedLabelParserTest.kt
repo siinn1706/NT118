@@ -589,7 +589,8 @@ class MedLabelParserTest {
     @Test
     fun `face-cream and external-use headers leave only the drug`() {
         assertEquals("Klenzit", MedLabelParser.parse("Kem bôi da mặt Klenzit").name)
-        assertEquals("Klenzit", MedLabelParser.parse("Kem bôi mặt Klenzit").name)
+        // "mặt" is a body part only after "da"; on its own it may start the drug name.
+        assertEquals("Mặt trời", MedLabelParser.parse("Kem bôi Mặt trời 2%").name)
         val solution = MedLabelParser.parse("Dung dịch dùng ngoài Betadine 10%")
         assertEquals("Betadine", solution.name)
         assertEquals("other", solution.form)

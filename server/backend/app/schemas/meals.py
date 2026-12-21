@@ -55,24 +55,21 @@ def _is_blank_char(char: str) -> bool:
 
 
 def clean_meal_name(value: str | None) -> str | None:
-    """A meal name without invisible characters ("" when nothing visible is left).
+    """A meal name in NFC without invisible characters ("" when nothing visible is left).
 
-    Format characters (zero-width spaces and joiners, soft hyphens, BOM) are dropped anywhere in the name, and
-    spaces and blank glyphs are trimmed from both ends.
+    Format characters (zero-width spaces and joiners, soft hyphens, BOM) are dropped anywhere in the name. Spaces
+    and blank glyphs are trimmed from both ends, and combining marks from the start, where they have no letter to
+    sit on ("\u0301Pho", or "\u0301" alone). NFC makes "Phở" one value however it was typed.
     """
     if value is None:
         return None
     visible = "".join(char for char in value if unicodedata.category(char) != "Cf")
     start, end = 0, len(visible)
-    while start < end and _is_blank_char(visible[start]):
+    while start < end and (_is_blank_char(visible[start]) or unicodedata.category(visible[start]) in ("Mn", "Me")):
         start += 1
     while end > start and _is_blank_char(visible[end - 1]):
         end -= 1
-    trimmed = visible[start:end]
-    # Combining marks on their own ("\u0301", "\u034f") draw nothing; inside "Phở" they stay.
-    if all(unicodedata.category(char) in ("Mn", "Me") or _is_blank_char(char) for char in trimmed):
-        return ""
-    return trimmed
+    return unicodedata.normalize("NFC", visible[start:end])
 
 
 def _required_name(value: str | None) -> str | None:
