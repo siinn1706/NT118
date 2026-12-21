@@ -4,7 +4,7 @@ import datetime
 import uuid
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.schemas.common import DataResponse, PaginatedResponse
 
@@ -51,6 +51,15 @@ class MealCreateBody(BaseModel):
     logged_at: datetime.datetime | None = None
     meal_type: Literal["breakfast", "lunch", "dinner", "snack"] | None = None
     ingredients: list[MealCreateIngredient] = Field(default_factory=list, max_length=100)
+
+    @field_validator("name")
+    @classmethod
+    def _name_has_text(cls, value: str) -> str:
+        """Store the name trimmed; a name of only spaces is no name."""
+        trimmed = value.strip()
+        if not trimmed:
+            raise ValueError("name must not be blank")
+        return trimmed
 
 
 class MealResponse(BaseModel):

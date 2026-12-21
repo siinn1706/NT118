@@ -170,7 +170,13 @@ async def _meal_create_fingerprint(
         except ValueError:
             body = (await request.body()).decode("utf-8", errors="replace")
         try:
-            body = _strip_strings(MealCreateBody.model_validate(body).model_dump(mode="json"))
+            parsed = MealCreateBody.model_validate(body)
+            # The same instant written with another offset ("+07:00" vs "Z") is the same meal.
+            if parsed.logged_at is not None and parsed.logged_at.tzinfo is not None:
+                parsed = parsed.model_copy(
+                    update={"logged_at": parsed.logged_at.astimezone(datetime.timezone.utc)}
+                )
+            body = _strip_strings(parsed.model_dump(mode="json"))
         except ValidationError:
             pass
         return idem_svc.fingerprint_payload({"json": body})
