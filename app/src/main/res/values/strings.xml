@@ -293,6 +293,8 @@
     <string name="meds_action_snooze">Hoãn 10 phút</string>
     <string name="meds_add_plan_action">Thêm lịch thuốc</string>
     <string name="meds_add_plan_title">Tạo lịch uống thuốc</string>
+    <string name="meds_edit_plan_title">Sửa lịch uống thuốc</string>
+    <string name="meds_edit_plan_action">Sửa lịch thuốc</string>
     <string name="meds_today_section">Liều thuốc hôm nay</string>
     <string name="meds_today_empty">Không có liều thuốc nào còn lại hôm nay.</string>
     <string name="meds_plans_section">Danh sách đơn thuốc</string>

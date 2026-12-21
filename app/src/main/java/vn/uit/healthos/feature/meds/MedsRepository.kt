@@ -194,6 +194,24 @@ class MedsRepository internal constructor(
         return res
     }
 
+    /**
+     * Edits a plan. When the body carries new dose times the server replaces the plan's reminders, so the alarms of
+     * the old ones ([reminderIds]) are stopped before the new schedule is fetched.
+     */
+    suspend fun updatePlan(
+        planId: String,
+        reminderIds: Collection<String>,
+        body: MedicationPlanUpdateBody,
+    ): ApiResult<MedicationPlanDto> {
+        val res = apiCall(json) { api.updatePlan(planId, body).data }
+        if (res is ApiResult.Success) {
+            plansStore.edit { cache -> cache.withPlan(res.data) }
+            if (body.doseTimes != null) stopPlanDoses(planId, reminderIds)
+            refreshAndReschedule()
+        }
+        return res
+    }
+
     /** [reminderIds] are the plan's child reminders, used to stop cached doses that carry no plan id. */
     suspend fun pausePlan(
         planId: String,
