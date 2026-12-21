@@ -1094,8 +1094,7 @@
         "submitting": "Saving…",
         "cancel": "Cancel",
         "validationError": "Please fix the highlighted fields.",
-        "saveError": "Couldn't save the medication. Please try again.",
-        "scheduleRebuildWarning": "Editing the schedule clears this medication's adherence history. Continue?"
+        "saveError": "Couldn't save the medication. Please try again."
       },
       "weekdayShort": {
         "mon": "Mon",

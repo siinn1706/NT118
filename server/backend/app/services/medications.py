@@ -29,7 +29,7 @@ import re
 import uuid
 from typing import Iterable, Optional
 
-from sqlalchemy import and_, delete, func, select, update
+from sqlalchemy import and_, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.core import (
@@ -240,9 +240,11 @@ async def _load_plan_reminders(  # idor-ok: private helper — plan ownership ve
     db: AsyncSession,
     plan_id: uuid.UUID,
 ) -> list[Reminder]:
+    # `done` reminders are finished for good: replaced by a schedule edit, archived, or a `once` dose already
+    # taken. They stay linked to the plan so dose history and adherence keep their occurrences.
     result = await db.execute(
         select(Reminder)
-        .where(Reminder.medication_plan_id == plan_id)
+        .where(Reminder.medication_plan_id == plan_id, Reminder.done.is_(False))
         .order_by(Reminder.remind_time.asc(), Reminder.created_at.asc())
     )
     return list(result.scalars().all())
@@ -409,7 +411,9 @@ async def list_plans(
     plan_ids = [r.id for r in rows]
     rem_rows = (
         await db.execute(
-            select(Reminder).where(Reminder.medication_plan_id.in_(plan_ids))
+            select(Reminder).where(
+                Reminder.medication_plan_id.in_(plan_ids), Reminder.done.is_(False)
+            )
         )
     ).scalars().all()
     by_plan: dict[uuid.UUID, list[Reminder]] = {pid: [] for pid in plan_ids}
@@ -542,11 +546,14 @@ async def update_plan(
         existing = await _load_plan_reminders(db, plan_id)
         rem_ids = [r.id for r in existing]
         await _cancel_pending_occurrences_for_reminders(db, rem_ids)
-        # Hard-delete the existing reminder rows so the new schedule is clean.
-        # CASCADE on `reminder_occurrences` removes finished history too —
-        # acceptable trade-off for a schedule rebuild (UI surfaces this).
+        # Retire the old reminders instead of deleting them: their taken and skipped doses stay in the plan's
+        # history and adherence. `done` keeps them out of the schedule and out of resume.
         if rem_ids:
-            await db.execute(delete(Reminder).where(Reminder.id.in_(rem_ids)))
+            await db.execute(
+                update(Reminder)
+                .where(Reminder.id.in_(rem_ids))
+                .values(is_active=False, done=True, next_occurrence_at=None)
+            )
         # Re-create with the new schedule, falling back to existing values
         # for any field the body didn't override.
         existing_times = sorted({r.remind_time for r in existing}) or ["08:00"]
@@ -565,7 +572,7 @@ async def update_plan(
             if body.day_of_month is not None
             else (existing[0].day_of_month if existing else None)
         )
-        await _create_dose_reminders(
+        new_reminders = await _create_dose_reminders(
             db,
             plan,
             dose_times=new_times,
@@ -573,6 +580,15 @@ async def update_plan(
             weekday_mask=new_weekday_mask,
             day_of_month=new_day_of_month,
         )
+        if plan.status != "active":
+            # A paused plan keeps its new schedule silent until it is resumed, exactly like `pause_plan` does.
+            new_ids = [r.id for r in new_reminders]
+            await db.execute(
+                update(Reminder)
+                .where(Reminder.id.in_(new_ids))
+                .values(is_active=False, next_occurrence_at=None)
+            )
+            await _cancel_pending_occurrences_for_reminders(db, new_ids)
 
     await _refresh_refill_projection(db, plan)
     await db.flush()

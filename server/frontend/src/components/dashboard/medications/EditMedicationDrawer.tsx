@@ -126,17 +126,6 @@ export function EditMedicationDrawer({
     e.preventDefault();
     if (!name.trim() || !dosesValid) return;
 
-    // P2-schedule-rebuild-warn — surface the destructive history-loss before
-    // the server CASCADEs occurrence rows. `confirm` is sync + native; that's
-    // intentional for a one-line guardrail rather than a custom modal.
-    if (
-      scheduleDirty &&
-      typeof window !== "undefined" &&
-      !window.confirm(tForm("scheduleRebuildWarning"))
-    ) {
-      return;
-    }
-
     setSaving(true);
     try {
       const payload: Record<string, unknown> = {
