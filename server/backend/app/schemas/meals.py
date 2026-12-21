@@ -68,7 +68,11 @@ def clean_meal_name(value: str | None) -> str | None:
         start += 1
     while end > start and _is_blank_char(visible[end - 1]):
         end -= 1
-    return visible[start:end]
+    trimmed = visible[start:end]
+    # Combining marks on their own ("\u0301", "\u034f") draw nothing; inside "Phở" they stay.
+    if all(unicodedata.category(char) in ("Mn", "Me") or _is_blank_char(char) for char in trimmed):
+        return ""
+    return trimmed
 
 
 def _required_name(value: str | None) -> str | None:
