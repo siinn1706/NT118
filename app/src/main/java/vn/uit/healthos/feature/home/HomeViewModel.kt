@@ -4,7 +4,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -247,26 +250,25 @@ class HomeViewModel @Inject constructor(
             }
                 // Building the trends and KPIs from the cached dashboard stays off the main thread.
                 .flowOn(Dispatchers.Default)
-                .collect { computed ->
-                _state.update { current ->
-                    computed.copy(
-                        profileName = current.profileName,
-                        avatarUrl = current.avatarUrl,
-                        nextDose = current.nextDose,
-                        nextDoseTime = current.nextDoseTime,
-                        nextDoseOverdue = current.nextDoseOverdue,
-                        layout = current.layout,
-                        coachNudge = current.coachNudge,
-                        editingLayout = current.editingLayout,
-                        selectedTrend = current.selectedTrend,
-                        isRefreshing = current.isRefreshing,
-                        isPullRefreshing = current.isPullRefreshing,
-                        isOffline = current.isOffline,
-                        errorMessage = current.errorMessage,
-                    )
+                .collectWithFollowUp(followUp = ::shareHydrationTarget) { computed ->
+                    _state.update { current ->
+                        computed.copy(
+                            profileName = current.profileName,
+                            avatarUrl = current.avatarUrl,
+                            nextDose = current.nextDose,
+                            nextDoseTime = current.nextDoseTime,
+                            nextDoseOverdue = current.nextDoseOverdue,
+                            layout = current.layout,
+                            coachNudge = current.coachNudge,
+                            editingLayout = current.editingLayout,
+                            selectedTrend = current.selectedTrend,
+                            isRefreshing = current.isRefreshing,
+                            isPullRefreshing = current.isPullRefreshing,
+                            isOffline = current.isOffline,
+                            errorMessage = current.errorMessage,
+                        )
+                    }
                 }
-                shareHydrationTarget(computed)
-            }
         }
     }
 
@@ -415,4 +417,21 @@ class HomeViewModel @Inject constructor(
     private companion object {
         val TIME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
     }
+}
+
+/**
+ * Hands every value to [publish] at once and runs [followUp] beside it, one at a time and for the latest value only, so
+ * slow work that depends on what is shown (writing a goal, rendering widgets) never holds the screen back.
+ */
+internal suspend fun <T> Flow<T>.collectWithFollowUp(
+    followUp: suspend (T) -> Unit,
+    publish: (T) -> Unit,
+) = coroutineScope {
+    val published = Channel<T>(Channel.CONFLATED)
+    launch { for (value in published) followUp(value) }
+    collect { value ->
+        publish(value)
+        published.send(value)
+    }
+    published.close()
 }
