@@ -131,9 +131,14 @@ fun NavGraphBuilder.profileGraph(
         val viewModel: BodyGoalsViewModel = hiltViewModel()
         val state by viewModel.state.collectAsStateWithLifecycle()
 
+        val context = LocalContext.current
+
         LaunchedEffect(viewModel) {
             viewModel.events.collect { event ->
-                if (event is BodyGoalsEvent.Saved) navController.popBackStack()
+                if (event is BodyGoalsEvent.Saved) {
+                    Toast.makeText(context, R.string.body_goals_saved, Toast.LENGTH_SHORT).show()
+                    navController.popBackStack()
+                }
             }
         }
 
