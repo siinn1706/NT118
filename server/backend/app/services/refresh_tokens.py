@@ -83,6 +83,9 @@ async def issue_refresh_token(
         token_hash=hash_refresh_token(plaintext),
         family_id=family_id or uuid.uuid4(),
         expires_at=now + timedelta(days=settings.refresh_token_expire_days),
+        # The column default is the start of the transaction, which can fall before a `tokens_invalidated_at`
+        # cutoff set in that same transaction; the new session would then be refused.
+        created_at=now,
         ip_address=ip_address,
         user_agent=_normalize_user_agent(user_agent),
     )

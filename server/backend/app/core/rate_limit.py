@@ -322,6 +322,11 @@ rate_limit_password_change = user_rate_limiter(
     max_requests=5, window_seconds=600, route_key="password_change"
 )
 
+# Account deletion checks the password too, so it gets the same cap as a password change.
+rate_limit_account_delete = user_rate_limiter(
+    max_requests=5, window_seconds=600, route_key="account_delete"
+)
+
 # Write-path rate limits — user-keyed so shared NAT does not penalise multiple users
 rate_limit_meal_create = user_rate_limiter(
     max_requests=30, window_seconds=60, route_key="meal_create"

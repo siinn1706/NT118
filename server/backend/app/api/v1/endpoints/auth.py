@@ -1584,6 +1584,8 @@ async def reset_password(
 
     user.hashed_password = new_hash
     user.has_password = True
+    # Access tokens issued before this moment stop working too, not only the refresh tokens.
+    user.tokens_invalidated_at = datetime.now(timezone.utc)
     await revoke_refresh_tokens_for_user(db, user_id=user.id)
     token = await _issue_auth_token(db=db, user=user, request=request)
     await db.commit()
@@ -1612,7 +1614,7 @@ async def change_password(
 ) -> AuthTokenResponse:
     """
     Verifies the current password, rejects breached or unchanged passwords, then stores the new hash, revokes every
-    refresh token of the account and returns a fresh token pair for this device.
+    access and refresh token of the account and returns a fresh token pair for this device.
 
     A wrong current password is 400 (not 401), so clients do not mistake it for an expired session. Accounts that
     only sign in with Google have no password yet: they get 400 PASSWORD_NOT_SET and set one through the reset flow.
@@ -1658,6 +1660,8 @@ async def change_password(
         )
 
     user.hashed_password = hash_password(body.new_password)
+    # Refresh tokens alone are not enough: other devices could keep using their access token until it expires.
+    user.tokens_invalidated_at = datetime.now(timezone.utc)
     await revoke_refresh_tokens_for_user(db, user_id=user.id)
     await log_security_event(
         db,
