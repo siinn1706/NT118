@@ -47,6 +47,10 @@ _ANY_RETROFIT_ANNOTATION = re.compile(r"@(?:%s|HTTP)\b" % "|".join(_HTTP_METHODS
 _RETROFIT_ANNOTATION = re.compile(
     r'@(%s)\(\s*(?:value\s*=\s*)?"([^"]*)"\s*\)' % "|".join(_HTTP_METHODS)
 )
+# `@HTTP(method = "DELETE", path = "v1/...", hasBody = true)`: Retrofit's form for a DELETE with a body.
+_RETROFIT_HTTP_ANNOTATION = re.compile(
+    r'@HTTP\(\s*method\s*=\s*"(%s)"\s*,\s*path\s*=\s*"([^"]*)"[^)]*\)' % "|".join(_HTTP_METHODS)
+)
 # "${BuildConfig.HEALTHOS_BASE_URL}v1/..." string templates used with OkHttp.
 _BASE_URL_TEMPLATE = re.compile(r'"\$\{BuildConfig\.HEALTHOS_BASE_URL\}([^"]+)"')
 _OKHTTP_METHOD = re.compile(r"\.(post|put|patch|delete|head)\(")
@@ -86,7 +90,7 @@ def _extract_call_sites() -> tuple[list[CallSite], list[str]]:
         rel = source.relative_to(_MONOREPO_ROOT).as_posix()
 
         parsed_offsets = set()
-        for match in _RETROFIT_ANNOTATION.finditer(text):
+        for match in (*_RETROFIT_ANNOTATION.finditer(text), *_RETROFIT_HTTP_ANNOTATION.finditer(text)):
             parsed_offsets.add(match.start())
             sites.append(CallSite(
                 file=rel,
@@ -137,6 +141,11 @@ def test_extractor_includes_the_chat_sse_stream() -> None:
         and s.path == "/v1/conversations/{param}/messages/stream"
         for s in sites
     ), "the OkHttp SSE call in ChatRepository.kt was not extracted"
+
+
+def test_extractor_includes_delete_with_a_body() -> None:
+    sites, _ = _extract_call_sites()
+    assert any(s.kind == "retrofit" and s.method == "delete" and s.path == "/v1/users/me" for s in sites)
 
 
 def test_extractor_excludes_non_core_hosts() -> None:

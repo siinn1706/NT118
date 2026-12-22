@@ -1137,6 +1137,24 @@ components:
       - total_calories
       title: CalorieSummaryPoint
       type: object
+    ChangePasswordBody:
+      description: 'Signed-in password change: the current password proves it is the account
+        owner.'
+      properties:
+        current_password:
+          maxLength: 200
+          minLength: 1
+          title: Current Password
+          type: string
+        new_password:
+          description: New password
+          title: New Password
+          type: string
+      required:
+      - current_password
+      - new_password
+      title: ChangePasswordBody
+      type: object
     ChatAttachmentUploadResponse:
       properties:
         data:
@@ -10576,6 +10594,63 @@ paths:
       summary: Update appointment status (FSM-validated)
       tags:
       - Appointments
+  /v1/auth/change-password:
+    post:
+      description: 'Verifies the current password, rejects breached or unchanged passwords,
+        then stores the new hash, revokes every
+
+        access and refresh token of the account and returns a fresh token pair for this
+        device.
+
+
+        A wrong current password is 400 (not 401), so clients do not mistake it for
+        an expired session. Accounts that
+
+        only sign in with Google have no password yet: they get 400 PASSWORD_NOT_SET
+        and set one through the reset flow.'
+      operationId: change_password_v1_auth_change_password_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangePasswordBody'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthTokenResponse'
+          description: Successful Response
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unprocessable Entity
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Too Many Requests
+      security:
+      - HTTPBearer: []
+      summary: Change the signed-in user's password; other sessions are signed out.
+      tags:
+      - Auth
   /v1/auth/check-email:
     get:
       description: 'Check if an email is available.

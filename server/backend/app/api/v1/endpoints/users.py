@@ -23,6 +23,7 @@ from app.adapters.storage import (
     upload_file,
 )
 from app.core.config import settings
+from app.core.rate_limit import rate_limit_account_delete
 from app.core.security import (
     JWT_BLACKLIST_PREFIX,
     get_current_user,
@@ -504,6 +505,7 @@ class DeleteAccountBody(BaseModel):
         401: {"model": ErrorResponse},
         409: {"model": ErrorResponse},
         422: {"model": ErrorResponse},
+        429: {"model": ErrorResponse},
     },
     summary="Soft-delete the current account (30-day grace period).",
 )
@@ -514,6 +516,7 @@ async def soft_delete_account(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
     redis: Redis = Depends(get_redis),
+    _rate: None = Depends(rate_limit_account_delete),
 ) -> dict:
     # OAuth-only users prove identity via OTP rather than password.
     # Verify the OTP here so the service layer stays pure.
