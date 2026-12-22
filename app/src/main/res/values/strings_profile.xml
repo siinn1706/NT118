@@ -97,6 +97,7 @@
     <string name="body_goals_error_target">Cân nặng mục tiêu phải từ 30 đến 200 kg.</string>
     <string name="body_goals_error_steps">Mục tiêu bước chân phải từ 1.000 đến 50.000.</string>
     <string name="body_goals_error_water">Mục tiêu nước phải từ 500 đến 6.000 ml.</string>
+    <string name="body_goals_saved">Đã lưu chỉ số và mục tiêu.</string>
     <string name="account_password_title">Đổi mật khẩu</string>
     <string name="account_password_intro">Sau khi đổi, các thiết bị khác sẽ bị đăng xuất. Máy này vẫn giữ đăng nhập.</string>
     <string name="account_password_current">Mật khẩu hiện tại</string>
