@@ -12,6 +12,7 @@ from app.models.core import User
 from app.models.health_goal import HealthGoal
 from app.schemas.common import DataResponse
 from app.schemas.health_goal import (
+    CurrentHealthGoalDataResponse,
     HealthGoalCreate,
     HealthGoalDataResponse,
     HealthGoalResponse,
@@ -35,18 +36,16 @@ def _to_response(goal: "HealthGoal") -> HealthGoalResponse:
 
 @router.get(
     "",
-    response_model=HealthGoalDataResponse,
+    response_model=CurrentHealthGoalDataResponse,
     responses={401: {"model": DataResponse}},
     summary="Get current user's health goal",
 )
 async def get_health_goal(
     current_user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
-) -> HealthGoalDataResponse:
+) -> CurrentHealthGoalDataResponse:
     goal = await health_goal_svc.HealthGoalService().get_by_user(db, current_user.id)
-    if goal is None:
-        return HealthGoalDataResponse(data=None)
-    return HealthGoalDataResponse(data=_to_response(goal))
+    return CurrentHealthGoalDataResponse(data=_to_response(goal) if goal is not None else None)
 
 
 @router.post(
