@@ -35,7 +35,10 @@ fun NavGraphBuilder.medsGraph(navController: NavController) {
         MedsScreen(
             state = state,
             onRefresh = viewModel::refresh,
-            onAddPlan = { navController.navigate(MedPlanFormDestination()) },
+            onAddPlan = {
+                viewModel.startNewPlan()
+                navController.navigate(MedPlanFormDestination())
+            },
             onOpenPlan = { planId -> navController.navigate(MedDetailDestination(planId)) },
             onMarkDone = viewModel::markDoseDone,
             onSkipDose = viewModel::skipDose,
@@ -54,6 +57,7 @@ fun NavGraphBuilder.medsGraph(navController: NavController) {
             val path = route.sharedImagePath
             if (!path.isNullOrBlank() && lastHandledSharedPath != path) {
                 lastHandledSharedPath = path
+                viewModel.startNewPlan()
                 viewModel.scanSharedImage(context, path)
             }
         }

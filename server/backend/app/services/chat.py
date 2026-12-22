@@ -55,6 +55,10 @@ class ChatMessageNotFound(ValueError):
     """The message does not exist in the given conversation."""
 
 
+class ChatNotMemberError(ValueError):
+    """The caller is not a member of the conversation (maps to 403, never 400)."""
+
+
 # ──────────────────────────────────────────────────────────────────────────────
 # Helper: build DTOs from ORM rows
 # ──────────────────────────────────────────────────────────────────────────────
@@ -744,7 +748,7 @@ async def accept_conversation(
     )
     member = result.scalar_one_or_none()
     if not member:
-        raise ValueError("Conversation membership not found.")
+        raise ChatNotMemberError("Conversation membership not found.")
     member.is_accepted = True
     await db.flush()
 
@@ -766,7 +770,7 @@ async def reject_conversation(
     )
     member = result.scalar_one_or_none()
     if not member:
-        raise ValueError("Conversation membership not found.")
+        raise ChatNotMemberError("Conversation membership not found.")
     conv = (
         await db.execute(select(Conversation).where(Conversation.id == conversation_id))
     ).scalar_one_or_none()
@@ -821,7 +825,7 @@ async def update_conversation_settings(
     )
     member = result.scalar_one_or_none()
     if not member:
-        raise ValueError("Conversation membership not found.")
+        raise ChatNotMemberError("Conversation membership not found.")
 
     if is_muted is not None:
         member.is_muted = is_muted
@@ -862,7 +866,7 @@ async def assert_member(
     )
     member = result.scalar_one_or_none()
     if not member:
-        raise ValueError("You are not a member of this conversation.")
+        raise ChatNotMemberError("You are not a member of this conversation.")
     return member
 
 

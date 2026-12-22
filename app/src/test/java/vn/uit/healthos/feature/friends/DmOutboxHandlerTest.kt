@@ -9,6 +9,7 @@ import org.junit.Test
 import vn.uit.healthos.core.data.outbox.OutboxEntity
 import vn.uit.healthos.core.data.outbox.OutboxHandler
 import vn.uit.healthos.core.data.outbox.OutboxProcessor
+import vn.uit.healthos.core.data.outbox.OutboxRetention
 import vn.uit.healthos.core.data.outbox.OutboxRunResult
 import vn.uit.healthos.core.data.outbox.OutboxStore
 import vn.uit.healthos.core.network.ApiError
@@ -16,6 +17,9 @@ import vn.uit.healthos.core.network.ApiResult
 import vn.uit.healthos.core.network.RealtimeMessage
 
 class DmOutboxHandlerTest {
+    /** Items queued just now, well inside the DM time-to-live. */
+    private val now = System.currentTimeMillis()
+
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -86,7 +90,7 @@ class DmOutboxHandlerTest {
         assertEquals(listOf("k1"), results.failed)
 
         // The outbox drops it instead of holding it for a new session.
-        val store = FakeStore(listOf(OutboxEntity(id = 1, type = OUTBOX_TYPE_DM_SEND, payloadJson = payloadJson, createdAt = 0)))
+        val store = FakeStore(listOf(OutboxEntity(id = 1, type = OUTBOX_TYPE_DM_SEND, payloadJson = payloadJson, createdAt = now)))
         val processor = OutboxProcessor(store, mapOf(OUTBOX_TYPE_DM_SEND to handler as OutboxHandler), sessionUserId = { "me" })
         assertEquals(OutboxRunResult.SUCCESS, processor.run())
         assertTrue(store.items.isEmpty())
@@ -100,7 +104,7 @@ class DmOutboxHandlerTest {
             results,
             json,
         )
-        val store = FakeStore(listOf(OutboxEntity(id = 1, type = OUTBOX_TYPE_DM_SEND, payloadJson = payloadJson, createdAt = 0)))
+        val store = FakeStore(listOf(OutboxEntity(id = 1, type = OUTBOX_TYPE_DM_SEND, payloadJson = payloadJson, createdAt = now)))
         val processor = OutboxProcessor(store, mapOf(OUTBOX_TYPE_DM_SEND to handler as OutboxHandler), sessionUserId = { "me" })
 
         assertEquals(OutboxRunResult.RETRY, processor.run())
@@ -111,15 +115,35 @@ class DmOutboxHandlerTest {
     @Test
     fun `a send the outbox gives up on is marked failed so it can be retried`() = runTest {
         val results = RecordingResults()
-        val handler = DmOutboxHandler({ ApiResult.Failure(ApiError(ApiError.NETWORK, "offline")) }, results, json)
+        // Offline never exhausts the limit (the message waits for the network); repeated server errors do.
+        val handler = DmOutboxHandler({ ApiResult.Failure(ApiError("HTTP_500", "boom", httpStatus = 500)) }, results, json)
         val store = FakeStore(
-            listOf(OutboxEntity(id = 1, type = OUTBOX_TYPE_DM_SEND, payloadJson = payloadJson, createdAt = 0, attempts = 19)),
+            listOf(OutboxEntity(id = 1, type = OUTBOX_TYPE_DM_SEND, payloadJson = payloadJson, createdAt = now, attempts = 19)),
         )
         val processor = OutboxProcessor(
             store,
             mapOf(OUTBOX_TYPE_DM_SEND to handler as OutboxHandler),
             sessionUserId = { "me" },
             maxAttempts = 20,
+        )
+
+        assertEquals(OutboxRunResult.SUCCESS, processor.run())
+        assertTrue(store.items.isEmpty())
+        assertEquals(listOf("k1"), results.failed)
+    }
+
+    @Test
+    fun `a message still offline after a day is marked failed instead of sending forever`() = runTest {
+        val results = RecordingResults()
+        val handler = DmOutboxHandler({ ApiResult.Failure(ApiError(ApiError.NETWORK, "offline")) }, results, json)
+        val store = FakeStore(
+            listOf(OutboxEntity(id = 1, type = OUTBOX_TYPE_DM_SEND, payloadJson = payloadJson, createdAt = 0, attempts = 0)),
+        )
+        val processor = OutboxProcessor(
+            store,
+            mapOf(OUTBOX_TYPE_DM_SEND to handler as OutboxHandler),
+            sessionUserId = { "me" },
+            nowMs = { OutboxRetention.DM_SEND_TTL_MS },
         )
 
         assertEquals(OutboxRunResult.SUCCESS, processor.run())

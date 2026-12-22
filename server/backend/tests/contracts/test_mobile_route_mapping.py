@@ -24,10 +24,20 @@ from pathlib import Path
 import pytest
 import yaml
 
-_SERVER_ROOT = Path(__file__).resolve().parents[3]
-_MONOREPO_ROOT = Path(__file__).resolve().parents[4]
+from .repo_paths import CONTRACT_PATH, MONOREPO_ROOT, skip_module_unless_present
+
+# Only meaningful inside the full monorepo checkout; a backend-only tree (the API
+# container) has no Android project next to it. Inside the monorepo the Android
+# sources and the contract are still asserted by test_android_sources_are_present.
+skip_module_unless_present(
+    MONOREPO_ROOT / "settings.gradle.kts" if MONOREPO_ROOT is not None else None,
+    reason="Android project is not checked out next to the backend",
+)
+assert MONOREPO_ROOT is not None and CONTRACT_PATH is not None
+
+_MONOREPO_ROOT: Path = MONOREPO_ROOT
 _ANDROID_SRC = _MONOREPO_ROOT / "app" / "src" / "main" / "java"
-_CONTRACT_PATH = _SERVER_ROOT / "contracts" / "openapi" / "core-api.yaml"
+_CONTRACT_PATH: Path = CONTRACT_PATH
 
 # Retrofit interfaces that call third-party hosts rather than Core.
 _NON_CORE_FILES = frozenset({"ClimateApi.kt"})

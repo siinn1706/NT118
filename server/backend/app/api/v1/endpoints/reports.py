@@ -8,26 +8,25 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
+from fastapi.responses import RedirectResponse
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.database import get_db
 from app.adapters.redis_client import get_redis
-from app.adapters.storage import DEFAULT_GET_EXPIRY_S, is_safe_storage_key, read_object_with_meta
+from app.adapters.storage import is_safe_storage_key, read_object_with_meta
 from app.core.config import settings
 from app.core.rate_limit import _INCR_WITH_WINDOW_TTL_LUA, take_window_quota
 from app.core.security import get_current_user
 from app.exceptions import ApiException
 from app.models.audit import AuditEventTypeEnum
-from app.models.core import User
+from app.models.core import ReportExportRequest, User
 from app.schemas.common import ErrorResponse
 from app.schemas.insights import HealthReportResponse, TrendAnalysisBatchResponse, TrendAnalysisResponse
 from app.schemas.report_export import (
     ReportExportRequestBody,
     ReportExportRequestDTO,
     ReportExportRequestResponse,
-    ReportExportSignedUrlData,
-    ReportExportSignedUrlResponse,
     SUPPORTED_SECTIONS,
 )
 from app.schemas.report_share import ShareReportRequest, ShareReportResponse
@@ -319,30 +318,21 @@ async def get_report_pdf_status(
     return ReportExportRequestResponse(data=ReportExportRequestDTO.model_validate(req))
 
 
-@router.get(
-    "/export-pdf/{request_id}/download",
-    response_model=ReportExportSignedUrlResponse,
-    responses={
-        401: {"model": ErrorResponse},
-        404: {"model": ErrorResponse},
-        410: {"model": ErrorResponse},
-    },
-    summary="Mint a fresh 5-minute signed URL for a completed PDF export.",
-)
-async def get_report_pdf_download(
+async def _get_downloadable_report(
+    db: AsyncSession,
+    user_id: uuid.UUID,
     request_id: uuid.UUID,
-    request: Request,
-    current_user: Annotated[User, Depends(get_current_user)],
-    db: Annotated[AsyncSession, Depends(get_db)],
-) -> ReportExportSignedUrlResponse:
-    req = await report_export_svc.get_report_request(db, current_user.id, request_id)
+    route: str,
+) -> ReportExportRequest:
+    """Load a completed, unexpired PDF export owned by `user_id` or raise the matching API error."""
+    req = await report_export_svc.get_report_request(db, user_id, request_id)
     if req is None:
         await log_resource_access_denied(
-            user_id=current_user.id,
+            user_id=user_id,
             module="reports",
             resource_id=str(request_id),
             http_method="GET",
-            route="/reports/export-pdf/{request_id}/download",
+            route=route,
         )
         raise ApiException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -362,23 +352,33 @@ async def get_report_pdf_download(
             code="EXPORT_EXPIRED",
             message="Download link has expired.",
         )
-    url = report_export_svc.mint_signed_download(req)
-    await audit(
-        db=db,
-        event_type=AuditEventTypeEnum.REPORT_PDF_DOWNLOADED,
-        user_id=current_user.id,
-        request=request,
-        details={"request_id": str(req.id)},
-    )
-    await db.commit()
-    return ReportExportSignedUrlResponse(
-        data=ReportExportSignedUrlData(
-            url=url,
-            expires_in_s=DEFAULT_GET_EXPIRY_S,
-            bytes=req.bytes or 0,
-            expires_at=req.expires_at or now,
-        )
-    )
+    return req
+
+
+@router.get(
+    "/export-pdf/{request_id}/download",
+    status_code=status.HTTP_307_TEMPORARY_REDIRECT,
+    response_class=RedirectResponse,
+    responses={
+        307: {"description": "Redirect to the authenticated `/file` stream for the same export."},
+        401: {"model": ErrorResponse},
+        404: {"model": ErrorResponse},
+        410: {"model": ErrorResponse},
+    },
+    summary="Redirect to the authenticated PDF stream for a completed export.",
+)
+async def get_report_pdf_download(
+    request_id: uuid.UUID,
+    request: Request,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> RedirectResponse:
+    # Object storage is internal to the deployment, so a presigned URL would hand clients an
+    # unreachable (and topology-revealing) host. Send them to the API-proxied stream instead;
+    # the relative Location keeps the redirect on the same origin so the bearer token is reused.
+    await _get_downloadable_report(db, current_user.id, request_id, "/reports/export-pdf/{request_id}/download")
+    file_path = request.url.path.removesuffix("/download") + "/file"
+    return RedirectResponse(url=file_path, status_code=status.HTTP_307_TEMPORARY_REDIRECT)
 
 
 @router.get(
@@ -398,33 +398,9 @@ async def get_report_pdf_file(
     current_user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> Response:
-    req = await report_export_svc.get_report_request(db, current_user.id, request_id)
-    if req is None:
-        await log_resource_access_denied(
-            user_id=current_user.id,
-            module="reports",
-            resource_id=str(request_id),
-            http_method="GET",
-            route="/reports/export-pdf/{request_id}/file",
-        )
-        raise ApiException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            code="NOT_FOUND",
-            message="PDF export request not found.",
-        )
-    if req.status != "completed":
-        raise ApiException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            code="EXPORT_NOT_READY",
-            message="PDF is not complete yet.",
-        )
-    now = datetime.datetime.now(datetime.timezone.utc)
-    if req.expires_at is not None and req.expires_at <= now:
-        raise ApiException(
-            status_code=status.HTTP_410_GONE,
-            code="EXPORT_EXPIRED",
-            message="Download link has expired.",
-        )
+    req = await _get_downloadable_report(
+        db, current_user.id, request_id, "/reports/export-pdf/{request_id}/file"
+    )
     if not req.bucket or not req.key or not is_safe_storage_key(req.key):
         raise ApiException(
             status_code=status.HTTP_404_NOT_FOUND,

@@ -1,6 +1,10 @@
 package vn.uit.healthos.core.data.outbox
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import vn.uit.healthos.core.network.ApiError
 import vn.uit.healthos.core.network.ApiResult
 
@@ -31,7 +35,7 @@ enum class OutboxRunResult {
 
 /**
  * Sends pending items oldest first.
- * - Retryable failures (network, 5xx, 429) stay queued, count an attempt and ask for a retry.
+ * - Retryable failures stay queued and ask for a retry; 5xx counts an attempt, while network failures and 429 do not.
  * - Session failures never drop or count against an item: with no signed-in account nothing is sent, a 401 stops the
  *   run (every later request would fail the same way), and a 403 holds that item until the next run. Held items wait
  *   for the next sign-in ([OutboxRepository.scheduleSync]) instead of spinning the worker.
@@ -59,8 +63,12 @@ class OutboxProcessor(
             val batch = store.pending(afterId = cursor, limit = batchSize)
             if (batch.isEmpty()) break
             for (item in batch) {
+                // A cancelled run (scheduleSync() replacing a delayed retry, WorkManager's time limit, lost network)
+                // stops between items. Each item is sent and recorded without interruption: cancelling a request the
+                // server already took would leave its item queued to be sent again.
+                currentCoroutineContext().ensureActive()
                 cursor = item.id
-                when (process(item)) {
+                when (withContext(NonCancellable) { process(item) }) {
                     Outcome.DONE -> Unit
                     Outcome.RETRY -> needsRetry = true
                     Outcome.HELD -> held = true
@@ -121,6 +129,12 @@ class OutboxProcessor(
                 return Outcome.HELD
             }
         }
+        // Offline or rate limited says nothing about the item itself: keep it without spending an attempt, so a long
+        // outage cannot exhaust the limit and drop data that was never refused.
+        if (!crashed && (error.isNetwork || error.httpStatus == HTTP_TOO_MANY_REQUESTS)) {
+            store.markHeld(item.id, reason)
+            return Outcome.RETRY
+        }
         val retryable = crashed || error.isRetryable
         return if (!retryable || item.attempts + 1 >= maxAttempts) {
             log("Dropping outbox item ${item.id} (${item.type}): $reason")
@@ -146,5 +160,6 @@ class OutboxProcessor(
     private companion object {
         const val HTTP_UNAUTHORIZED = 401
         const val HTTP_FORBIDDEN = 403
+        const val HTTP_TOO_MANY_REQUESTS = 429
     }
 }

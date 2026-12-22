@@ -36,6 +36,10 @@
     <string name="safety_sos_delivery_unconfirmed_notice">Chưa xác nhận gửi được SMS hay email cảnh báo. Hãy kiểm tra lại mạng hoặc gọi trực tiếp 115.</string>
     <string name="safety_sos_dispatching_banner_title">Đang gửi cảnh báo SOS</string>
     <string name="safety_sos_dispatching_banner_action">Xem chi tiết</string>
+    <string name="safety_sos_countdown_banner_title">SOS sắp được gửi</string>
+    <string name="safety_sos_countdown_banner_message">Cảnh báo khẩn cấp đang đếm ngược. Mở để hủy hoặc gửi ngay.</string>
+    <string name="safety_sos_countdown_banner_action">Mở SOS</string>
+    <string name="safety_sos_locked_countdown_banner_message">Cảnh báo SOS sắp được gửi. Mở khóa ứng dụng để hủy.</string>
     <string name="safety_sos_locked_banner_message">Đang gửi cảnh báo SOS khẩn cấp… Mở khóa ứng dụng để xem chi tiết.</string>
     <string name="safety_sos_minimize_action">Thu nhỏ về ứng dụng</string>
     <string name="safety_sos_minimize_hint">Cảnh báo vẫn tiếp tục gửi khi bạn rời màn hình này.</string>

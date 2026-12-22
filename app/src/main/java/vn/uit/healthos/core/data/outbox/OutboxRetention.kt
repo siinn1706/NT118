@@ -1,5 +1,6 @@
 package vn.uit.healthos.core.data.outbox
 
+import vn.uit.healthos.feature.friends.OUTBOX_TYPE_DM_SEND
 import vn.uit.healthos.feature.safety.OUTBOX_TYPE_SOS_EMAIL
 
 /**
@@ -14,11 +15,18 @@ import vn.uit.healthos.feature.safety.OUTBOX_TYPE_SOS_EMAIL
 object OutboxRetention {
     const val SOS_EMAIL_TTL_MS: Long = 24 * 60 * 60_000L
 
+    /**
+     * Offline and rate-limited sends never spend an attempt, so without an age limit a direct message could show
+     * "sending" forever. After a day it is dropped and marked failed, and the user can resend it.
+     */
+    const val DM_SEND_TTL_MS: Long = 24 * 60 * 60_000L
+
     val SESSION_INDEPENDENT_TYPES: List<String> = listOf(OUTBOX_TYPE_SOS_EMAIL)
 
     /** Maximum age before an item of [type] is too stale to send, or null if it has no TTL. */
     fun maxAgeMs(type: String): Long? = when (type) {
         OUTBOX_TYPE_SOS_EMAIL -> SOS_EMAIL_TTL_MS
+        OUTBOX_TYPE_DM_SEND -> DM_SEND_TTL_MS
         else -> null
     }
 

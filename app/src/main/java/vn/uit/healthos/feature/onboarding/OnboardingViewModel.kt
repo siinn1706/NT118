@@ -66,6 +66,8 @@ data class OnboardingUiState(
     val heightCm: String = "",
     val weightKg: String = "",
     val bloodType: String = "",
+    /** The valid group the server held when onboarding loaded the profile, so un-picking it can clear it. */
+    val serverBloodType: String? = null,
     val activityLevel: ActivityLevel = ActivityLevel.MODERATE,
     val goalDirection: GoalDirection = GoalDirection.MAINTAIN,
     val targetWeightKg: String = "",
@@ -138,7 +140,8 @@ class OnboardingViewModel @Inject constructor(
                         heightCm = profile.heightCm?.let(::formatDecimalWeight) ?: s.heightCm,
                         weightKg = profile.weightKg?.let(::formatDecimalWeight) ?: s.weightKg,
                         targetWeightKg = prefillTargetWeight(profile.weightKg, s.goalDirection).ifBlank { s.targetWeightKg },
-                        bloodType = profile.bloodType.orEmpty(),
+                        bloodType = normalizedBloodType(profile.bloodType.orEmpty()).orEmpty(),
+                        serverBloodType = normalizedBloodType(profile.bloodType.orEmpty()),
                         contacts = profile.emergencyContacts?.takeIf { it.isNotEmpty() }?.map {
                             EmergencyContactForm(
                                 name = it.name,
@@ -167,7 +170,11 @@ class OnboardingViewModel @Inject constructor(
     fun onWeightChange(v: String) = _state.update {
         it.copy(weightKg = normalizeDecimalInput(v), validationError = null, errorMessage = null)
     }
-    fun onBloodTypeChange(v: String) = _state.update { it.copy(bloodType = v.uppercase().take(4)) }
+    /** Picks one of [BLOOD_TYPES]; picking the selected one again clears it (the field is optional). */
+    fun onBloodTypeChange(v: String) = _state.update {
+        val picked = normalizedBloodType(v).orEmpty()
+        it.copy(bloodType = if (picked == it.bloodType) "" else picked)
+    }
     fun onActivityChange(v: ActivityLevel) = _state.update { it.copy(activityLevel = v) }
     fun onGoalDirectionChange(v: GoalDirection) = _state.update {
         it.copy(goalDirection = v, validationError = null, errorMessage = null)
@@ -263,7 +270,7 @@ class OnboardingViewModel @Inject constructor(
                 fullName = s.fullName.trim(),
                 dateOfBirth = s.dateOfBirth.trim(),
                 gender = s.sex.apiValue,
-                bloodType = s.bloodType.trim().ifBlank { null },
+                bloodType = bloodTypeToSend(s.bloodType, s.serverBloodType),
                 heightCm = s.heightCm.toDoubleOrNull(),
                 weightKg = s.weightKg.toDoubleOrNull(),
                 emergencyContacts = validContacts,
@@ -435,7 +442,8 @@ internal fun applyOnboardingDraft(current: OnboardingUiState, data: JsonObject):
             ?.let(::normalizeDecimalInput)?.ifBlank { null } ?: current.heightCm,
         weightKg = data["weight_kg"]?.jsonPrimitive?.contentOrNull
             ?.let(::normalizeDecimalInput)?.ifBlank { null } ?: current.weightKg,
-        bloodType = data["blood_type"]?.jsonPrimitive?.contentOrNull ?: current.bloodType,
+        bloodType = data["blood_type"]?.jsonPrimitive?.contentOrNull?.let { normalizedBloodType(it).orEmpty() }
+            ?: current.bloodType,
         activityLevel = ActivityLevel.entries.firstOrNull {
             it.key == data["activity_level"]?.jsonPrimitive?.contentOrNull
         } ?: current.activityLevel,
@@ -451,3 +459,17 @@ internal fun applyOnboardingDraft(current: OnboardingUiState, data: JsonObject):
 
 /** Onboarding shares the contact rules of the contacts editor, so both send the same shape to the server. */
 private fun EmergencyContactForm.toInput() = EmergencyContactInput(name, relationship, phone, email)
+
+/** The ABO/Rh groups the server accepts for `blood_type`. */
+internal val BLOOD_TYPES = listOf("A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-")
+
+/** The canonical group for [raw] (trimmed, upper-cased), or null when it is blank or not one of [BLOOD_TYPES]. */
+internal fun normalizedBloodType(raw: String): String? = raw.trim().uppercase().takeIf { it in BLOOD_TYPES }
+
+/**
+ * The `blood_type` to send: the picked group; "" (which the server reads as "clear") when the user un-picked the
+ * group the server held; otherwise null. The JSON drops nulls (`explicitNulls = false`), so null leaves the stored
+ * value alone, including one saved before groups were checked.
+ */
+internal fun bloodTypeToSend(picked: String, serverBloodType: String?): String? =
+    normalizedBloodType(picked) ?: if (serverBloodType != null) "" else null

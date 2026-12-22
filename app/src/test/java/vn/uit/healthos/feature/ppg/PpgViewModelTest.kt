@@ -97,4 +97,15 @@ class PpgViewModelTest {
             else -> fail("expected progress after reset, got $outcome")
         }
     }
+
+    @Test
+    fun diagnosticsSeeEveryFrameWithItsVerdict() {
+        val seen = mutableListOf<Pair<Long, PpgQuality>>()
+        val session = PpgMeasurementSession(diagnostics = { sample, snap -> seen += sample.timestampMs to snap.quality })
+
+        session.onSample(uncoveredSample(0.0))
+        session.onSample(fingerSample(frameMs))
+
+        assertEquals(listOf(0L to PpgQuality.NO_FINGER, frameMs.toLong() to PpgQuality.COLLECTING), seen)
+    }
 }

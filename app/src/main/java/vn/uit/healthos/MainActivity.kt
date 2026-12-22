@@ -271,7 +271,7 @@ class MainActivity : FragmentActivity() {
                             // The dispatch keeps running behind the lock; say so without showing who is alerted or
                             // where, and without offering any action until the user unlocks.
                             if (sosBannerMode(gate, sosEvent?.phase) == SosBannerMode.ReadOnly) {
-                                LockedSosDispatchBanner()
+                                LockedSosDispatchBanner(countdown = sosEvent?.phase == SosPhase.COUNTDOWN)
                             }
                         }
                     },
@@ -298,10 +298,11 @@ class MainActivity : FragmentActivity() {
                                 ),
                         ) {
                             // Kept inside the Column (not drawn over the content) so it never covers a top bar.
-                            val dispatchingSos = sosBannerMode(gate, sosEvent?.phase) == SosBannerMode.Interactive
+                            val activeSos = sosBannerMode(gate, sosEvent?.phase) == SosBannerMode.Interactive
                             Column(Modifier.fillMaxSize()) {
-                                if (dispatchingSos) {
+                                if (activeSos) {
                                     ActiveSosDispatchBanner(
+                                        countdown = sosEvent?.phase == SosPhase.COUNTDOWN,
                                         onClick = { startActivity(SosCountdownActivity.openIntent(this@MainActivity)) },
                                     )
                                 }
@@ -310,7 +311,7 @@ class MainActivity : FragmentActivity() {
                                         .weight(1f)
                                         .fillMaxWidth()
                                         .then(
-                                            if (dispatchingSos) {
+                                            if (activeSos) {
                                                 Modifier.consumeWindowInsets(WindowInsets.statusBars)
                                             } else {
                                                 Modifier
@@ -652,7 +653,7 @@ private fun AppLockOverlay(
     }
 }
 
-/** How the app shows a running SOS dispatch for the current [LockGate]. */
+/** How the app shows a pending (countdown) or running SOS dispatch for the current [LockGate]. */
 internal enum class SosBannerMode {
     None,
 
@@ -664,14 +665,16 @@ internal enum class SosBannerMode {
 }
 
 internal fun sosBannerMode(gate: LockGate, phase: SosPhase?): SosBannerMode = when {
-    phase != SosPhase.DISPATCHING -> SosBannerMode.None
+    // The countdown screen lives in its own task that Recents and the launcher cannot reopen, so the banner is the way
+    // back to cancel it.
+    phase != SosPhase.DISPATCHING && phase != SosPhase.COUNTDOWN -> SosBannerMode.None
     gate == LockGate.Open -> SosBannerMode.Interactive
     gate == LockGate.Locked -> SosBannerMode.ReadOnly
     else -> SosBannerMode.None
 }
 
 @Composable
-private fun LockedSosDispatchBanner() {
+private fun LockedSosDispatchBanner(countdown: Boolean) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -680,8 +683,12 @@ private fun LockedSosDispatchBanner() {
             .semantics { liveRegion = LiveRegionMode.Polite },
     ) {
         GlassBanner(
-            title = stringResource(R.string.safety_sos_dispatching_banner_title),
-            message = stringResource(R.string.safety_sos_locked_banner_message),
+            title = stringResource(
+                if (countdown) R.string.safety_sos_countdown_banner_title else R.string.safety_sos_dispatching_banner_title,
+            ),
+            message = stringResource(
+                if (countdown) R.string.safety_sos_locked_countdown_banner_message else R.string.safety_sos_locked_banner_message,
+            ),
             tone = GlassBannerTone.Error,
             icon = Icons.Rounded.Emergency,
             modifier = Modifier.fillMaxWidth(),
@@ -690,7 +697,7 @@ private fun LockedSosDispatchBanner() {
 }
 
 @Composable
-private fun ActiveSosDispatchBanner(onClick: () -> Unit) {
+private fun ActiveSosDispatchBanner(countdown: Boolean, onClick: () -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -698,11 +705,17 @@ private fun ActiveSosDispatchBanner(onClick: () -> Unit) {
             .padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
         GlassBanner(
-            title = stringResource(R.string.safety_sos_dispatching_banner_title),
-            message = stringResource(R.string.safety_sos_dispatching),
+            title = stringResource(
+                if (countdown) R.string.safety_sos_countdown_banner_title else R.string.safety_sos_dispatching_banner_title,
+            ),
+            message = stringResource(
+                if (countdown) R.string.safety_sos_countdown_banner_message else R.string.safety_sos_dispatching,
+            ),
             tone = GlassBannerTone.Error,
             icon = Icons.Rounded.Emergency,
-            actionLabel = stringResource(R.string.safety_sos_dispatching_banner_action),
+            actionLabel = stringResource(
+                if (countdown) R.string.safety_sos_countdown_banner_action else R.string.safety_sos_dispatching_banner_action,
+            ),
             onAction = onClick,
             modifier = Modifier
                 .fillMaxWidth()

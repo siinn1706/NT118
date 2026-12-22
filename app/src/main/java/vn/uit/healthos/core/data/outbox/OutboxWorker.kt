@@ -11,6 +11,8 @@ import dagger.multibindings.Multibinds
 import dagger.Module
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import vn.uit.healthos.core.data.session.TokenStore
 
 @HiltWorker
@@ -20,6 +22,7 @@ class OutboxWorker @AssistedInject constructor(
     private val dao: OutboxDao,
     private val handlers: Map<String, @JvmSuppressWildcards OutboxHandler>,
     private val tokenStore: TokenStore,
+    private val repository: OutboxRepository,
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
@@ -29,17 +32,22 @@ class OutboxWorker @AssistedInject constructor(
             sessionUserId = { tokenStore.current()?.userId },
             log = { Log.w(TAG, it) },
         )
-        return when (processor.run()) {
-            OutboxRunResult.SUCCESS -> Result.success()
-            OutboxRunResult.RETRY -> Result.retry()
-            // Held items wait for the next sign-in, which schedules a new run.
-            OutboxRunResult.HELD -> Result.success()
-        }
+        // The immediate chain and a delayed retry can fire together; one run at a time keeps items from being sent twice.
+        val result = runLock.withLock { processor.run() }
+        // WorkManager's own exponential backoff grows to hours; schedule the retry ourselves with a capped delay.
+        if (result == OutboxRunResult.RETRY) repository.scheduleRetry(inputData.getInt(KEY_ATTEMPT, 0) + 1)
+        // Held items wait for the next sign-in, which schedules a new run.
+        return Result.success()
     }
 
     companion object {
-        const val UNIQUE_NAME = "outbox-sync"
+        /** A new name, so runs never queue behind a chain left in backoff by [LEGACY_UNIQUE_NAME]. */
+        const val UNIQUE_NAME = "outbox-run"
+        const val LEGACY_UNIQUE_NAME = "outbox-sync"
+        const val RETRY_NAME = "outbox-retry"
+        const val KEY_ATTEMPT = "attempt"
         private const val TAG = "OutboxWorker"
+        private val runLock = Mutex()
     }
 }
 

@@ -151,6 +151,34 @@ async def test_first_insert_persists_one_row(temp_user_and_device):
         assert await _count_health_rows(db, user_id) == 1
 
 
+async def test_epoch_ms_external_version_persists(temp_user_and_device):
+    """Real Health Connect versions are epoch milliseconds (> int32 max)."""
+    user_id, device_id = temp_user_and_device
+    version = int(datetime.datetime.now(datetime.timezone.utc).timestamp() * 1000)
+    assert version > 2**31
+    async with AsyncSessionLocal() as db:
+        device = await _load_device(db, device_id)
+        result = await sync_svc.upsert_batch(
+            db,
+            user_id,
+            device,
+            HealthIngestBatch(
+                records=[_record(external_id="rec-epoch-ms", external_version=version)]
+            ),
+        )
+        await db.commit()
+        assert result.inserted == 1
+        assert not result.errors
+        stored = (
+            await db.execute(
+                select(HealthMetric.external_version).where(
+                    HealthMetric.user_id == user_id
+                )
+            )
+        ).scalar_one()
+        assert stored == version
+
+
 async def test_replay_of_same_record_is_a_noop(temp_user_and_device):
     """Same external_id with the SAME version — the WHERE-on-conflict
     rejects the row (existing version is not strictly less than incoming),

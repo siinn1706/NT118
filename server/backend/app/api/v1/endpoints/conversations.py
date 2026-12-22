@@ -100,6 +100,13 @@ def _http_error(status_code: int, code: str, message: str) -> ApiException:
     return ApiException(status_code=status_code, code=code, message=message)
 
 
+def _chat_service_error(exc: Exception) -> ApiException:
+    """Membership and permission failures are 403; other chat validation errors stay 400."""
+    if isinstance(exc, (PermissionError, chat_svc.ChatNotMemberError)):
+        return _http_error(403, "CHAT_FORBIDDEN", str(exc))
+    return _http_error(400, "CHAT_ERROR", str(exc))
+
+
 def _chat_image_object_key(
     user_id: uuid.UUID,
     mime_type: str,
@@ -514,7 +521,7 @@ async def create_direct_conversation(
     try:
         conv = await chat_svc.create_direct_conversation(db, current_user.id, body.target_user_id)
     except ValueError as exc:
-        raise _http_error(400, "CHAT_ERROR", str(exc))
+        raise _chat_service_error(exc)
     await db.commit()
     dto = await chat_svc._build_conversation_dto(db, conv, current_user.id)
 
@@ -548,7 +555,7 @@ async def create_group_conversation(
             db, current_user.id, body.title, body.member_ids, body.avatar_url
         )
     except ValueError as exc:
-        raise _http_error(400, "CHAT_ERROR", str(exc))
+        raise _chat_service_error(exc)
     await db.commit()
     return ConversationResponse(data=await chat_svc._build_conversation_dto(db, conv, current_user.id))
 
@@ -579,7 +586,7 @@ async def create_ai_conversation(
 @router.post(
     "/conversations/{conversation_id}/accept",
     status_code=status.HTTP_204_NO_CONTENT,
-    responses={400: {"model": ErrorResponse}, 401: {"model": ErrorResponse}},
+    responses={400: {"model": ErrorResponse}, 401: {"model": ErrorResponse}, 403: {"model": ErrorResponse}},
     summary="Accept a pending conversation request",
 )
 async def accept_conversation(
@@ -590,7 +597,7 @@ async def accept_conversation(
     try:
         await chat_svc.accept_conversation(db, conversation_id, current_user.id)
     except ValueError as exc:
-        raise _http_error(400, "CHAT_ERROR", str(exc))
+        raise _chat_service_error(exc)
     await db.commit()
 
 
@@ -611,10 +618,8 @@ async def reject_conversation(
 ) -> None:
     try:
         await chat_svc.reject_conversation(db, conversation_id, current_user.id)
-    except PermissionError as exc:
-        raise _http_error(403, "CHAT_FORBIDDEN", str(exc))
-    except ValueError as exc:
-        raise _http_error(400, "CHAT_ERROR", str(exc))
+    except (PermissionError, ValueError) as exc:
+        raise _chat_service_error(exc)
     await db.commit()
 
 
@@ -640,7 +645,7 @@ async def update_conversation_settings(
             theme_id=body.theme_id,
         )
     except ValueError as exc:
-        raise _http_error(400, "CHAT_ERROR", str(exc))
+        raise _chat_service_error(exc)
     await db.commit()
     conv = await chat_svc.get_conversation_by_id(db, conversation_id, current_user.id)
     if conv is None:
@@ -942,10 +947,8 @@ async def edit_message(
 ) -> MessageResponse:
     try:
         msg = await chat_svc.edit_message(db, message_id, conversation_id, current_user.id, body.content)
-    except PermissionError as exc:
-        raise _http_error(403, "CHAT_FORBIDDEN", str(exc))
-    except ValueError as exc:
-        raise _http_error(400, "CHAT_ERROR", str(exc))
+    except (PermissionError, ValueError) as exc:
+        raise _chat_service_error(exc)
     await db.commit()
 
     await _notify_conversation(conversation_id, "chat.message.edited", msg.model_dump(mode="json"))
@@ -973,10 +976,8 @@ async def recall_message(
         msg = await chat_svc.recall_message(
             db, message_id, conversation_id, current_user.id, for_everyone
         )
-    except PermissionError as exc:
-        raise _http_error(403, "CHAT_FORBIDDEN", str(exc))
-    except ValueError as exc:
-        raise _http_error(400, "CHAT_ERROR", str(exc))
+    except (PermissionError, ValueError) as exc:
+        raise _chat_service_error(exc)
     await db.commit()
 
     await _notify_conversation(conversation_id, "chat.message.recalled", msg.model_dump(mode="json"))
@@ -1134,8 +1135,7 @@ async def update_group_metadata(
             db, conversation_id, current_user.id, title=body.title, avatar_url=body.avatar_url
         )
     except (ValueError, PermissionError) as exc:
-        code = "CHAT_FORBIDDEN" if isinstance(exc, PermissionError) else "CHAT_ERROR"
-        raise _http_error(403 if isinstance(exc, PermissionError) else 400, code, str(exc))
+        raise _chat_service_error(exc)
     await db.commit()
     conv_updated_dto = dto.model_dump(mode="json")
     await _notify_conversation(conversation_id, "chat.conversation.updated", conv_updated_dto)
@@ -1159,8 +1159,7 @@ async def add_group_members(
     try:
         dto = await chat_svc.add_group_members(db, conversation_id, current_user.id, body.user_ids)
     except (ValueError, PermissionError) as exc:
-        code = "CHAT_FORBIDDEN" if isinstance(exc, PermissionError) else "CHAT_ERROR"
-        raise _http_error(403 if isinstance(exc, PermissionError) else 400, code, str(exc))
+        raise _chat_service_error(exc)
     await db.commit()
     conv_data = dto.model_dump(mode="json")
     await _notify_conversation(conversation_id, "chat.conversation.updated", conv_data)
@@ -1171,20 +1170,24 @@ async def add_group_members(
 @router.delete(
     "/conversations/{conversation_id}/members/{user_id}",
     response_model=ConversationResponse,
-    responses={400: {"model": ErrorResponse}, 401: {"model": ErrorResponse}, 403: {"model": ErrorResponse}},
-    summary="Remove a member from a group conversation (owner/admin only)",
+    responses={
+        204: {"description": "The caller removed themselves; same result as POST /leave."},
+        400: {"model": ErrorResponse},
+        401: {"model": ErrorResponse},
+        403: {"model": ErrorResponse},
+    },
+    summary="Remove a member from a group conversation (owner/admin only; removing yourself leaves)",
 )
 async def remove_group_member(
     conversation_id: uuid.UUID,
     user_id: uuid.UUID,
     current_user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
-) -> ConversationResponse:
+) -> ConversationResponse | Response:
     try:
         dto = await chat_svc.remove_group_member(db, conversation_id, current_user.id, user_id)
     except (ValueError, PermissionError) as exc:
-        code = "CHAT_FORBIDDEN" if isinstance(exc, PermissionError) else "CHAT_ERROR"
-        raise _http_error(403 if isinstance(exc, PermissionError) else 400, code, str(exc))
+        raise _chat_service_error(exc)
     await db.commit()
     conv_data = dto.model_dump(mode="json")
     # Notify the removed user, then evict their sockets from this room before
@@ -1203,6 +1206,10 @@ async def remove_group_member(
     if dto.participants:
         await _notify_conversation(conversation_id, "chat.conversation.updated", conv_data)
         await _notify_conversation_members(db, conversation_id, "chat.conversation.updated", conv_data)
+    if user_id == current_user.id:
+        # Removing yourself is leaving: answer exactly like POST /leave (204, no body),
+        # since the caller can no longer read the conversation it just left.
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
     return ConversationResponse(data=dto)
 
 
@@ -1220,8 +1227,7 @@ async def leave_group(
     try:
         await chat_svc.leave_group(db, conversation_id, current_user.id)
     except (ValueError, PermissionError) as exc:
-        code = "CHAT_FORBIDDEN" if isinstance(exc, PermissionError) else "CHAT_ERROR"
-        raise _http_error(403 if isinstance(exc, PermissionError) else 400, code, str(exc))
+        raise _chat_service_error(exc)
     await db.commit()
     await ws_manager.send_to_user(
         str(current_user.id),
@@ -1259,8 +1265,7 @@ async def set_member_role(
     try:
         dto = await chat_svc.set_member_role(db, conversation_id, current_user.id, user_id, body.role)
     except (ValueError, PermissionError) as exc:
-        code = "CHAT_FORBIDDEN" if isinstance(exc, PermissionError) else "CHAT_ERROR"
-        raise _http_error(403 if isinstance(exc, PermissionError) else 400, code, str(exc))
+        raise _chat_service_error(exc)
     await db.commit()
     conv_data = dto.model_dump(mode="json")
     await _notify_conversation(conversation_id, "chat.conversation.updated", conv_data)
@@ -1283,8 +1288,7 @@ async def transfer_ownership(
     try:
         dto = await chat_svc.transfer_ownership(db, conversation_id, current_user.id, body.new_owner_id)
     except (ValueError, PermissionError) as exc:
-        code = "CHAT_FORBIDDEN" if isinstance(exc, PermissionError) else "CHAT_ERROR"
-        raise _http_error(403 if isinstance(exc, PermissionError) else 400, code, str(exc))
+        raise _chat_service_error(exc)
     await db.commit()
     conv_data = dto.model_dump(mode="json")
     await _notify_conversation(conversation_id, "chat.conversation.updated", conv_data)

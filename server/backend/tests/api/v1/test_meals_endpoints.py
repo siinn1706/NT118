@@ -9,6 +9,7 @@ from unittest.mock import MagicMock
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
+from pydantic import ValidationError
 from sqlalchemy import delete, func, select
 
 from app.adapters.database import AsyncSessionLocal, engine
@@ -17,6 +18,7 @@ from app.api.v1.endpoints import meals as meals_endpoint
 from app.core.security import get_current_user
 from app.main import app
 from app.models.core import Meal, MealStatusEnum, User
+from app.schemas.meals import MealCreateBody, MealUpdateBody
 from app.services import meals as meal_service
 from app.tasks.meal_analysis import (
     _ai_worker_error_payload,
@@ -168,6 +170,19 @@ async def test_unknown_meal_returns_404(authed_client: AsyncClient):
 async def test_patch_rejects_empty_name(authed_client: AsyncClient):
     res = await authed_client.patch(f"/v1/meals/{uuid.uuid4()}", json={"name": ""})
     assert res.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_patch_rejects_blank_name(authed_client: AsyncClient):
+    res = await authed_client.patch(f"/v1/meals/{uuid.uuid4()}", json={"name": "   "})
+    assert res.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_multipart_create_rejects_blank_name(authed_client: AsyncClient):
+    res = await authed_client.post("/v1/meals", data={"name": " \u00a0 "})
+    assert res.status_code == 400
+    assert res.json()["error"]["code"] == "VALIDATION_ERROR"
 
 
 @pytest.mark.asyncio
@@ -640,3 +655,153 @@ async def test_manual_payload_rejects_invalid_ingredient_numbers(
     res = await authed_client.post("/v1/meals", json=payload)
 
     assert res.status_code in {400, 422}
+
+
+@pytest.mark.asyncio
+async def test_create_idempotency_key_reused_with_different_body_is_rejected(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Same key + same body replays; same key + different body is 422, never the first meal."""
+    from app.adapters.database import get_db
+
+    user = SimpleNamespace(id=uuid.uuid4(), email="meals@local", hashed_password="x")
+    redis = _MemoryRedis()
+    created: list[str] = []
+
+    class _Db:
+        async def commit(self):
+            return None
+
+        async def rollback(self):
+            return None
+
+    async def override_db():
+        yield _Db()
+
+    async def fake_create_meal(*, name, logged_at, nutrition_result, **_kwargs):
+        created.append(name)
+        now = datetime.datetime.now(datetime.timezone.utc)
+        return SimpleNamespace(
+            id=uuid.uuid4(),
+            name=name,
+            image_url=None,
+            job_id=None,
+            status="completed",
+            nutrition_result=nutrition_result,
+            logged_at=logged_at or now,
+            created_at=now,
+        )
+
+    monkeypatch.setattr(meal_service, "create_meal", fake_create_meal)
+    app.dependency_overrides[get_current_user] = lambda: user
+    app.dependency_overrides[get_redis] = lambda: redis
+    app.dependency_overrides[get_db] = override_db
+    try:
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            headers = {"Idempotency-Key": str(uuid.uuid4())}
+            payload = _manual_meal_payload()
+            first = await client.post("/v1/meals", json=payload, headers=headers)
+            replay = await client.post("/v1/meals", json=payload, headers=headers)
+            # An offline retry that serializes the same meal slightly differently still replays.
+            reserialized = await client.post(
+                "/v1/meals",
+                json={
+                    **payload,
+                    "name": f"{payload['name']} ",
+                    "logged_at": "2026-05-28T13:30:00+07:00",
+                    "ingredients": [{**item, "ingredient_id": None} for item in payload["ingredients"]],
+                },
+                headers=headers,
+            )
+            other = await client.post(
+                "/v1/meals", json={**payload, "name": "Pho bo"}, headers=headers
+            )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert first.status_code == 201
+    assert replay.status_code == 201
+    assert replay.json()["data"]["id"] == first.json()["data"]["id"]
+    assert reserialized.status_code == 201
+    assert reserialized.json()["data"]["id"] == first.json()["data"]["id"]
+    assert other.status_code == 422
+    assert other.json()["error"]["code"] == "IDEMPOTENCY_KEY_REUSED"
+    assert created == [payload["name"]]
+
+
+@pytest.mark.parametrize("blank", ["", "   ", "\t\n"])
+def test_manual_meal_name_must_have_text(blank: str):
+    from pydantic import ValidationError
+
+    from app.schemas.meals import MealCreateBody
+
+    with pytest.raises(ValidationError):
+        MealCreateBody.model_validate({"name": blank})
+    assert MealCreateBody.model_validate({"name": "  Pho bo "}).name == "Pho bo"
+
+
+@pytest.mark.parametrize(
+    "blank", ["   ", "\t\n", "\u00a0", "\u3000", "\u200b", " \ufeff ", "\u2800", "\u00ad", "\u3164 \u200d", "\u034f", " \u0301 "]
+)
+def test_meal_bodies_reject_blank_names(blank: str):
+    with pytest.raises(ValidationError):
+        MealCreateBody.model_validate({"name": blank})
+    with pytest.raises(ValidationError):
+        MealUpdateBody.model_validate({"name": blank})
+
+
+def test_meal_bodies_trim_names():
+    assert MealCreateBody.model_validate({"name": "\u200b Che \u00a0"}).name == "Che"
+    assert MealUpdateBody.model_validate({"name": " Bun bo "}).name == "Bun bo"
+    assert MealCreateBody.model_validate({"name": " Bun\u200b rieu\u00ad "}).name == "Bun rieu"
+    # "Phở" typed with combining marks is stored in its composed form.
+    assert MealCreateBody.model_validate({"name": "Pho\u031b\u0309"}).name == "Ph\u1edf"
+    assert MealCreateBody.model_validate({"name": "\u0301Pho"}).name == "Pho"
+    assert MealUpdateBody.model_validate({}).name is None
+
+
+def test_meal_bodies_reject_names_longer_than_the_column_after_nfc():
+    # U+FB2C composes to three characters under NFC, so 255 of them become 765.
+    with pytest.raises(ValidationError):
+        MealCreateBody.model_validate({"name": "\ufb2c" * 255})
+    with pytest.raises(ValidationError):
+        MealUpdateBody.model_validate({"name": "\ufb2c" * 255})
+    assert len(MealCreateBody.model_validate({"name": "a" * 255}).name) == 255
+
+
+def test_meal_bodies_reject_lone_surrogates():
+    with pytest.raises(ValidationError):
+        MealCreateBody.model_validate({"name": "a\ud800"})
+    with pytest.raises(ValidationError):
+        MealCreateBody.model_validate({"name": "Pho", "notes": "\udfff"})
+    with pytest.raises(ValidationError):
+        MealCreateBody.model_validate(
+            {"name": "Pho", "ingredients": [{"ingredient_name": "x\ud800", "grams": 1}]}
+        )
+
+
+def test_fingerprint_of_a_lone_surrogate_does_not_raise():
+    from app.services import idempotency as idem_svc
+
+    assert len(idem_svc.fingerprint_payload({"json": {"name": "a\ud800"}})) == 64
+    # Valid text hashes exactly as before (UTF-8 of the non-ASCII JSON).
+    assert idem_svc.fingerprint_payload({"name": "Phở"}) == (
+        __import__("hashlib").sha256('{"name":"Phở"}'.encode()).hexdigest()
+    )
+
+
+@pytest.mark.asyncio
+async def test_json_create_with_lone_surrogate_and_idempotency_key_is_rejected(authed_client: AsyncClient):
+    res = await authed_client.post(
+        "/v1/meals",
+        content='{"name":"a\\ud800"}',
+        headers={"Content-Type": "application/json", "Idempotency-Key": str(uuid.uuid4())},
+    )
+    assert res.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_multipart_create_rejects_a_name_too_long_after_nfc(authed_client: AsyncClient):
+    res = await authed_client.post("/v1/meals", data={"name": "\ufb2c" * 255})
+    assert res.status_code == 400

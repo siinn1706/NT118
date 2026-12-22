@@ -55,7 +55,14 @@ data class PpgAnalysisSnapshot(
     val elapsedSeconds: Float,
     val waveform: List<Float>,
     val ibiCv: Double? = null,
+    /** Why no BPM was produced for this frame; null when [quality] is [PpgQuality.GOOD]. For diagnostics. */
+    val rejectReason: PpgRejectReason? = null,
+    /** Band-passed signal RMS of the window, once enough samples were collected. For diagnostics. */
+    val signalRms: Double? = null,
 )
+
+/** The check that kept a frame from producing a BPM, so on-device logs show where the pipeline stops. */
+enum class PpgRejectReason { NO_FINGER, COLLECTING, LOW_AMPLITUDE, SPIKY, TOO_FEW_PEAKS, TOO_FEW_BEATS, IRREGULAR, OUT_OF_RANGE }
 
 data class PpgConfig(
     val sampleRateHz: Double = 30.0,
@@ -131,6 +138,7 @@ class PpgSignalProcessor(
                 confidence = 0f,
                 elapsedSeconds = 0f,
                 waveform = emptyList(),
+                rejectReason = PpgRejectReason.NO_FINGER,
             )
         }
         consecutiveNoFingerFrames = 0
@@ -162,6 +170,7 @@ class PpgSignalProcessor(
                 confidence = 0f,
                 elapsedSeconds = elapsedSec,
                 waveform = emptyList(),
+                rejectReason = PpgRejectReason.COLLECTING,
             )
         }
 
@@ -186,6 +195,7 @@ class PpgSignalProcessor(
                 confidence = 0f,
                 elapsedSeconds = elapsedSec,
                 waveform = waveform,
+                rejectReason = PpgRejectReason.COLLECTING,
             )
         }
 
@@ -197,6 +207,8 @@ class PpgSignalProcessor(
                 confidence = 0f,
                 elapsedSeconds = elapsedSec,
                 waveform = waveform,
+                rejectReason = PpgRejectReason.LOW_AMPLITUDE,
+                signalRms = rms,
             )
         }
 
@@ -209,6 +221,8 @@ class PpgSignalProcessor(
                 confidence = 0f,
                 elapsedSeconds = elapsedSec,
                 waveform = waveform,
+                rejectReason = PpgRejectReason.SPIKY,
+                signalRms = rms,
             )
         }
 
@@ -221,6 +235,8 @@ class PpgSignalProcessor(
                 confidence = 0f,
                 elapsedSeconds = elapsedSec,
                 waveform = waveform,
+                rejectReason = PpgRejectReason.TOO_FEW_PEAKS,
+                signalRms = rms,
             )
         }
 
@@ -237,6 +253,8 @@ class PpgSignalProcessor(
                 confidence = 0f,
                 elapsedSeconds = elapsedSec,
                 waveform = waveform,
+                rejectReason = PpgRejectReason.TOO_FEW_BEATS,
+                signalRms = rms,
             )
         }
 
@@ -251,6 +269,8 @@ class PpgSignalProcessor(
                 elapsedSeconds = elapsedSec,
                 waveform = waveform,
                 ibiCv = cv,
+                rejectReason = PpgRejectReason.IRREGULAR,
+                signalRms = rms,
             )
         }
 
@@ -269,6 +289,8 @@ class PpgSignalProcessor(
                 elapsedSeconds = elapsedSec,
                 waveform = waveform,
                 ibiCv = cv,
+                rejectReason = PpgRejectReason.OUT_OF_RANGE,
+                signalRms = rms,
             )
         }
 
@@ -280,6 +302,7 @@ class PpgSignalProcessor(
             elapsedSeconds = elapsedSec,
             waveform = waveform,
             ibiCv = cv,
+            signalRms = rms,
         )
     }
 

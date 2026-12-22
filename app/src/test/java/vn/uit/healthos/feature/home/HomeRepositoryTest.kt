@@ -12,8 +12,10 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -120,13 +122,17 @@ class HomeRepositoryTest {
         val day = LocalDate.of(2026, 12, 18)
         val morningMs = day.atTime(6, 45).atZone(zone).toInstant().toEpochMilli()
 
-        server.enqueue(
-            MockResponse().setBody(
-                """{"data":{"user_name":"Alex","goals":[{"id":"w","key":"water","current":1200,"target":2000,"unit":"ml"}]}}""",
-            ),
-        )
-        server.enqueue(MockResponse().setBody("""{"data":[]}"""))
-        server.enqueue(MockResponse().setBody("""{"data":[]}"""))
+        // refresh() sends its three requests in parallel, so answer by path rather than by arrival order.
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                if (request.requestUrl?.encodedPath == "/v1/dashboard/summary") {
+                    MockResponse().setBody(
+                        """{"data":{"user_name":"Alex","goals":[{"id":"w","key":"water","current":1200,"target":2000,"unit":"ml"}]}}""",
+                    )
+                } else {
+                    MockResponse().setBody("""{"data":[]}""")
+                }
+        }
 
         val hydrationDao = FakeHydrationDao(
             listOf(HydrationLogEntity(date = day.toString(), amountMl = 500, loggedAtMs = morningMs - 60_000L)),

@@ -3,21 +3,21 @@ from __future__ import annotations
 
 import os
 import sys
-from pathlib import Path
 
 import pytest
 import yaml
 
-_REPO_ROOT = Path(__file__).resolve().parents[3]
-_BACKEND_ROOT = _REPO_ROOT / "backend"
+from .repo_paths import BACKEND_ROOT, CONTRACT_PATH, missing_paths
 
-CONTRACT_PATH = _REPO_ROOT / "contracts" / "openapi" / "core-api.yaml"
-LIVE_DUMP_PATH = _REPO_ROOT / "contracts" / "openapi" / "_generated" / "core-api.live.yaml"
+_BACKEND_ROOT = BACKEND_ROOT
 
 
 @pytest.fixture(scope="session")
 def committed_contract() -> dict:
-    """Load the committed OpenAPI contract."""
+    """Load the committed OpenAPI contract (skips when only the backend is present)."""
+    missing = missing_paths(CONTRACT_PATH)
+    if missing or CONTRACT_PATH is None:
+        pytest.skip(f"Core contract is not checked out next to the backend; missing: {', '.join(missing)}")
     with open(CONTRACT_PATH, encoding="utf-8") as f:
         return yaml.safe_load(f) or {}
 

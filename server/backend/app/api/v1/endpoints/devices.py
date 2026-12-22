@@ -422,13 +422,18 @@ async def ingest_health_data(
             "health_connect", "partial" if result.errors else "ok"
         )
         envelope = HealthIngestResponse(data=result)
-        await idem_svc.store(
-            redis,
-            scoped_key,
-            idem_scope,
-            envelope.model_dump(mode="json"),
-            user_id=current_user.id,
-        )
+        if result.errors:
+            # A partial failure must not be replayed: the client retries the
+            # same body, and the version-wins upsert makes that retry safe.
+            await idem_svc.release(redis, scoped_key, idem_scope, user_id=current_user.id)
+        else:
+            await idem_svc.store(
+                redis,
+                scoped_key,
+                idem_scope,
+                envelope.model_dump(mode="json"),
+                user_id=current_user.id,
+            )
         return envelope
     except ApiException:
         raise

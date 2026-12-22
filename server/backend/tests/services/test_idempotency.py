@@ -10,6 +10,7 @@ from app.services.idempotency import (
     IdempotencyOutcome,
     PENDING_SENTINEL,
     acquire_or_wait,
+    fingerprint_payload,
     replay,
     store,
     try_acquire,
@@ -181,3 +182,74 @@ def test_build_scoped_ingest_key_differs_by_body():
     k1 = build_scoped_ingest_key(user, device, b'{"records":[]}')
     k2 = build_scoped_ingest_key(user, device, b'{"records":[{"external_id":"x"}]}')
     assert k1 != k2
+
+
+@pytest.mark.asyncio
+async def test_acquire_or_wait_replays_same_fingerprint():
+    redis = _FakeRedis()
+    user_id = uuid.uuid4()
+    envelope = {"data": {"id": "abc"}}
+    fp = fingerprint_payload({"name": "Pho", "logged_at": "2026-05-28T06:30:00+00:00"})
+    await store(redis, "key-1", "meals.create", envelope, user_id=user_id, fingerprint=fp)
+
+    same_body_reordered = fingerprint_payload({"logged_at": "2026-05-28T06:30:00+00:00", "name": "Pho"})
+    result = await acquire_or_wait(
+        redis, "key-1", "meals.create", user_id=user_id, fingerprint=same_body_reordered
+    )
+
+    assert result.outcome is IdempotencyOutcome.REPLAY
+    assert result.payload == envelope
+    assert await replay(redis, "key-1", "meals.create", user_id=user_id) == envelope
+
+
+@pytest.mark.asyncio
+async def test_acquire_or_wait_rejects_key_reused_with_different_fingerprint():
+    redis = _FakeRedis()
+    user_id = uuid.uuid4()
+    await store(
+        redis,
+        "key-1",
+        "meals.create",
+        {"data": {"id": "abc"}},
+        user_id=user_id,
+        fingerprint=fingerprint_payload({"name": "Pho"}),
+    )
+
+    result = await acquire_or_wait(
+        redis, "key-1", "meals.create", user_id=user_id, fingerprint=fingerprint_payload({"name": "Bun bo"})
+    )
+
+    assert result.outcome is IdempotencyOutcome.MISMATCH
+    assert result.payload is None
+
+
+@pytest.mark.asyncio
+async def test_acquire_or_wait_detects_mismatch_after_waiting_on_peer():
+    redis = _FakeRedis()
+    user_id = uuid.uuid4()
+    assert await try_acquire(redis, "key-1", "meals.create", user_id=user_id)
+
+    async def _peer_finishes():
+        await asyncio.sleep(0.02)
+        await store(
+            redis,
+            "key-1",
+            "meals.create",
+            {"data": {"id": "abc"}},
+            user_id=user_id,
+            fingerprint=fingerprint_payload({"name": "Pho"}),
+        )
+
+    peer = asyncio.create_task(_peer_finishes())
+    result = await acquire_or_wait(
+        redis,
+        "key-1",
+        "meals.create",
+        user_id=user_id,
+        fingerprint=fingerprint_payload({"name": "Bun bo"}),
+        wait_s=1.0,
+        poll_interval_s=0.01,
+    )
+    await peer
+
+    assert result.outcome is IdempotencyOutcome.MISMATCH

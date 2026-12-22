@@ -5,7 +5,7 @@ import uuid
 from enum import Enum
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import Boolean, CheckConstraint, Date, DateTime, Enum as SAEnum, Float, ForeignKey, Index, Integer, String, Text, Time, UniqueConstraint, func, text
+from sqlalchemy import BigInteger, Boolean, CheckConstraint, Date, DateTime, Enum as SAEnum, Float, ForeignKey, Index, Integer, String, Text, Time, UniqueConstraint, func, text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -584,7 +584,9 @@ class HealthMetric(Base):
     # `clientRecordVersion` / `lastModifiedTime` epoch ms — the upsert
     # only overwrites when the incoming version is strictly higher.
     external_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
-    external_version: Mapped[int | None] = mapped_column(nullable=True)
+    # BigInteger: epoch-ms values overflow int32, and asyncpg encodes
+    # parameters by the mapped type, not the column's DDL type.
+    external_version: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     device_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("connected_devices.id", ondelete="SET NULL"),

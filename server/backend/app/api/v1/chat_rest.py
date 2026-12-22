@@ -54,6 +54,13 @@ def _err(status_code: int, code: str, msg: str) -> HTTPException:
     )
 
 
+def _chat_service_error(exc: Exception) -> HTTPException:
+    """Membership and permission failures are 403; other chat validation errors stay 400."""
+    if isinstance(exc, (PermissionError, chat_svc.ChatNotMemberError)):
+        return _err(403, "CHAT_FORBIDDEN", str(exc))
+    return _err(400, "CHAT_ERROR", str(exc))
+
+
 async def _notify_conversation(
     conversation_id: uuid.UUID,
     event: str,
@@ -89,7 +96,7 @@ async def create_direct_conversation(
     try:
         conv = await chat_svc.create_direct_conversation(db, current_user.id, body.target_user_id)
     except ValueError as exc:
-        raise _err(400, "CHAT_ERROR", str(exc))
+        raise _chat_service_error(exc)
     dto = await chat_svc._build_conversation_dto(db, conv, current_user.id)
     await db.commit()
 
@@ -164,7 +171,7 @@ async def accept_conversation(
     try:
         await chat_svc.accept_conversation(db, conversation_id, current_user.id)
     except ValueError as exc:
-        raise _err(400, "CHAT_ERROR", str(exc))
+        raise _chat_service_error(exc)
     await db.commit()
 
 
@@ -180,10 +187,8 @@ async def reject_conversation(
 ) -> None:
     try:
         await chat_svc.reject_conversation(db, conversation_id, current_user.id)
-    except PermissionError as exc:
-        raise _err(403, "CHAT_FORBIDDEN", str(exc))
-    except ValueError as exc:
-        raise _err(400, "CHAT_ERROR", str(exc))
+    except (PermissionError, ValueError) as exc:
+        raise _chat_service_error(exc)
     await db.commit()
 
 
@@ -232,10 +237,8 @@ async def send_message(
             reply_to_id=body.reply_to_id,
             attachments=body.attachments,
         )
-    except PermissionError as exc:
-        raise _err(403, "CHAT_FORBIDDEN", str(exc))
-    except ValueError as exc:
-        raise _err(400, "CHAT_ERROR", str(exc))
+    except (PermissionError, ValueError) as exc:
+        raise _chat_service_error(exc)
 
     await db.commit()
     await _notify_conversation(
@@ -260,10 +263,8 @@ async def edit_message(
         msg = await chat_svc.edit_message(
             db, message_id, conversation_id, current_user.id, body.content
         )
-    except PermissionError as exc:
-        raise _err(403, "CHAT_FORBIDDEN", str(exc))
-    except ValueError as exc:
-        raise _err(400, "CHAT_ERROR", str(exc))
+    except (PermissionError, ValueError) as exc:
+        raise _chat_service_error(exc)
 
     await db.commit()
     await _notify_conversation(
@@ -288,10 +289,8 @@ async def recall_message(
         msg = await chat_svc.recall_message(
             db, message_id, conversation_id, current_user.id, for_everyone
         )
-    except PermissionError as exc:
-        raise _err(403, "CHAT_FORBIDDEN", str(exc))
-    except ValueError as exc:
-        raise _err(400, "CHAT_ERROR", str(exc))
+    except (PermissionError, ValueError) as exc:
+        raise _chat_service_error(exc)
 
     await db.commit()
     await _notify_conversation(
@@ -341,10 +340,8 @@ async def mark_read(
         await chat_svc.mark_conversation_read(
             db, conversation_id, current_user.id, body.last_read_message_id
         )
-    except PermissionError as exc:
-        raise _err(403, "CHAT_FORBIDDEN", str(exc))
-    except ValueError as exc:
-        raise _err(400, "CHAT_ERROR", str(exc))
+    except (PermissionError, ValueError) as exc:
+        raise _chat_service_error(exc)
     await db.commit()
     await _notify_conversation(
         conversation_id,
@@ -431,7 +428,7 @@ async def update_conversation_settings(
             theme_id=body.theme_id,
         )
     except ValueError as exc:
-        raise _err(400, "CHAT_ERROR", str(exc))
+        raise _chat_service_error(exc)
     await db.commit()
 
 
