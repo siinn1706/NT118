@@ -25,6 +25,7 @@ import vn.uit.healthos.core.network.ApiError
 import vn.uit.healthos.core.network.ApiResult
 import vn.uit.healthos.core.network.AuthTokenDto
 import vn.uit.healthos.core.network.DataEnvelope
+import vn.uit.healthos.core.network.SessionReplacement
 import vn.uit.healthos.R
 import vn.uit.healthos.core.ui.UiText
 
@@ -400,6 +401,24 @@ class AuthViewModelTest {
         assertNull(vm.state.value.restoreTicket)
     }
 
+    @Test
+    fun resettingAPendingDeletionAccountPointsToTheNewPassword() = runTest {
+        val vm = AuthViewModel(FakeAuthRepository(resetPasswordResult = ApiResult.Failure(pendingDeletion("ticket-1"))))
+        vm.onResetEmailChange("user@example.com")
+        vm.requestResetOtp()
+        advanceUntilIdle()
+        vm.onOtpCodeChange("123456")
+        vm.verifyOtp()
+        advanceUntilIdle()
+        vm.onResetNewPasswordChange("Strong!123")
+        vm.onResetConfirmPasswordChange("Strong!123")
+        vm.submitResetPassword()
+        advanceUntilIdle()
+
+        assertNull(vm.state.value.restoreTicket)
+        assertEquals(UiText.Res(R.string.error_account_pending_deletion_after_reset), vm.state.value.errorMessage)
+    }
+
     private fun TestScope.signInExpectingRestore(repo: FakeAuthRepository): AuthViewModel {
         val vm = AuthViewModel(repo)
         vm.onIdentifierChange("alice@example.com")
@@ -432,8 +451,10 @@ class AuthViewModelTest {
             override suspend fun verifyOtp(body: VerifyOtpBody): DataEnvelope<JsonElement> = DataEnvelope(tokenElement)
             override suspend fun resetPassword(body: ResetPasswordBody): DataEnvelope<JsonElement> =
                 DataEnvelope(tokenElement)
-            override suspend fun changePassword(body: ChangePasswordBody): DataEnvelope<AuthTokenDto> =
-                DataEnvelope(token)
+            override suspend fun changePassword(
+                body: ChangePasswordBody,
+                tag: SessionReplacement,
+            ): DataEnvelope<AuthTokenDto> = DataEnvelope(token)
             override suspend fun restoreAccount(bearer: String): DataEnvelope<JsonElement> = DataEnvelope(tokenElement)
             override suspend fun logout(body: LogoutBody): DataEnvelope<JsonElement> = DataEnvelope(tokenElement)
             override suspend fun checkEmail(email: String): AvailabilityDto = AvailabilityDto(true)

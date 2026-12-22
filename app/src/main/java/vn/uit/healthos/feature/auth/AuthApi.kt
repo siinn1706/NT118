@@ -14,8 +14,10 @@ import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.POST
 import retrofit2.http.Query
+import retrofit2.http.Tag
 import vn.uit.healthos.core.network.AuthTokenDto
 import vn.uit.healthos.core.network.DataEnvelope
+import vn.uit.healthos.core.network.SessionReplacement
 import javax.inject.Singleton
 
 @Serializable
@@ -116,7 +118,10 @@ interface AuthApi {
 
     /** Returns a fresh token pair for this device; every other session is signed out. */
     @POST("v1/auth/change-password")
-    suspend fun changePassword(@Body body: ChangePasswordBody): DataEnvelope<AuthTokenDto>
+    suspend fun changePassword(
+        @Body body: ChangePasswordBody,
+        @Tag tag: SessionReplacement,
+    ): DataEnvelope<AuthTokenDto>
 
     /** Cancels a pending deletion. [bearer] carries the single-use restore ticket from the refused sign-in. */
     @POST("v1/users/me/restore")

@@ -65,6 +65,7 @@ class TokenAuthenticatorTest {
     private lateinit var store: InMemoryTokenStore
     private lateinit var events: SessionEvents
     private lateinit var client: OkHttpClient
+    private lateinit var authenticator: TokenAuthenticator
 
     @Before
     fun setUp() {
@@ -99,9 +100,10 @@ class TokenAuthenticatorTest {
             .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
             .build()
             .create(TokenRefreshApi::class.java)
+        authenticator = TokenAuthenticator(store, refreshApi, events, replacementWaitMillis = 2_000)
         client = OkHttpClient.Builder()
             .addInterceptor(AuthInterceptor(store))
-            .authenticator(TokenAuthenticator(store, refreshApi, events))
+            .authenticator(authenticator)
             .build()
     }
 
@@ -136,6 +138,55 @@ class TokenAuthenticatorTest {
 
         assertEquals(401, code)
         assertNull(store.current())
+    }
+
+    @Test
+    fun `401 while the session is being replaced waits for the new tokens`() {
+        refreshStatus = 401
+        val pool = Executors.newSingleThreadExecutor()
+        val code = kotlinx.coroutines.runBlocking {
+            val request = authenticator.replacingSession {
+                val pending = pool.submit<Int> {
+                    client.newCall(Request.Builder().url(server.url("/v1/data")).build()).execute().use { it.code }
+                }
+                kotlinx.coroutines.delay(500)
+                store.save(SessionTokens("new", "r2", "u1"))
+                pending
+            }
+            request.get(10, TimeUnit.SECONDS)
+        }
+        pool.shutdown()
+
+        assertEquals(200, code)
+        assertEquals(0, refreshCalls.get())
+        assertEquals("new", store.current()?.accessToken)
+    }
+
+    @Test
+    fun `a replacement that takes too long fails the request but keeps the session`() {
+        refreshStatus = 401
+        val code = kotlinx.coroutines.runBlocking {
+            authenticator.replacingSession {
+                client.newCall(Request.Builder().url(server.url("/v1/data")).build()).execute().use { it.code }
+            }
+        }
+
+        assertEquals(401, code)
+        assertEquals(0, refreshCalls.get())
+        assertEquals("old", store.current()?.accessToken)
+    }
+
+    @Test
+    fun `the replacing call itself can refresh an expired access token`() {
+        val request = Request.Builder().url(server.url("/v1/data"))
+            .tag(SessionReplacement::class.java, SessionReplacement)
+            .build()
+        val code = kotlinx.coroutines.runBlocking {
+            authenticator.replacingSession { client.newCall(request).execute().use { it.code } }
+        }
+
+        assertEquals(200, code)
+        assertEquals(1, refreshCalls.get())
     }
 
     @Test
