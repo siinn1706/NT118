@@ -7,13 +7,14 @@ Runs daily at 03:00 UTC. For every user with `purge_at <= now()` and
   2. Cascade-delete the user row (FKs on owned tables drop cascade-deletes
      of meals, vitals, reminders, appointments, conversations, etc.).
   3. Insert a final `account_purged` audit log with no `user_id` (anonymous).
+  4. Delete the user's stored files, once all of the above is committed.
 """
 from __future__ import annotations
 
 import datetime
 import hashlib
 import logging
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from urllib.parse import urlparse
 
 from app.adapters.database import get_sync_db_context
@@ -29,6 +30,7 @@ from app.models.core import (
     ReportExportRequest,
     User,
 )
+from app.models.rbac import UserRole
 from app.tasks import celery_app
 
 logger = logging.getLogger(__name__)
@@ -71,18 +73,17 @@ def _meal_image_to_bucket_key(image_url: str) -> tuple[str, str] | None:
         return None
 
 
-def _purge_user_blobs(db, user_id) -> int:
+def _collect_user_blobs(db, user_id) -> list[tuple[str, str]]:
     """B7 review P1-3 — enumerate owned MinIO objects before the FK cascade.
 
     The FK cascade removes rows but not the underlying bytes — leaving PHI
-    in object storage indefinitely. We delete in this order:
+    in object storage indefinitely. The caller deletes them once the row removal is committed:
       1. prescription and generic appointment assets
       2. meal photos (parsed from `Meal.image_url`)
       3. data export tarballs (`data_export_requests.bucket/key`)
       4. PDF report blobs (`report_export_requests.bucket/key`)
-    Returns total objects deleted.
     """
-    deleted = 0
+    blobs: list[tuple[str, str]] = []
 
     # 1. Prescription assets — join via appointments to the user.
     from app.models.core import Appointment  # local import avoids cycle on module load
@@ -92,8 +93,7 @@ def _purge_user_blobs(db, user_id) -> int:
         .where(Appointment.user_id == user_id)
     ).all()
     for bucket, key in asset_rows:
-        if _safe_delete(bucket, key):
-            deleted += 1
+        blobs.append((bucket, key))
 
     generic_asset_rows = db.execute(
         select(AppointmentAsset.bucket, AppointmentAsset.key)
@@ -101,8 +101,7 @@ def _purge_user_blobs(db, user_id) -> int:
         .where(Appointment.user_id == user_id)
     ).all()
     for bucket, key in generic_asset_rows:
-        if _safe_delete(bucket, key):
-            deleted += 1
+        blobs.append((bucket, key))
 
     # 2. Meal photos.
     meal_rows = db.execute(
@@ -110,8 +109,8 @@ def _purge_user_blobs(db, user_id) -> int:
     ).all()
     for (image_url,) in meal_rows:
         bk = _meal_image_to_bucket_key(image_url)
-        if bk and _safe_delete(*bk):
-            deleted += 1
+        if bk:
+            blobs.append(bk)
 
     # 3. Data export tarballs (any status, even unexpired).
     export_rows = db.execute(
@@ -121,8 +120,7 @@ def _purge_user_blobs(db, user_id) -> int:
         )
     ).all()
     for bucket, key in export_rows:
-        if _safe_delete(bucket, key):
-            deleted += 1
+        blobs.append((bucket, key))
 
     # 4. PDF report blobs.
     pdf_rows = db.execute(
@@ -132,10 +130,9 @@ def _purge_user_blobs(db, user_id) -> int:
         )
     ).all()
     for bucket, key in pdf_rows:
-        if _safe_delete(bucket, key):
-            deleted += 1
+        blobs.append((bucket, key))
 
-    return deleted
+    return [(bucket, key) for bucket, key in blobs if bucket and key]
 
 
 def _anonymize_audit_logs(db, user: User) -> str:
@@ -164,44 +161,56 @@ def purge_expired_accounts() -> dict:
     blobs_deleted = 0
     now = datetime.datetime.now(datetime.timezone.utc)
     with get_sync_db_context() as db:
-        users = db.execute(
-            select(User).where(
+        user_ids = db.execute(
+            select(User.id).where(
                 User.deleted_at.isnot(None),
                 User.purge_at <= now,
             )
         ).scalars().all()
-        for user in users:
+        for user_id in user_ids:
             try:
-                # A savepoint per user: a failure rolls back this user only, never the users purged
-                # earlier in the same run, whose blobs are already gone.
-                with db.begin_nested():
-                    user_blobs = _purge_user_blobs(db, user.id)
-                    blobs_deleted += user_blobs
-                    email_hash = _anonymize_audit_logs(db, user)
+                # Locked and checked again: the account may have been restored since the list was read.
+                user = db.execute(
+                    select(User)
+                    .where(User.id == user_id, User.deleted_at.isnot(None), User.purge_at <= now)
+                    .with_for_update()
+                ).scalar_one_or_none()
+                if user is None:
+                    db.rollback()
+                    continue
+                user_blobs = _collect_user_blobs(db, user_id)
+                email_hash = _anonymize_audit_logs(db, user)
 
-                    # Final audit row — no user_id, just the hash.
-                    final_log = AuditLog(
-                        user_id=None,
-                        event_type=AuditEventTypeEnum.ACCOUNT_PURGED,
-                        details={
-                            "email_hash": email_hash,
-                            "purged_at": now.isoformat(),
-                            "blobs_deleted": user_blobs,
-                        },
-                    )
-                    db.add(final_log)
+                # Final audit row — no user_id, just the hash.
+                final_log = AuditLog(
+                    user_id=None,
+                    event_type=AuditEventTypeEnum.ACCOUNT_PURGED,
+                    details={
+                        "email_hash": email_hash,
+                        "purged_at": now.isoformat(),
+                        "blobs_to_delete": len(user_blobs),
+                    },
+                )
+                db.add(final_log)
 
-                    # Hard delete; FK cascades take care of owned table rows.
-                    db.delete(user)
-                    db.flush()
-                purged += 1
-                record_account_purge("purged")
+                # Role grants restrict the user's deletion instead of cascading.
+                db.execute(delete(UserRole).where(UserRole.user_id == user_id))
+                # Hard delete; FK cascades take care of owned table rows.
+                db.delete(user)
+                # One commit per user: a failure rolls back this user only.
+                db.commit()
             except Exception:  # noqa: BLE001
-                logger.exception("Failed to purge user %s", user.id)
+                db.rollback()
+                logger.exception("Failed to purge user %s", user_id)
                 skipped += 1
                 record_account_purge("skipped")
-    # We don't have per-user byte totals from `_purge_user_blobs` (it returns
-    # object counts, not sizes), but the daily janitor records bytes precisely.
+                continue
+            purged += 1
+            record_account_purge("purged")
+            # Files cannot be rolled back, so they go only after the account is really gone.
+            blobs_deleted += sum(_safe_delete(bucket, key) for bucket, key in user_blobs)
+    # We don't have per-user byte totals from `_collect_user_blobs` (it returns
+    # object keys, not sizes), but the daily janitor records bytes precisely.
     # The counter here is just "blobs touched during purge" — useful for SLO.
     return {"purged": purged, "skipped": skipped, "blobs_deleted": blobs_deleted}
 

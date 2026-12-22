@@ -23,6 +23,12 @@ private val Context.appPreferencesDataStore: DataStore<Preferences> by preferenc
     name = "healthos_app_preferences",
 )
 
+/** Allowed daily step goals. */
+val STEP_GOAL_RANGE = 1_000..50_000
+
+/** Allowed daily water goals, in ml. */
+val WATER_GOAL_RANGE_ML = 500..6_000
+
 data class AppPreferences(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val dynamicColor: Boolean = false,
@@ -33,6 +39,10 @@ data class AppPreferences(
     val activityLevel: String? = null,
     val goalDirection: String? = null,
     val stepGoal: Int = 8_000,
+    /** The daily step goal the user set in Settings; it wins over the server's default target. */
+    val customStepGoal: Int? = null,
+    /** The daily water goal in ml the user set in Settings, replacing the weight-based one (hot days still add). */
+    val customWaterGoalMl: Int? = null,
     val accentPreset: AccentPreset = AccentPreset.Default,
     val backgroundStyle: BackgroundStyle = BackgroundStyle.Default,
     /** Opaque surfaces instead of see-through glass (in-app counterpart of iOS Reduce Transparency). */
@@ -65,6 +75,8 @@ class AppPreferencesRepository internal constructor(
             activityLevel = prefs[KEY_ACTIVITY_LEVEL],
             goalDirection = prefs[KEY_GOAL_DIRECTION],
             stepGoal = prefs[KEY_STEP_GOAL] ?: 8_000,
+            customStepGoal = prefs[KEY_STEP_GOAL],
+            customWaterGoalMl = prefs[KEY_WATER_GOAL_ML],
             accentPreset = AccentPreset.fromName(prefs[KEY_ACCENT_PRESET]),
             backgroundStyle = BackgroundStyle.fromName(prefs[KEY_BACKGROUND_STYLE]),
             reducedTransparency = prefs[KEY_REDUCED_TRANSPARENCY] ?: false,
@@ -143,8 +155,16 @@ class AppPreferencesRepository internal constructor(
         }
     }
 
-    suspend fun setStepGoal(goal: Int) {
-        dataStore.edit { it[KEY_STEP_GOAL] = goal.coerceIn(1_000, 50_000) }
+    /** Null goes back to the default goals (server step target, weight- and climate-based water). */
+    suspend fun setDailyGoals(stepGoal: Int?, waterGoalMl: Int?) {
+        dataStore.edit { prefs ->
+            if (stepGoal != null) prefs[KEY_STEP_GOAL] = stepGoal.coerceIn(STEP_GOAL_RANGE) else prefs.remove(KEY_STEP_GOAL)
+            if (waterGoalMl != null) {
+                prefs[KEY_WATER_GOAL_ML] = waterGoalMl.coerceIn(WATER_GOAL_RANGE_ML)
+            } else {
+                prefs.remove(KEY_WATER_GOAL_ML)
+            }
+        }
     }
 
     /**
@@ -178,6 +198,7 @@ class AppPreferencesRepository internal constructor(
             prefs.remove(KEY_DYNAMIC_COLOR)
             prefs.remove(KEY_REDUCED_TRANSPARENCY)
             prefs.remove(KEY_STEP_GOAL)
+            prefs.remove(KEY_WATER_GOAL_ML)
             prefs.remove(KEY_USE_PHONE_SLEEP)
             prefs.remove(KEY_COACH_NOTIFICATIONS)
             prefs.remove(KEY_CALENDAR_SIGNALS)
@@ -201,6 +222,7 @@ class AppPreferencesRepository internal constructor(
         val KEY_ACTIVITY_LEVEL = stringPreferencesKey("activity_level")
         val KEY_GOAL_DIRECTION = stringPreferencesKey("goal_direction")
         val KEY_STEP_GOAL = intPreferencesKey("step_goal")
+        val KEY_WATER_GOAL_ML = intPreferencesKey("water_goal_ml")
         val KEY_LOCAL_DATA_OWNER = stringPreferencesKey("local_data_owner")
         val KEY_ACCENT_PRESET = stringPreferencesKey("accent_preset")
         val KEY_BACKGROUND_STYLE = stringPreferencesKey("background_style")

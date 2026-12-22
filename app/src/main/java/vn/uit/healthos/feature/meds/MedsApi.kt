@@ -82,6 +82,21 @@ data class MedicationPlanCreateBody(
     val notes: String? = null,
 )
 
+/**
+ * Partial plan update. Null fields are left out of the request, so the server keeps them. Sending [doseTimes]
+ * replaces the reminders; doses already taken or skipped stay in the plan's history.
+ */
+@Serializable
+data class MedicationPlanUpdateBody(
+    val name: String? = null,
+    val strength: String? = null,
+    val form: String? = null,
+    val instructions: String? = null,
+    @SerialName("end_date") val endDate: String? = null,
+    @SerialName("dose_times") val doseTimes: List<String>? = null,
+    val notes: String? = null,
+)
+
 @Serializable
 data class MedicationRefillBody(
     @SerialName("supply_units") val supplyUnits: Int,
@@ -153,6 +168,12 @@ interface MedsApi {
 
     @GET("v1/medications/{planId}")
     suspend fun getPlanDetail(@Path("planId") planId: String): DataEnvelope<MedicationPlanDetailDto>
+
+    @PATCH("v1/medications/{planId}")
+    suspend fun updatePlan(
+        @Path("planId") planId: String,
+        @Body body: MedicationPlanUpdateBody,
+    ): DataEnvelope<MedicationPlanDto>
 
     @POST("v1/medications/{planId}/pause")
     suspend fun pausePlan(

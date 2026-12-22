@@ -6,12 +6,14 @@ import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import okhttp3.MultipartBody
 import retrofit2.Retrofit
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
+import retrofit2.http.HTTP
 import retrofit2.http.Multipart
 import retrofit2.http.PATCH
 import retrofit2.http.POST
@@ -100,6 +102,13 @@ data class HealthGoalDto(
     val deadline: String? = null,
 )
 
+/** Identity proof for `DELETE /users/me`: the account email typed again and the password. */
+@Serializable
+data class DeleteAccountBody(
+    @SerialName("confirmation_email") val confirmationEmail: String,
+    val password: String,
+)
+
 /** `appearance` block of the preferences API; the server merges it into what it already stores. */
 @Serializable
 data class AppearanceDto(
@@ -153,6 +162,10 @@ interface ProfileApi {
 
     @DELETE("v1/users/me/onboarding-draft")
     suspend fun deleteOnboardingDraft()
+
+    /** Schedules the account for deletion; it can be restored by signing in within 30 days. */
+    @HTTP(method = "DELETE", path = "v1/users/me", hasBody = true)
+    suspend fun deleteAccount(@Body body: DeleteAccountBody): DataEnvelope<JsonElement>
 
     @GET("v1/health-goals")
     suspend fun getHealthGoal(): NullableDataEnvelope<HealthGoalDto>

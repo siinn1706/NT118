@@ -29,7 +29,7 @@ import re
 import uuid
 from typing import Iterable, Optional
 
-from sqlalchemy import and_, delete, func, select, update
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.core import (
@@ -58,7 +58,7 @@ from app.schemas.medications import (
 )
 from app.schemas.reminders import ReminderCreateBody
 from app.services import reminders as reminder_svc
-from app.services.reminder_recurrence import DEFAULT_TZID, reminder_today_window
+from app.services.reminder_recurrence import DEFAULT_TZID, _resolve_tz, reminder_today_window
 
 logger = logging.getLogger(__name__)
 
@@ -240,12 +240,18 @@ async def _load_plan_reminders(  # idor-ok: private helper — plan ownership ve
     db: AsyncSession,
     plan_id: uuid.UUID,
 ) -> list[Reminder]:
+    # `done` reminders are finished for good: replaced by a schedule edit, archived, or a `once` dose already
+    # taken. They stay linked to the plan so dose history and adherence keep their occurrences.
     result = await db.execute(
         select(Reminder)
-        .where(Reminder.medication_plan_id == plan_id)
+        .where(Reminder.medication_plan_id == plan_id, Reminder.done.is_(False))
         .order_by(Reminder.remind_time.asc(), Reminder.created_at.asc())
     )
     return list(result.scalars().all())
+
+
+def _reminder_time(reminder: Reminder) -> str:
+    return reminder.remind_time[:5]
 
 
 async def _create_dose_reminders(
@@ -256,13 +262,16 @@ async def _create_dose_reminders(
     repeat: str,
     weekday_mask: Optional[int],
     day_of_month: Optional[int],
+    future_only: bool,
+    start_dates: Optional[dict[str, datetime.date]] = None,
 ) -> list[Reminder]:
     """Spawn child reminders within the same transaction as `plan`.
 
     Each reminder is created via the existing `reminder_svc.create_reminder`
     helper so the recurrence + initial occurrence materialization all happens
     through the production-tested path. We then back-fill the FK after each
-    create to associate the reminder with this plan.
+    create to associate the reminder with this plan. `start_dates` overrides
+    the plan's start date for single dose times.
     """
     out: list[Reminder] = []
     for time in dose_times:
@@ -277,10 +286,11 @@ async def _create_dose_reminders(
                 tzid=plan.tzid,
                 weekday_mask=weekday_mask,
                 day_of_month=day_of_month,
-                start_date=plan.start_date,
+                start_date=(start_dates or {}).get(time, plan.start_date),
                 end_date=plan.end_date,
                 note=plan.instructions,
             ),
+            future_only=future_only,
         )
         # `create_reminder` returned a DTO; re-load the ORM row to mutate the FK.
         orm_row = (
@@ -292,33 +302,80 @@ async def _create_dose_reminders(
     return out
 
 
-async def _cancel_pending_occurrences_for_reminders(
+async def _times_already_settled_today(
+    db: AsyncSession,
+    retired: list[Reminder],
+    added_times: list[str],
+    today: datetime.date,
+) -> set[str]:
+    """Pick the added dose times that replace a dose the user already took or skipped today.
+
+    Reminding for those today would ask for the same dose twice. Each settled reminder claims the closest added
+    time, so a time added on top of the replacements still starts today. A retired reminder that itself was only
+    going to start later stands for a dose settled earlier today, so moving a time twice keeps the delay.
+    """
+    if not retired or not added_times:
+        return set()
+    rows = await db.execute(
+        select(ReminderOccurrence.reminder_id, ReminderOccurrence.scheduled_at).where(
+            ReminderOccurrence.reminder_id.in_([rem.id for rem in retired]),
+            ReminderOccurrence.status.in_(
+                [ReminderOccurrenceStatusEnum.DONE.value, ReminderOccurrenceStatusEnum.SKIPPED.value]
+            ),
+        )
+    )
+    tz_by_id = {rem.id: _resolve_tz(rem.tzid) for rem in retired}
+    acted = {rem_id for rem_id, at in rows.all() if at.astimezone(tz_by_id[rem_id]).date() == today}
+
+    def minutes(time: str) -> int:
+        return int(time[:2]) * 60 + int(time[3:5])
+
+    free = list(added_times)
+    settled: set[str] = set()
+    for rem in sorted(retired, key=_reminder_time):
+        if rem.id not in acted and not (rem.start_date and rem.start_date > today):
+            continue
+        if not free:
+            break
+        closest = min(free, key=lambda time: abs(minutes(time) - minutes(_reminder_time(rem))))
+        free.remove(closest)
+        settled.add(closest)
+    return settled
+
+
+async def _stop_open_occurrences_for_reminders(
     db: AsyncSession,
     reminder_ids: list[uuid.UUID],
-) -> int:
-    """When pausing/archiving a plan: cancel any pending/snoozed occurrences
-    so the firing tick doesn't deliver a notification for a med the user
-    explicitly stopped.
+) -> None:
+    """When a plan is paused or archived, or a dose time is dropped: close every
+    open occurrence so the firing tick doesn't deliver a notification for a med
+    the user explicitly stopped.
 
-    Uses the `CANCELLED` status (review M5) instead of `SKIPPED` so the
-    adherence aggregator can distinguish system-cancellation from
-    user-skipping — pausing for a flu must not depress the user's adherence
-    percent, but skipping a dose because they forgot to bring meds to work
-    must.
+    * Upcoming doses become `CANCELLED` (review M5), not `SKIPPED`: adherence
+      ignores them, because the user never had a chance to take them.
+    * Doses that were already due become `MISSED`: overdue `pending` rows, and
+      `snoozed` rows even when the snooze ends later, since snoozing moves
+      `scheduled_at` past the time the dose was due. They stay in history and
+      adherence, and a later resume cannot fire them late.
     """
     if not reminder_ids:
-        return 0
+        return
     now = datetime.datetime.now(datetime.timezone.utc)
-    res = await db.execute(
+    pending = ReminderOccurrence.status == ReminderOccurrenceStatusEnum.PENDING.value
+    snoozed = ReminderOccurrence.status == ReminderOccurrenceStatusEnum.SNOOZED.value
+    await db.execute(
         update(ReminderOccurrence)
         .where(
             ReminderOccurrence.reminder_id.in_(reminder_ids),
-            ReminderOccurrence.status.in_(
-                [
-                    ReminderOccurrenceStatusEnum.PENDING.value,
-                    ReminderOccurrenceStatusEnum.SNOOZED.value,
-                ]
-            ),
+            or_(snoozed, and_(pending, ReminderOccurrence.scheduled_at < now)),
+        )
+        .values(status=ReminderOccurrenceStatusEnum.MISSED.value)
+    )
+    await db.execute(
+        update(ReminderOccurrence)
+        .where(
+            ReminderOccurrence.reminder_id.in_(reminder_ids),
+            pending,
         )
         .values(
             status=ReminderOccurrenceStatusEnum.CANCELLED.value,
@@ -327,7 +384,6 @@ async def _cancel_pending_occurrences_for_reminders(
             skipped_at=now,
         )
     )
-    return int(res.rowcount or 0)
 
 
 async def _restore_future_cancelled_occurrences_for_reminders(
@@ -409,7 +465,9 @@ async def list_plans(
     plan_ids = [r.id for r in rows]
     rem_rows = (
         await db.execute(
-            select(Reminder).where(Reminder.medication_plan_id.in_(plan_ids))
+            select(Reminder).where(
+                Reminder.medication_plan_id.in_(plan_ids), Reminder.done.is_(False)
+            )
         )
     ).scalars().all()
     by_plan: dict[uuid.UUID, list[Reminder]] = {pid: [] for pid in plan_ids}
@@ -489,6 +547,8 @@ async def create_plan(
         repeat=body.repeat,
         weekday_mask=body.weekday_mask,
         day_of_month=body.day_of_month,
+        # A `once` dose has a single slot, so it stays available even when its time has just passed.
+        future_only=body.repeat != ReminderRepeatEnum.ONCE.value,
     )
 
     await _refresh_refill_projection(db, plan)
@@ -503,7 +563,8 @@ async def update_plan(
     body: MedicationPlanUpdateBody,
 ) -> Optional[MedicationPlanDTO]:
     """Update metadata; if `dose_times`/`repeat`/`weekday_mask`/`day_of_month`
-    is set, replace child reminders.
+    is set, reschedule: unchanged dose times keep their reminder, dropped ones
+    are retired and new ones are created from now on.
     """
     plan = await _load_plan(db, user_id, plan_id)
     if plan is None:
@@ -515,6 +576,9 @@ async def update_plan(
         or body.weekday_mask is not None
         or body.day_of_month is not None
     )
+
+    previous_tzid = plan.tzid
+    previous_start_date = plan.start_date
 
     # Update metadata.
     for field in (
@@ -538,41 +602,81 @@ async def update_plan(
     if plan.start_date and plan.end_date and plan.end_date < plan.start_date:
         raise ValueError("end_date must be on or after start_date")
 
-    if schedule_changed:
-        existing = await _load_plan_reminders(db, plan_id)
-        rem_ids = [r.id for r in existing]
-        await _cancel_pending_occurrences_for_reminders(db, rem_ids)
-        # Hard-delete the existing reminder rows so the new schedule is clean.
-        # CASCADE on `reminder_occurrences` removes finished history too —
-        # acceptable trade-off for a schedule rebuild (UI surfaces this).
-        if rem_ids:
-            await db.execute(delete(Reminder).where(Reminder.id.in_(rem_ids)))
-        # Re-create with the new schedule, falling back to existing values
-        # for any field the body didn't override.
-        existing_times = sorted({r.remind_time for r in existing}) or ["08:00"]
-        existing_repeat = (
-            existing[0].repeat.value if existing else "daily"
-        )
-        new_times = body.dose_times or existing_times
-        new_repeat = body.repeat or existing_repeat
+    existing = await _load_plan_reminders(db, plan_id)
+    kept = existing
+    if schedule_changed or plan.tzid != previous_tzid:
+        # Fall back to existing values for any field the body didn't override.
+        first = existing[0] if existing else None
+        new_times = body.dose_times or sorted({_reminder_time(r) for r in existing}) or ["08:00"]
+        new_repeat = body.repeat or (first.repeat.value if first else "daily")
         new_weekday_mask = (
-            body.weekday_mask
-            if body.weekday_mask is not None
-            else (existing[0].weekday_mask if existing else None)
+            body.weekday_mask if body.weekday_mask is not None else (first.weekday_mask if first else None)
         )
         new_day_of_month = (
-            body.day_of_month
-            if body.day_of_month is not None
-            else (existing[0].day_of_month if existing else None)
+            body.day_of_month if body.day_of_month is not None else (first.day_of_month if first else None)
         )
-        await _create_dose_reminders(
+
+        # A dose time that stays keeps its reminder, and with it the doses already taken today. Replacing it
+        # would create a second, still open dose for the same slot.
+        by_time: dict[str, Reminder] = {}
+        for rem in existing:
+            if (rem.tzid or DEFAULT_TZID) == plan.tzid:
+                by_time.setdefault(_reminder_time(rem), rem)
+        kept = [by_time[time] for time in new_times if time in by_time]
+        for rem in kept:
+            rem.repeat = ReminderRepeatEnum(new_repeat)
+            rem.weekday_mask = new_weekday_mask
+            rem.day_of_month = new_day_of_month
+
+        # Retire the dropped reminders instead of deleting them: their doses stay in the plan's history and
+        # adherence. `done` keeps them out of the schedule and out of resume.
+        kept_ids = {rem.id for rem in kept}
+        retired = [rem for rem in existing if rem.id not in kept_ids]
+        added_times = [time for time in new_times if time not in by_time]
+        today = datetime.datetime.now(_resolve_tz(plan.tzid)).date()
+        settled_times: set[str] = set()
+        if plan.start_date is None or plan.start_date <= today:
+            settled_times = await _times_already_settled_today(db, retired, added_times, today)
+        if settled_times and new_repeat == ReminderRepeatEnum.MONTHLY.value and new_day_of_month is None:
+            # Without an explicit day the rule follows the start date, which is about to move by a day.
+            new_day_of_month = (plan.start_date or today).day
+        await _stop_open_occurrences_for_reminders(db, [rem.id for rem in retired])
+        for rem in retired:
+            rem.is_active = False
+            rem.done = True
+            rem.next_occurrence_at = None
+        await db.flush()
+
+        new_reminders = await _create_dose_reminders(
             db,
             plan,
-            dose_times=new_times,
+            dose_times=added_times,
             repeat=new_repeat,
             weekday_mask=new_weekday_mask,
             day_of_month=new_day_of_month,
+            future_only=True,
+            start_dates={time: today + datetime.timedelta(days=1) for time in settled_times},
         )
+        if plan.status != "active" and new_reminders:
+            # A paused plan keeps its new schedule silent until it is resumed, exactly like `pause_plan` does.
+            new_ids = [r.id for r in new_reminders]
+            await db.execute(
+                update(Reminder)
+                .where(Reminder.id.in_(new_ids))
+                .values(is_active=False, next_occurrence_at=None)
+            )
+            await _stop_open_occurrences_for_reminders(db, new_ids)
+
+    # Name, instructions and dates live on the reminders too: they drive the notification and the end of the course.
+    for rem in kept:
+        rem.title = plan.name
+        rem.note = plan.instructions
+        # A start date of its own means this time replaced a dose settled that day; a later edit must not undo it.
+        own_start = rem.start_date if rem.start_date != previous_start_date else None
+        rem.start_date = max(filter(None, (own_start, plan.start_date)), default=None)
+        rem.end_date = plan.end_date
+        await db.flush()
+        await reminder_svc.resync_future_occurrences(db, rem)
 
     await _refresh_refill_projection(db, plan)
     await db.flush()
@@ -614,7 +718,7 @@ async def pause_plan(
             .where(Reminder.id.in_(rem_ids))
             .values(is_active=False, next_occurrence_at=None)
         )
-        await _cancel_pending_occurrences_for_reminders(db, rem_ids)
+        await _stop_open_occurrences_for_reminders(db, rem_ids)
     await db.flush()
     rems_after = await _load_plan_reminders(db, plan_id)
     return _to_dto(plan, rems_after)
@@ -643,7 +747,7 @@ async def resume_plan(
     await _restore_future_cancelled_occurrences_for_reminders(db, rem_ids)
     # Re-materialize occurrence rows for the next horizon.
     for r in rems:
-        await reminder_svc.materialize_for_reminder(db, r)
+        await reminder_svc.materialize_for_reminder(db, r, future_only=True)
     await db.flush()
     rems_after = await _load_plan_reminders(db, plan_id)
     return _to_dto(plan, rems_after)
@@ -666,7 +770,7 @@ async def archive_plan(
             .where(Reminder.id.in_(rem_ids))
             .values(is_active=False, done=True, next_occurrence_at=None)
         )
-        await _cancel_pending_occurrences_for_reminders(db, rem_ids)
+        await _stop_open_occurrences_for_reminders(db, rem_ids)
     await db.flush()
     return True
 
@@ -704,11 +808,10 @@ async def today_doses(
 ) -> list[MedicationDoseDTO]:
     """All occurrences scheduled today across the user's **active** plans.
 
-    Paused/completed/cancelled plans are excluded — pausing already cancels
-    pending occurrences (`_cancel_pending_occurrences_for_reminders`), so any
-    occurrence still in the table for a non-active plan is a `done` row from
-    history. Showing those would clutter the "today" panel with completed
-    history items the user can no longer act on.
+    Paused/completed/cancelled plans are excluded: their open occurrences are
+    already closed (`_stop_open_occurrences_for_reminders`), so only history the
+    user can no longer act on is left. Cancelled occurrences of an active plan
+    belong to dose times that were edited away, so they are excluded too.
     """
     range_from, range_to = reminder_today_window(tzid)
     rows = (
@@ -721,6 +824,7 @@ async def today_doses(
                 MedicationPlan.status == "active",
                 ReminderOccurrence.scheduled_at >= range_from,
                 ReminderOccurrence.scheduled_at < range_to,
+                ReminderOccurrence.status != ReminderOccurrenceStatusEnum.CANCELLED.value,
             )
             .order_by(ReminderOccurrence.scheduled_at.asc())
         )

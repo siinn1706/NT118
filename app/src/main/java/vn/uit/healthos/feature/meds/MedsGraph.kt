@@ -22,6 +22,7 @@ import vn.uit.healthos.navigation.MedsRoute
 /** Medication plan form; public so Share Target can push it after placing [MedsRoute] on the back stack. */
 @Serializable data class MedPlanFormDestination(val sharedImagePath: String? = null)
 @Serializable private data class MedDetailDestination(val planId: String)
+@Serializable private data object MedPlanEditDestination
 
 fun NavGraphBuilder.medsGraph(navController: NavController) {
     composable<MedsRoute> { entry ->
@@ -70,7 +71,25 @@ fun NavGraphBuilder.medsGraph(navController: NavController) {
             onDismissScanSheet = viewModel::dismissScanSheet,
             onScanImageUri = viewModel::scanUri,
             onDismissScanBanner = viewModel::dismissScanReviewBanner,
-            onSubmit = viewModel::submitNewPlan,
+            onSubmit = viewModel::submitPlan,
+            onBack = { navController.popBackStack() },
+        )
+    }
+
+    composable<MedPlanEditDestination> { entry ->
+        val viewModel = sharedMedsViewModel(navController, entry)
+        val state by viewModel.state.collectAsStateWithLifecycle()
+        MedsEventEffect(viewModel, navController)
+        MedPlanFormScreen(
+            state = state,
+            onUpdateForm = viewModel::updateForm,
+            onAddDoseTime = viewModel::addDoseTime,
+            onRemoveDoseTime = viewModel::removeDoseTime,
+            onOpenScanSheet = viewModel::openScanSheet,
+            onDismissScanSheet = viewModel::dismissScanSheet,
+            onScanImageUri = viewModel::scanUri,
+            onDismissScanBanner = viewModel::dismissScanReviewBanner,
+            onSubmit = viewModel::submitPlan,
             onBack = { navController.popBackStack() },
         )
     }
@@ -89,6 +108,10 @@ fun NavGraphBuilder.medsGraph(navController: NavController) {
             onTogglePause = viewModel::togglePauseSelected,
             onRefill = viewModel::refillSelected,
             onDelete = viewModel::deleteSelected,
+            onEdit = {
+                viewModel.startEditPlan()
+                navController.navigate(MedPlanEditDestination)
+            },
             onBack = { navController.popBackStack() },
         )
     }
@@ -107,8 +130,9 @@ private fun sharedMedsViewModel(
 private fun MedsEventEffect(viewModel: MedsViewModel, navController: NavController) {
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
-            if (event is MedsNavEvent.BackToList) {
-                navController.popBackStack(MedsRoute, inclusive = false)
+            when (event) {
+                MedsNavEvent.BackToList -> navController.popBackStack(MedsRoute, inclusive = false)
+                MedsNavEvent.BackToDetail -> navController.popBackStack<MedDetailDestination>(inclusive = false)
             }
         }
     }
