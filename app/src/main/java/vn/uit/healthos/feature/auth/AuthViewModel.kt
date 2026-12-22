@@ -604,7 +604,13 @@ class AuthViewModel @Inject constructor(
             it.copy(
                 loading = false,
                 restoreTicket = ticket,
-                errorMessage = if (ticket != null) UiText.Res(R.string.error_account_restorable) else error.toUiText(),
+                errorMessage = when {
+                    ticket != null -> UiText.Res(R.string.error_account_restorable)
+                    // The reset already stored the new password, so that is the one to sign in with.
+                    error.code == "ACCOUNT_PENDING_DELETION" && (form == AuthForm.RESET_PASSWORD || form == AuthForm.MFA) ->
+                        UiText.Res(R.string.error_account_pending_deletion_after_reset)
+                    else -> error.toUiText()
+                },
                 // Server field messages are English prose; the screens only need to know which field failed.
                 fieldErrors = mapped,
             )
