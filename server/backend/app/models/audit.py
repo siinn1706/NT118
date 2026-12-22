@@ -121,7 +121,15 @@ class AuditLog(Base):
         index=True,
     )
     event_type: Mapped[AuditEventTypeEnum] = mapped_column(
-        SAEnum(AuditEventTypeEnum, name="audit_event_type_enum", values_callable=_enum_values),
+        # The column is text in the database. A native enum type would make every comparison fail there with
+        # "operator does not exist: text = audit_event_type_enum".
+        SAEnum(
+            AuditEventTypeEnum,
+            name="audit_event_type_enum",
+            values_callable=_enum_values,
+            native_enum=False,
+            length=64,
+        ),
         nullable=False,
         index=True,
     )
