@@ -25,6 +25,8 @@ import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Medication
 import androidx.compose.material.icons.rounded.Sos
 import androidx.compose.material.icons.rounded.MonitorWeight
+import androidx.compose.material.icons.rounded.Password
+import androidx.compose.material.icons.rounded.PersonRemove
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material.icons.automirrored.rounded.Chat
@@ -90,6 +92,8 @@ fun SettingsScreen(
     onLeaderboardVisibilityChange: (LeaderboardVisibility) -> Unit,
     onAppLockChange: (Boolean) -> Unit,
     onOpenBodyGoals: () -> Unit,
+    onChangePassword: () -> Unit,
+    onDeleteAccount: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -222,6 +226,20 @@ fun SettingsScreen(
                     onCheckedChange = { enabled ->
                         if (!enabled || canUseBiometrics) onAppLockChange(enabled)
                     },
+                )
+                GlassListRow(
+                    title = stringResource(R.string.account_password_title),
+                    leadingIcon = Icons.Rounded.Password,
+                    iconBackground = MaterialTheme.colorScheme.primary,
+                    onClick = onChangePassword,
+                )
+                GlassListRow(
+                    title = stringResource(R.string.account_delete_title),
+                    subtitle = stringResource(R.string.account_delete_row_subtitle),
+                    leadingIcon = Icons.Rounded.PersonRemove,
+                    iconBackground = MaterialTheme.colorScheme.error,
+                    destructive = true,
+                    onClick = onDeleteAccount,
                 )
             }
 

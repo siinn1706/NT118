@@ -35,6 +35,7 @@ fun NavGraphBuilder.authGraph(
                 onIdentifierChange = viewModel::onIdentifierChange,
                 onPasswordChange = viewModel::onPasswordChange,
                 onSignIn = viewModel::signIn,
+                onRestoreAccount = viewModel::restoreAccount,
                 onNavigateSignUp = {
                     viewModel.clearErrors()
                     navController.navigate(SignUpDestination)
@@ -83,6 +84,7 @@ fun NavGraphBuilder.authGraph(
                 state = state,
                 onCodeChange = viewModel::onMfaCodeChange,
                 onVerify = viewModel::verifyMfa,
+                onRestoreAccount = viewModel::restoreAccount,
                 onBack = { navController.popBackStack() },
             )
         }

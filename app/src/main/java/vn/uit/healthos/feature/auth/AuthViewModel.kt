@@ -13,6 +13,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import vn.uit.healthos.R
 import vn.uit.healthos.core.network.ApiError
 import vn.uit.healthos.core.network.ApiResult
 import javax.inject.Inject
@@ -68,6 +72,10 @@ data class AuthUiState(
     val mfaChallengeId: String = "",
     val mfaCode: String = "",
     val mfaExpiresInSeconds: Int = 300,
+    /** Set when sign-in was refused because the account is waiting to be deleted; it authorizes one restore. */
+    val restoreTicket: String? = null,
+    /** The account was just restored, but MFA still asks for a fresh code before a session is issued. */
+    val accountRestored: Boolean = false,
     // Forgot Password
     val resetEmail: String = "",
     val resetNewPassword: String = "",
@@ -110,11 +118,25 @@ class AuthViewModel @Inject constructor(
     private var usernameCheckJob: Job? = null
 
     fun onIdentifierChange(value: String) {
-        _state.update { it.copy(identifier = value, errorMessage = null, fieldErrors = it.fieldErrors - "identifier") }
+        _state.update {
+            it.copy(
+                identifier = value,
+                restoreTicket = null,
+                errorMessage = null,
+                fieldErrors = it.fieldErrors - "identifier",
+            )
+        }
     }
 
     fun onPasswordChange(value: String) {
-        _state.update { it.copy(password = value, errorMessage = null, fieldErrors = it.fieldErrors - "password") }
+        _state.update {
+            it.copy(
+                password = value,
+                restoreTicket = null,
+                errorMessage = null,
+                fieldErrors = it.fieldErrors - "password",
+            )
+        }
     }
 
     fun onDisplayNameChange(value: String) {
@@ -215,7 +237,7 @@ class AuthViewModel @Inject constructor(
     }
 
     fun clearErrors() {
-        _state.update { it.copy(errorMessage = null, fieldErrors = emptyMap()) }
+        _state.update { it.copy(restoreTicket = null, errorMessage = null, fieldErrors = emptyMap()) }
     }
 
     /** Resets stale forgot-password verification state when entering the forgot-password flow fresh. */
@@ -226,6 +248,9 @@ class AuthViewModel @Inject constructor(
                 resetToken = null,
                 resetNewPassword = "",
                 resetConfirmPassword = "",
+                // The old password is about to be replaced, so a later restore must not sign in with it.
+                password = "",
+                restoreTicket = null,
                 errorMessage = null,
                 fieldErrors = emptyMap(),
             )
@@ -243,30 +268,71 @@ class AuthViewModel @Inject constructor(
             return
         }
 
+        _state.update {
+            it.copy(
+                loading = true,
+                restoreTicket = null,
+                accountRestored = false,
+                errorMessage = null,
+                fieldErrors = emptyMap(),
+            )
+        }
+        viewModelScope.launch { performSignIn(s.identifier, s.password) }
+    }
+
+    /**
+     * Cancels the pending deletion, then signs in again with the credentials still on screen: restoring revokes
+     * every earlier token, so the server only issues a session on a new sign-in.
+     */
+    fun restoreAccount() {
+        val s = _state.value
+        val ticket = s.restoreTicket ?: return
+        if (s.loading) return
         _state.update { it.copy(loading = true, errorMessage = null, fieldErrors = emptyMap()) }
         viewModelScope.launch {
-            when (val result = repository.login(s.identifier, s.password)) {
+            when (val result = repository.restoreAccount(ticket)) {
                 is ApiResult.Success -> {
-                    when (val outcome = result.data) {
-                        is LoginOutcome.SignedIn -> {
-                            _state.update { it.copy(loading = false, password = "") }
-                            emitPostAuthRoute(outcome.token.onboardingStatus)
+                    _state.update { it.copy(restoreTicket = null, accountRestored = true) }
+                    performSignIn(s.identifier, s.password)
+                }
+                is ApiResult.Failure -> _state.update {
+                    it.copy(
+                        loading = false,
+                        // A rejected ticket is spent or expired; signing in again issues a new one.
+                        restoreTicket = ticket.takeIf { result.error.isRetryable },
+                        errorMessage = if (result.error.httpStatus == 401) {
+                            UiText.Res(R.string.error_restore_expired)
+                        } else {
+                            result.error.toUiText()
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    private suspend fun performSignIn(identifier: String, password: String) {
+        when (val result = repository.login(identifier, password)) {
+            is ApiResult.Success -> {
+                when (val outcome = result.data) {
+                    is LoginOutcome.SignedIn -> {
+                        _state.update { it.copy(loading = false, password = "") }
+                        emitPostAuthRoute(outcome.token.onboardingStatus)
+                    }
+                    is LoginOutcome.MfaRequired -> {
+                        _state.update {
+                            it.copy(
+                                loading = false,
+                                mfaChallengeId = outcome.challengeId,
+                                mfaExpiresInSeconds = outcome.expiresInSeconds,
+                                mfaCode = "",
+                            )
                         }
-                        is LoginOutcome.MfaRequired -> {
-                            _state.update {
-                                it.copy(
-                                    loading = false,
-                                    mfaChallengeId = outcome.challengeId,
-                                    mfaExpiresInSeconds = outcome.expiresInSeconds,
-                                    mfaCode = "",
-                                )
-                            }
-                            _events.send(AuthNavEvent.ToMfa)
-                        }
+                        _events.send(AuthNavEvent.ToMfa)
                     }
                 }
-                is ApiResult.Failure -> applyFailure(result.error, AuthForm.SIGN_IN)
             }
+            is ApiResult.Failure -> applyFailure(result.error, AuthForm.SIGN_IN)
         }
     }
 
@@ -415,7 +481,7 @@ class AuthViewModel @Inject constructor(
                                 _state.update {
                                     it.copy(
                                         loading = false,
-                                        errorMessage = UiText.Res(vn.uit.healthos.R.string.error_unexpected_response),
+                                        errorMessage = UiText.Res(R.string.error_unexpected_response),
                                     )
                                 }
                             } else {
@@ -454,7 +520,7 @@ class AuthViewModel @Inject constructor(
             _state.update {
                 it.copy(
                     resetOtpVerified = false,
-                    errorMessage = UiText.Res(vn.uit.healthos.R.string.error_otp_required),
+                    errorMessage = UiText.Res(R.string.error_otp_required),
                 )
             }
             return
@@ -498,7 +564,7 @@ class AuthViewModel @Inject constructor(
                                 loading = false,
                                 resetOtpVerified = false,
                                 resetToken = null,
-                                errorMessage = UiText.Res(vn.uit.healthos.R.string.error_otp_required),
+                                errorMessage = UiText.Res(R.string.error_otp_required),
                                 fieldErrors = emptyMap(),
                             )
                         }
@@ -532,14 +598,23 @@ class AuthViewModel @Inject constructor(
             mapBackendFieldKey(rawKey, form) to "INVALID"
         }
         _state.update {
+            // Restoring signs in again with the typed password, so it needs one (MFA after a reset has none).
+            val ticket = error.restoreTicket()
+                ?.takeIf { _ -> (form == AuthForm.SIGN_IN || form == AuthForm.MFA) && it.password.isNotEmpty() }
             it.copy(
                 loading = false,
-                errorMessage = error.toUiText(),
+                restoreTicket = ticket,
+                errorMessage = if (ticket != null) UiText.Res(R.string.error_account_restorable) else error.toUiText(),
                 // Server field messages are English prose; the screens only need to know which field failed.
                 fieldErrors = mapped,
             )
         }
     }
+
+    private fun ApiError.restoreTicket(): String? =
+        ((details as? JsonObject)?.get("restore_ticket") as? JsonPrimitive)
+            ?.contentOrNull
+            ?.takeIf { code == "ACCOUNT_PENDING_DELETION" && it.isNotBlank() }
 
     private fun mapBackendFieldKey(key: String, form: AuthForm): String = when (form) {
         AuthForm.SIGN_IN -> when (key) {
