@@ -222,6 +222,22 @@ class ResetPasswordBody(BaseModel):
         return v
 
 
+class ChangePasswordBody(BaseModel):
+    """Signed-in password change: the current password proves it is the account owner."""
+
+    current_password: str = Field(min_length=1, max_length=200)
+    new_password: str = Field(description="New password")
+
+    @field_validator('new_password', mode='before')
+    @classmethod
+    def validate_password(cls, v):
+        if v is not None:
+            is_valid, errors = validate_password(v)
+            if not is_valid:
+                raise ValueError('; '.join(errors))
+        return v
+
+
 class LoginBody(BaseModel):
     """Request body for identifier (email or username) + password login."""
 
