@@ -21,8 +21,11 @@ import androidx.compose.ui.unit.dp
 import vn.uit.healthos.R
 import vn.uit.healthos.core.designsystem.component.BentoCard
 import vn.uit.healthos.core.designsystem.component.DetailScaffold
+import vn.uit.healthos.core.designsystem.component.GlassBanner
+import vn.uit.healthos.core.designsystem.component.GlassBannerTone
 import vn.uit.healthos.core.designsystem.component.GlassTextField
 import vn.uit.healthos.core.designsystem.component.PrimaryButton
+import vn.uit.healthos.core.designsystem.component.SecondaryButton
 import vn.uit.healthos.core.ui.asString
 
 @Composable
@@ -30,6 +33,7 @@ fun MfaScreen(
     state: AuthUiState,
     onCodeChange: (String) -> Unit,
     onVerify: () -> Unit,
+    onRestoreAccount: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -53,6 +57,14 @@ fun MfaScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
+            if (state.accountRestored) {
+                GlassBanner(
+                    message = stringResource(R.string.auth_restored_enter_code),
+                    tone = GlassBannerTone.Success,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
             BentoCard(modifier = Modifier.fillMaxWidth()) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     GlassTextField(
@@ -69,6 +81,14 @@ fun MfaScreen(
                     )
 
                     state.errorMessage?.let { AuthErrorBanner(message = it.asString()) }
+                    if (state.restoreTicket != null) {
+                        SecondaryButton(
+                            text = stringResource(R.string.auth_restore_account_action),
+                            onClick = onRestoreAccount,
+                            enabled = !state.loading,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
 
                     PrimaryButton(
                         text = stringResource(R.string.auth_verify_action),

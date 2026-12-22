@@ -31,6 +31,7 @@ import vn.uit.healthos.core.designsystem.component.GlassBannerTone
 import vn.uit.healthos.core.designsystem.component.GlassTextField
 import vn.uit.healthos.core.designsystem.component.PlainButton
 import vn.uit.healthos.core.designsystem.component.PrimaryButton
+import vn.uit.healthos.core.designsystem.component.SecondaryButton
 import vn.uit.healthos.core.designsystem.component.VitalOrb
 import vn.uit.healthos.core.ui.asString
 
@@ -41,6 +42,7 @@ fun SignInScreen(
     onIdentifierChange: (String) -> Unit,
     onPasswordChange: (String) -> Unit,
     onSignIn: () -> Unit,
+    onRestoreAccount: () -> Unit,
     onNavigateSignUp: () -> Unit,
     onNavigateForgotPassword: () -> Unit,
     modifier: Modifier = Modifier,
@@ -113,6 +115,14 @@ fun SignInScreen(
 
                 state.errorMessage?.let { error ->
                     AuthErrorBanner(message = error.asString())
+                }
+                if (state.restoreTicket != null) {
+                    SecondaryButton(
+                        text = stringResource(R.string.auth_restore_account_action),
+                        onClick = onRestoreAccount,
+                        enabled = !state.loading,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
 
                 PrimaryButton(

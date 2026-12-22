@@ -5,15 +5,19 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -317,6 +321,104 @@ class AuthViewModelTest {
     }
 
     @Test
+    fun restoringAPendingDeletionAccountSignsInAgain() = runTest {
+        val repo = FakeAuthRepository(
+            loginResult = ApiResult.Failure(pendingDeletion("ticket-1")),
+            loginAfterRestore = ApiResult.Success(LoginOutcome.SignedIn(sampleToken("completed"))),
+        )
+        val vm = signInExpectingRestore(repo)
+
+        vm.events.test {
+            vm.restoreAccount()
+            advanceUntilIdle()
+            assertEquals(AuthNavEvent.ToHome, awaitItem())
+        }
+        assertEquals("ticket-1", repo.restoredWith)
+        assertEquals(2, repo.loginCalls)
+        assertNull(vm.state.value.restoreTicket)
+        assertFalse(vm.state.value.loading)
+    }
+
+    @Test
+    fun mfaAccountRestoresFromTheCodeScreenAndIsAskedForANewCode() = runTest {
+        val repo = FakeAuthRepository(
+            loginResult = ApiResult.Success(LoginOutcome.MfaRequired("ch-1", 300)),
+            mfaResult = ApiResult.Failure(pendingDeletion("ticket-2")),
+            loginAfterRestore = ApiResult.Success(LoginOutcome.MfaRequired("ch-2", 300)),
+        )
+        val vm = AuthViewModel(repo)
+        vm.onIdentifierChange("alice@example.com")
+        vm.onPasswordChange("Secret!123")
+        vm.signIn()
+        advanceUntilIdle()
+        vm.onMfaCodeChange("123456")
+        vm.verifyMfa()
+        advanceUntilIdle()
+        assertEquals("ticket-2", vm.state.value.restoreTicket)
+
+        vm.restoreAccount()
+        advanceUntilIdle()
+
+        val state = vm.state.value
+        assertEquals("ch-2", state.mfaChallengeId)
+        assertEquals("", state.mfaCode)
+        assertTrue(state.accountRestored)
+        assertNull(state.restoreTicket)
+    }
+
+    @Test
+    fun rejectedRestoreTicketIsDroppedButANetworkFailureKeepsIt() = runTest {
+        val rejected = signInExpectingRestore(
+            FakeAuthRepository(
+                loginResult = ApiResult.Failure(pendingDeletion("ticket-1")),
+                restoreResult = ApiResult.Failure(ApiError("AUTH_TOKEN_REVOKED", "revoked", httpStatus = 401)),
+            ),
+        )
+        rejected.restoreAccount()
+        advanceUntilIdle()
+        assertNull(rejected.state.value.restoreTicket)
+        assertEquals(UiText.Res(R.string.error_restore_expired), rejected.state.value.errorMessage)
+
+        val offline = signInExpectingRestore(
+            FakeAuthRepository(
+                loginResult = ApiResult.Failure(pendingDeletion("ticket-1")),
+                restoreResult = ApiResult.Failure(ApiError(ApiError.NETWORK, "offline")),
+            ),
+        )
+        offline.restoreAccount()
+        advanceUntilIdle()
+        assertEquals("ticket-1", offline.state.value.restoreTicket)
+        assertFalse(offline.state.value.loading)
+    }
+
+    @Test
+    fun typingAnotherAccountDropsTheRestoreTicket() = runTest {
+        val vm = signInExpectingRestore(
+            FakeAuthRepository(loginResult = ApiResult.Failure(pendingDeletion("ticket-1"))),
+        )
+        vm.onIdentifierChange("bob@example.com")
+        assertNull(vm.state.value.restoreTicket)
+    }
+
+    private fun TestScope.signInExpectingRestore(repo: FakeAuthRepository): AuthViewModel {
+        val vm = AuthViewModel(repo)
+        vm.onIdentifierChange("alice@example.com")
+        vm.onPasswordChange("Secret!123")
+        vm.signIn()
+        advanceUntilIdle()
+        assertEquals("ticket-1", vm.state.value.restoreTicket)
+        assertEquals(UiText.Res(R.string.error_account_restorable), vm.state.value.errorMessage)
+        return vm
+    }
+
+    private fun pendingDeletion(ticket: String) = ApiError(
+        code = "ACCOUNT_PENDING_DELETION",
+        message = "pending",
+        httpStatus = 403,
+        details = buildJsonObject { put("restore_ticket", ticket) },
+    )
+
+    @Test
     fun networkAuthRepositoryPersistsOnboardingStatusBeforeSigningIn() = runTest {
         val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
         val token = sampleToken(onboardingStatus = "pending")
@@ -330,6 +432,9 @@ class AuthViewModelTest {
             override suspend fun verifyOtp(body: VerifyOtpBody): DataEnvelope<JsonElement> = DataEnvelope(tokenElement)
             override suspend fun resetPassword(body: ResetPasswordBody): DataEnvelope<JsonElement> =
                 DataEnvelope(tokenElement)
+            override suspend fun changePassword(body: ChangePasswordBody): DataEnvelope<AuthTokenDto> =
+                DataEnvelope(token)
+            override suspend fun restoreAccount(bearer: String): DataEnvelope<JsonElement> = DataEnvelope(tokenElement)
             override suspend fun logout(body: LogoutBody): DataEnvelope<JsonElement> = DataEnvelope(tokenElement)
             override suspend fun checkEmail(email: String): AvailabilityDto = AvailabilityDto(true)
             override suspend fun checkUsername(username: String): AvailabilityDto = AvailabilityDto(true)
@@ -384,12 +489,16 @@ class AuthViewModelTest {
             OtpVerifiedDto(email = "user@example.com", nextStep = "reset_password", resetToken = "ticket-default"),
         ),
         private val resetPasswordResult: ApiResult<LoginOutcome> = ApiResult.Failure(ApiError("UNSET", "unset")),
+        private val restoreResult: ApiResult<Unit> = ApiResult.Success(Unit),
+        private val loginAfterRestore: ApiResult<LoginOutcome> = ApiResult.Failure(ApiError("UNSET", "unset")),
     ) : AuthRepository {
         var loginCalls = 0
+        var restoredWith: String? = null
         var lastResetToken: String? = null
 
         override suspend fun login(identifier: String, password: String): ApiResult<LoginOutcome> {
             loginCalls++
+            if (restoredWith != null) return loginAfterRestore
             return loginDeferred?.await() ?: loginResult
         }
 
@@ -408,6 +517,10 @@ class AuthViewModelTest {
         ): ApiResult<LoginOutcome> {
             lastResetToken = resetToken
             return resetPasswordResult
+        }
+        override suspend fun restoreAccount(ticket: String): ApiResult<Unit> {
+            if (restoreResult is ApiResult.Success) restoredWith = ticket
+            return restoreResult
         }
         override suspend fun checkEmailAvailable(email: String) = ApiResult.Success(true)
         override suspend fun checkUsernameAvailable(username: String) = ApiResult.Success(true)

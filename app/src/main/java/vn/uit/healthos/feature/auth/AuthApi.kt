@@ -11,6 +11,7 @@ import kotlinx.serialization.json.JsonElement
 import retrofit2.Retrofit
 import retrofit2.http.Body
 import retrofit2.http.GET
+import retrofit2.http.Header
 import retrofit2.http.POST
 import retrofit2.http.Query
 import vn.uit.healthos.core.network.AuthTokenDto
@@ -75,6 +76,12 @@ data class ResetPasswordBody(
 )
 
 @Serializable
+data class ChangePasswordBody(
+    @SerialName("current_password") val currentPassword: String,
+    @SerialName("new_password") val newPassword: String,
+)
+
+@Serializable
 data class LogoutBody(
     @SerialName("refresh_token") val refreshToken: String? = null,
 )
@@ -106,6 +113,14 @@ interface AuthApi {
 
     @POST("v1/auth/reset-password")
     suspend fun resetPassword(@Body body: ResetPasswordBody): DataEnvelope<JsonElement>
+
+    /** Returns a fresh token pair for this device; every other session is signed out. */
+    @POST("v1/auth/change-password")
+    suspend fun changePassword(@Body body: ChangePasswordBody): DataEnvelope<AuthTokenDto>
+
+    /** Cancels a pending deletion. [bearer] carries the single-use restore ticket from the refused sign-in. */
+    @POST("v1/users/me/restore")
+    suspend fun restoreAccount(@Header("Authorization") bearer: String): DataEnvelope<JsonElement>
 
     @POST("v1/auth/logout")
     suspend fun logout(@Body body: LogoutBody): DataEnvelope<JsonElement>
