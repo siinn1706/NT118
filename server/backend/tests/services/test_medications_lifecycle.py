@@ -730,3 +730,88 @@ async def test_name_instructions_and_end_date_reach_the_kept_reminders(temp_user
 
     reminder = occurrences[0][1]
     assert (reminder.id, reminder.title, reminder.note) == (before, "New", "After food")
+
+
+async def _slots_by_time(db, plan_id) -> dict[str, list[datetime.date]]:
+    """Local dates of the open doses, keyed by dose time."""
+    slots: dict[str, list[datetime.date]] = {}
+    for occ, rem in await _occurrences(db, plan_id):
+        if occ.status == ReminderOccurrenceStatusEnum.PENDING.value:
+            local = occ.scheduled_at.astimezone(ZoneInfo("Asia/Ho_Chi_Minh"))
+            slots.setdefault(rem.remind_time[:5], []).append(local.date())
+    return slots
+
+
+@pytest.mark.parametrize("status", [ReminderOccurrenceStatusEnum.DONE, ReminderOccurrenceStatusEnum.SKIPPED])
+@pytest.mark.parametrize("repeat", ["daily", "monthly"])
+async def test_moving_a_settled_dose_starts_the_new_time_tomorrow(temp_user, status, repeat):
+    from app.services import reminders as reminder_svc
+
+    today = _local_now().date()
+    async with AsyncSessionLocal() as db:
+        plan = await med_svc.create_plan(
+            db, temp_user, MedicationPlanCreateBody(name="Move", dose_times=["00:00"], repeat=repeat),
+        )
+        rem = (await db.execute(select(Reminder).where(Reminder.medication_plan_id == plan.id))).scalars().one()
+        slot = _local_now().replace(hour=0, minute=0, second=0, microsecond=0)
+        await _add_occurrence(db, rem.id, slot, status)
+        await db.commit()
+
+        # Moving it again, renaming the plan, and pausing must not bring today's dose back.
+        for body in ({"dose_times": ["23:58"]}, {"dose_times": ["23:59"]}, {"name": "Renamed"}):
+            await med_svc.update_plan(db, temp_user, plan.id, MedicationPlanUpdateBody(**body))
+            await db.commit()
+        await med_svc.pause_plan(db, temp_user, plan.id)
+        await med_svc.resume_plan(db, temp_user, plan.id)
+        await db.commit()
+        active = (
+            await db.execute(
+                select(Reminder).where(Reminder.medication_plan_id == plan.id, Reminder.is_active.is_(True))
+            )
+        ).scalars().one()
+        await reminder_svc.materialize_for_reminder(db, active)
+        await db.commit()
+        slots = (await _slots_by_time(db, plan.id)).get("23:59", [])
+        doses = await med_svc.today_doses(db, temp_user)
+
+    assert [d.status for d in doses] == [status.value]
+    assert today not in slots
+    if repeat == "daily":
+        assert slots[0] == today + datetime.timedelta(days=1)
+
+
+async def test_a_time_added_on_top_of_a_settled_dose_starts_today(temp_user):
+    today = _local_now().date()
+    async with AsyncSessionLocal() as db:
+        plan, _ = await _plan_with_past_dose(db, temp_user, ReminderOccurrenceStatusEnum.DONE)
+        # 00:00 moves to 23:57; 23:58 is a new time; 23:59 stays.
+        await med_svc.update_plan(
+            db, temp_user, plan.id, MedicationPlanUpdateBody(dose_times=["23:57", "23:58", "23:59"]),
+        )
+        await db.commit()
+        slots = await _slots_by_time(db, plan.id)
+    assert today not in slots["23:57"]
+    assert today in slots["23:58"]
+    assert today in slots["23:59"]
+
+
+async def test_adding_a_time_next_to_a_kept_settled_dose_starts_today(temp_user):
+    async with AsyncSessionLocal() as db:
+        plan, _ = await _plan_with_past_dose(db, temp_user, ReminderOccurrenceStatusEnum.DONE)
+        await med_svc.update_plan(
+            db, temp_user, plan.id, MedicationPlanUpdateBody(dose_times=["00:00", "23:58", "23:59"]),
+        )
+        await db.commit()
+        slots = await _slots_by_time(db, plan.id)
+    assert _local_now().date() in slots["23:58"]
+
+
+async def test_moving_an_untouched_dose_still_reminds_today(temp_user):
+    async with AsyncSessionLocal() as db:
+        plan = await med_svc.create_plan(
+            db, temp_user, MedicationPlanCreateBody(name="Later", dose_times=["23:58"], repeat="daily"),
+        )
+        await med_svc.update_plan(db, temp_user, plan.id, MedicationPlanUpdateBody(dose_times=["23:59"]))
+        await db.commit()
+        slots = await _slots_by_time(db, plan.id)
+    assert _local_now().date() in slots["23:59"]
