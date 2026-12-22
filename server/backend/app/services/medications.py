@@ -58,7 +58,7 @@ from app.schemas.medications import (
 )
 from app.schemas.reminders import ReminderCreateBody
 from app.services import reminders as reminder_svc
-from app.services.reminder_recurrence import DEFAULT_TZID, reminder_today_window
+from app.services.reminder_recurrence import DEFAULT_TZID, _resolve_tz, reminder_today_window
 
 logger = logging.getLogger(__name__)
 
@@ -263,13 +263,15 @@ async def _create_dose_reminders(
     weekday_mask: Optional[int],
     day_of_month: Optional[int],
     future_only: bool,
+    start_dates: Optional[dict[str, datetime.date]] = None,
 ) -> list[Reminder]:
     """Spawn child reminders within the same transaction as `plan`.
 
     Each reminder is created via the existing `reminder_svc.create_reminder`
     helper so the recurrence + initial occurrence materialization all happens
     through the production-tested path. We then back-fill the FK after each
-    create to associate the reminder with this plan.
+    create to associate the reminder with this plan. `start_dates` overrides
+    the plan's start date for single dose times.
     """
     out: list[Reminder] = []
     for time in dose_times:
@@ -284,7 +286,7 @@ async def _create_dose_reminders(
                 tzid=plan.tzid,
                 weekday_mask=weekday_mask,
                 day_of_month=day_of_month,
-                start_date=plan.start_date,
+                start_date=(start_dates or {}).get(time, plan.start_date),
                 end_date=plan.end_date,
                 note=plan.instructions,
             ),
@@ -298,6 +300,47 @@ async def _create_dose_reminders(
         out.append(orm_row)
     await db.flush()
     return out
+
+
+async def _times_already_settled_today(
+    db: AsyncSession,
+    retired: list[Reminder],
+    added_times: list[str],
+    today: datetime.date,
+) -> set[str]:
+    """Pick the added dose times that replace a dose the user already took or skipped today.
+
+    Reminding for those today would ask for the same dose twice. Each settled reminder claims the closest added
+    time, so a time added on top of the replacements still starts today. A retired reminder that itself was only
+    going to start later stands for a dose settled earlier today, so moving a time twice keeps the delay.
+    """
+    if not retired or not added_times:
+        return set()
+    rows = await db.execute(
+        select(ReminderOccurrence.reminder_id, ReminderOccurrence.scheduled_at).where(
+            ReminderOccurrence.reminder_id.in_([rem.id for rem in retired]),
+            ReminderOccurrence.status.in_(
+                [ReminderOccurrenceStatusEnum.DONE.value, ReminderOccurrenceStatusEnum.SKIPPED.value]
+            ),
+        )
+    )
+    tz_by_id = {rem.id: _resolve_tz(rem.tzid) for rem in retired}
+    acted = {rem_id for rem_id, at in rows.all() if at.astimezone(tz_by_id[rem_id]).date() == today}
+
+    def minutes(time: str) -> int:
+        return int(time[:2]) * 60 + int(time[3:5])
+
+    free = list(added_times)
+    settled: set[str] = set()
+    for rem in sorted(retired, key=_reminder_time):
+        if rem.id not in acted and not (rem.start_date and rem.start_date > today):
+            continue
+        if not free:
+            break
+        closest = min(free, key=lambda time: abs(minutes(time) - minutes(_reminder_time(rem))))
+        free.remove(closest)
+        settled.add(closest)
+    return settled
 
 
 async def _stop_open_occurrences_for_reminders(
@@ -535,6 +578,7 @@ async def update_plan(
     )
 
     previous_tzid = plan.tzid
+    previous_start_date = plan.start_date
 
     # Update metadata.
     for field in (
@@ -588,6 +632,14 @@ async def update_plan(
         # adherence. `done` keeps them out of the schedule and out of resume.
         kept_ids = {rem.id for rem in kept}
         retired = [rem for rem in existing if rem.id not in kept_ids]
+        added_times = [time for time in new_times if time not in by_time]
+        today = datetime.datetime.now(_resolve_tz(plan.tzid)).date()
+        settled_times: set[str] = set()
+        if plan.start_date is None or plan.start_date <= today:
+            settled_times = await _times_already_settled_today(db, retired, added_times, today)
+        if settled_times and new_repeat == ReminderRepeatEnum.MONTHLY.value and new_day_of_month is None:
+            # Without an explicit day the rule follows the start date, which is about to move by a day.
+            new_day_of_month = (plan.start_date or today).day
         await _stop_open_occurrences_for_reminders(db, [rem.id for rem in retired])
         for rem in retired:
             rem.is_active = False
@@ -598,11 +650,12 @@ async def update_plan(
         new_reminders = await _create_dose_reminders(
             db,
             plan,
-            dose_times=[time for time in new_times if time not in by_time],
+            dose_times=added_times,
             repeat=new_repeat,
             weekday_mask=new_weekday_mask,
             day_of_month=new_day_of_month,
             future_only=True,
+            start_dates={time: today + datetime.timedelta(days=1) for time in settled_times},
         )
         if plan.status != "active" and new_reminders:
             # A paused plan keeps its new schedule silent until it is resumed, exactly like `pause_plan` does.
@@ -618,7 +671,9 @@ async def update_plan(
     for rem in kept:
         rem.title = plan.name
         rem.note = plan.instructions
-        rem.start_date = plan.start_date
+        # A start date of its own means this time replaced a dose settled that day; a later edit must not undo it.
+        own_start = rem.start_date if rem.start_date != previous_start_date else None
+        rem.start_date = max(filter(None, (own_start, plan.start_date)), default=None)
         rem.end_date = plan.end_date
         await db.flush()
         await reminder_svc.resync_future_occurrences(db, rem)

@@ -146,9 +146,10 @@ def compute_next_n(
                 day_date = datetime.date(cursor_year, cursor_month, 1)
             if day_date > end_date:
                 break
+            before_start = reminder.start_date is not None and day_date < reminder.start_date
             scheduled_local = _localized_at(day_date, time, tz)
             scheduled_utc = _to_utc(scheduled_local)
-            if scheduled_utc <= horizon_utc and scheduled_utc >= today_start_utc:
+            if not before_start and scheduled_utc <= horizon_utc and scheduled_utc >= today_start_utc:
                 out.append(scheduled_utc)
             # Advance to next month.
             if cursor_month == 12:
