@@ -13,6 +13,7 @@ import vn.uit.healthos.core.data.session.TokenStore
 import vn.uit.healthos.core.network.ApiResult
 import vn.uit.healthos.core.network.AuthTokenDto
 import vn.uit.healthos.core.network.apiCall
+import vn.uit.healthos.core.network.map
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -35,6 +36,8 @@ interface AuthRepository {
     suspend fun requestResetOtp(email: String): ApiResult<OtpRequestedDto>
     suspend fun verifyResetOtp(email: String, code: String): ApiResult<OtpVerifiedDto>
     suspend fun resetPassword(email: String, newPassword: String, resetToken: String): ApiResult<LoginOutcome>
+    /** Cancels a pending deletion; the caller signs in again afterwards to get a session. */
+    suspend fun restoreAccount(ticket: String): ApiResult<Unit>
     suspend fun checkEmailAvailable(email: String): ApiResult<Boolean>
     suspend fun checkUsernameAvailable(username: String): ApiResult<Boolean>
     suspend fun logout()
@@ -166,6 +169,9 @@ class NetworkAuthRepository internal constructor(
         }
         return result
     }
+
+    override suspend fun restoreAccount(ticket: String): ApiResult<Unit> =
+        apiCall(json) { api.restoreAccount("Bearer $ticket") }.map { }
 
     private fun parseLoginOutcome(raw: JsonElement): LoginOutcome {
         val obj = raw.jsonObject

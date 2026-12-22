@@ -24,6 +24,8 @@ data class ClimateAdvice(
     val heatBonusMl: Int,
     val totalHydrationTargetMl: Int,
     val outdoorWarning: OutdoorWarning,
+    /** The base is the user's own water goal rather than the weight estimate. */
+    val baseFromUserGoal: Boolean = false,
 )
 
 /**
@@ -39,16 +41,19 @@ object ClimateCoach {
     const val AQI_WARNING_THRESHOLD = 150
     const val UV_WARNING_THRESHOLD = 8.0
 
-    fun evaluate(conditions: ClimateConditions?, weightKg: Double?): ClimateAdvice {
+    /** [userWaterGoalMl], when set, replaces the weight-based base; the heat bonus still applies on top. */
+    fun evaluate(conditions: ClimateConditions?, weightKg: Double?, userWaterGoalMl: Int? = null): ClimateAdvice {
         val safeWeight = (weightKg ?: DEFAULT_WEIGHT_KG).coerceIn(30.0, 200.0)
         val rawBase = safeWeight * 35.0
-        val baseMl = ((rawBase / 50.0).roundToInt() * 50).coerceAtLeast(1500)
+        val baseMl = userWaterGoalMl ?: ((rawBase / 50.0).roundToInt() * 50).coerceAtLeast(1500)
+        val fromUser = userWaterGoalMl != null
         if (conditions == null) {
             return ClimateAdvice(
                 baseHydrationMl = baseMl,
                 heatBonusMl = 0,
                 totalHydrationTargetMl = baseMl,
                 outdoorWarning = OutdoorWarning.NONE,
+                baseFromUserGoal = fromUser,
             )
         }
         val heatBonus = if (conditions.apparentTempC >= HEAT_THRESHOLD_C) HEAT_BONUS_ML else 0
@@ -65,6 +70,7 @@ object ClimateCoach {
             heatBonusMl = heatBonus,
             totalHydrationTargetMl = baseMl + heatBonus,
             outdoorWarning = warning,
+            baseFromUserGoal = fromUser,
         )
     }
 }

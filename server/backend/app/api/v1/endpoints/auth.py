@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 from typing import NoReturn
 
 from fastapi import APIRouter, Depends, Request, status
+from fastapi.security import HTTPAuthorizationCredentials
 from fastapi.responses import PlainTextResponse
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -35,6 +36,7 @@ from app.core.rate_limit import (
     rate_limit_mfa,
     rate_limit_otp_request,
     rate_limit_otp_verify,
+    rate_limit_password_change,
     rate_limit_password_reset,
     rate_limit_pwned_check,
 )
@@ -50,6 +52,7 @@ from app.schemas.auth import (
     AuthLoginResponse,
     AuthToken,
     AuthTokenResponse,
+    ChangePasswordBody,
     CheckEmailResponse,
     CheckUsernameResponse,
     CurrentUser,
@@ -1581,10 +1584,97 @@ async def reset_password(
 
     user.hashed_password = new_hash
     user.has_password = True
+    # Access tokens issued before this moment stop working too, not only the refresh tokens.
+    user.tokens_invalidated_at = datetime.now(timezone.utc)
     await revoke_refresh_tokens_for_user(db, user_id=user.id)
     token = await _issue_auth_token(db=db, user=user, request=request)
     await db.commit()
     return AuthLoginResponse(data=token)
+
+
+@router.post(
+    "/change-password",
+    response_model=AuthTokenResponse,
+    responses={
+        400: {"model": ErrorResponse},
+        401: {"model": ErrorResponse},
+        422: {"model": ErrorResponse},
+        429: {"model": ErrorResponse},
+    },
+    summary="Change the signed-in user's password; other sessions are signed out.",
+)
+async def change_password(
+    body: ChangePasswordBody,
+    request: Request,
+    credentials: HTTPAuthorizationCredentials | None = Depends(http_bearer),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    redis: Redis = Depends(get_redis),
+    _rate: None = Depends(rate_limit_password_change),
+) -> AuthTokenResponse:
+    """
+    Verifies the current password, rejects breached or unchanged passwords, then stores the new hash, revokes every
+    access and refresh token of the account and returns a fresh token pair for this device.
+
+    A wrong current password is 400 (not 401), so clients do not mistake it for an expired session. Accounts that
+    only sign in with Google have no password yet: they get 400 PASSWORD_NOT_SET and set one through the reset flow.
+    """
+    from app.core.security import hash_password, verify_password
+
+    user = (
+        await db.execute(select(User).options(selectinload(User.profile)).where(User.id == current_user.id))
+    ).scalar_one()
+    if not user.hashed_password or not getattr(user, "has_password", True):
+        raise ApiException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code="PASSWORD_NOT_SET",
+            message="This account has no password yet. Use 'Forgot password' to set one.",
+        )
+    if not verify_password(body.current_password, user.hashed_password):
+        await log_security_event(
+            db,
+            AuditEventTypeEnum.LOGIN_FAILED,
+            user_id=user.id,
+            ip_address=client_ip(request),
+            user_agent=request.headers.get("user-agent"),
+            details={"reason": "change_password_wrong_current"},
+        )
+        await db.commit()
+        raise ApiException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code="CURRENT_PASSWORD_INVALID",
+            message="The current password is incorrect.",
+        )
+    if verify_password(body.new_password, user.hashed_password):
+        raise ApiException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code="PASSWORD_UNCHANGED",
+            message="The new password must differ from the current one.",
+        )
+    is_breached, _ = await check_password_breach(body.new_password)
+    if is_breached:
+        raise ApiException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code="PASSWORD_BREACHED",
+            message="This password has been found in data breaches. Please choose a different password.",
+        )
+
+    user.hashed_password = hash_password(body.new_password)
+    # Refresh tokens alone are not enough: other devices could keep using their access token until it expires.
+    user.tokens_invalidated_at = datetime.now(timezone.utc)
+    await revoke_refresh_tokens_for_user(db, user_id=user.id)
+    await log_security_event(
+        db,
+        AuditEventTypeEnum.PASSWORD_CHANGED,
+        user_id=user.id,
+        ip_address=client_ip(request),
+        user_agent=request.headers.get("user-agent"),
+    )
+    token = await _issue_auth_token(db=db, user=user, request=request)
+    if credentials is not None:
+        await revoke_token(credentials.credentials, redis)
+    await db.commit()
+    return AuthTokenResponse(data=token)
 
 
 @router.post(

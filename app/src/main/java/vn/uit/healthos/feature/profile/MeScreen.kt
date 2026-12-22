@@ -142,6 +142,12 @@ fun MeScreen(
                     enabled = !state.refreshing,
                     busy = state.refreshing,
                 )
+                // The settings row further down can start out behind the floating tab bar on shorter screens.
+                GlassToolbarItem(
+                    icon = Icons.Rounded.Settings,
+                    contentDescription = stringResource(R.string.profile_settings_title),
+                    onClick = onOpenSettings,
+                )
             },
         )
         BackgroundRefreshBar(

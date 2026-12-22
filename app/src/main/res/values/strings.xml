@@ -59,6 +59,8 @@
     <string name="auth_mfa_title">Xác thực 2 lớp (MFA)</string>
     <string name="auth_mfa_subtitle">Nhập mã 6 chữ số từ ứng dụng xác thực hoặc mã khôi phục của bạn.</string>
     <string name="auth_mfa_code_label">Mã xác thực</string>
+    <string name="auth_restore_account_action">Khôi phục tài khoản</string>
+    <string name="auth_restored_enter_code">Đã khôi phục tài khoản. Nhập một mã xác thực mới để đăng nhập.</string>
     <string name="auth_forgot_password_title">Khôi phục mật khẩu</string>
     <string name="auth_forgot_email_subtitle">Nhập email đã đăng ký để nhận mã OTP đặt lại mật khẩu.</string>
     <string name="auth_reset_new_pw_subtitle">Mã OTP đã hợp lệ. Đặt mật khẩu mới cho tài khoản của bạn.</string>
@@ -249,6 +251,7 @@
     <string name="meals_portion_section">Chọn khẩu phần</string>
     <string name="meals_ingredients_section">Thành phần nhận diện</string>
     <string name="meals_add_ingredient_search">Tìm &amp; thêm nguyên liệu…</string>
+    <string name="meals_ingredient_no_match">Không tìm thấy nguyên liệu nào khớp “%1$s”</string>
     <string name="meals_manual_title">Thêm bữa ăn thủ công</string>
     <string name="meals_notes_optional">Ghi chú (không bắt buộc)</string>
     <string name="meal_type_breakfast">Sáng</string>
@@ -292,6 +295,8 @@
     <string name="meds_action_snooze">Hoãn 10 phút</string>
     <string name="meds_add_plan_action">Thêm lịch thuốc</string>
     <string name="meds_add_plan_title">Tạo lịch uống thuốc</string>
+    <string name="meds_edit_plan_title">Sửa lịch uống thuốc</string>
+    <string name="meds_edit_plan_action">Sửa lịch thuốc</string>
     <string name="meds_today_section">Liều thuốc hôm nay</string>
     <string name="meds_today_empty">Không có liều thuốc nào còn lại hôm nay.</string>
     <string name="meds_plans_section">Danh sách đơn thuốc</string>

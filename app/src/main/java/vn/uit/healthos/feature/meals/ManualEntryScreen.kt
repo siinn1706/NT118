@@ -118,6 +118,7 @@ fun ManualEntryScreen(
                 modifier = Modifier.fillMaxWidth(),
             )
 
+            IngredientNoMatch(state)
             state.ingredientResults.forEach { ing ->
                 BentoCard(onClick = { onAddIngredient(ing) }, modifier = Modifier.fillMaxWidth()) {
                     Row(
@@ -203,3 +204,16 @@ private fun formatGramsInput(grams: Double): String =
     } else {
         String.format(Locale.US, "%.1f", grams)
     }
+
+/** Says the last ingredient search found nothing, once results for the current text have arrived. */
+@Composable
+internal fun IngredientNoMatch(state: MealsUiState) {
+    val query = state.ingredientQuery
+    if (state.ingredientResults.isEmpty() && state.ingredientResultsFor != null && state.ingredientResultsFor == query) {
+        Text(
+            stringResource(R.string.meals_ingredient_no_match, query.trim()),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}

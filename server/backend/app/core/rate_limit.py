@@ -316,6 +316,17 @@ rate_limit_pwned_check = ip_rate_limiter(
     max_requests=60, window_seconds=60, route_key="pwned_check"
 )
 
+# Signed-in password change — 5 attempts per 10 minutes per user, so a stolen session cannot brute-force the
+# current password.
+rate_limit_password_change = user_rate_limiter(
+    max_requests=5, window_seconds=600, route_key="password_change"
+)
+
+# Account deletion checks the password too, so it gets the same cap as a password change.
+rate_limit_account_delete = user_rate_limiter(
+    max_requests=5, window_seconds=600, route_key="account_delete"
+)
+
 # Write-path rate limits — user-keyed so shared NAT does not penalise multiple users
 rate_limit_meal_create = user_rate_limiter(
     max_requests=30, window_seconds=60, route_key="meal_create"

@@ -8,10 +8,12 @@ locale picks which to display.
 from __future__ import annotations
 
 import logging
+import unicodedata
 import uuid
 from typing import Optional
 
 from sqlalchemy import func, or_, select
+from sqlalchemy.sql.elements import ColumnElement
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.core import Ingredient
@@ -20,6 +22,30 @@ logger = logging.getLogger(__name__)
 
 
 MAX_PER_PAGE = 100
+
+# Vietnamese letters with diacritics, upper and lower case. Postgres translate() maps each to its base letter, so
+# "trung" finds "Trứng" without the unaccent extension (which needs elevated rights to install).
+_VI_ACCENTED = "".join(
+    sorted(
+        set(
+            "àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ"
+            + "àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ".upper()
+        )
+    )
+)
+
+
+def fold_vietnamese(text: str) -> str:
+    """Lower-case [text] without Vietnamese diacritics ("Đậu phụ" is "dau phu")."""
+    decomposed = unicodedata.normalize("NFD", text.replace("đ", "d").replace("Đ", "D"))
+    return "".join(char for char in decomposed if not unicodedata.combining(char)).lower()
+
+
+_VI_BASE = "".join(fold_vietnamese(char) for char in _VI_ACCENTED)
+
+
+def _folded(column) -> ColumnElement:
+    return func.lower(func.translate(column, _VI_ACCENTED, _VI_BASE))
 
 
 async def search_ingredients(
@@ -30,18 +56,18 @@ async def search_ingredients(
     page: int = 1,
     per_page: int = 20,
 ) -> tuple[list[Ingredient], int]:
-    """Substring match on either localized name. Newest matches first."""
+    """Substring match on either localized name, ignoring case and Vietnamese diacritics."""
     per_page = max(1, min(per_page, MAX_PER_PAGE))
     page = max(1, page)
 
     base = select(Ingredient)
     if query:
-        like = f"%{query.strip()}%"
+        like = f"%{fold_vietnamese(query.strip())}%"
         base = base.where(
             or_(
-                Ingredient.name_vi.ilike(like),
-                Ingredient.name_en.ilike(like),
-                Ingredient.slug.ilike(like),
+                _folded(Ingredient.name_vi).like(like),
+                _folded(Ingredient.name_en).like(like),
+                _folded(Ingredient.slug).like(like),
             )
         )
     if category:

@@ -229,6 +229,8 @@ data class MealsUiState(
     val manualBaseItems: List<EditableMealItem> = emptyList(),
     val ingredientQuery: String = "",
     val ingredientResults: List<IngredientDto> = emptyList(),
+    /** The query [ingredientResults] answer, so an empty list can read "no match" rather than "not searched yet". */
+    val ingredientResultsFor: String? = null,
     val saving: Boolean = false,
     val infoMessage: UiText? = null,
 )
@@ -467,6 +469,7 @@ class MealsViewModel @Inject constructor(
                 analysisDraft = MealDraftMath.addDraftItem(draft, item),
                 ingredientQuery = "",
                 ingredientResults = emptyList(),
+                ingredientResultsFor = null,
             )
         }
     }
@@ -588,14 +591,14 @@ class MealsViewModel @Inject constructor(
         _state.update { it.copy(ingredientQuery = q) }
         searchJob?.cancel()
         if (q.trim().length < 2) {
-            _state.update { it.copy(ingredientResults = emptyList()) }
+            _state.update { it.copy(ingredientResults = emptyList(), ingredientResultsFor = null) }
             return
         }
         searchJob = viewModelScope.launch {
             delay(300)
             val res = repository.searchIngredients(q)
             if (res is ApiResult.Success) {
-                _state.update { it.copy(ingredientResults = res.data) }
+                _state.update { it.copy(ingredientResults = res.data, ingredientResultsFor = q) }
             }
         }
     }
@@ -620,6 +623,7 @@ class MealsViewModel @Inject constructor(
                 manualCaloriesText = next.sumOf { it.calories }.roundToInt().toString(),
                 ingredientQuery = "",
                 ingredientResults = emptyList(),
+                ingredientResultsFor = null,
             )
         }
     }
