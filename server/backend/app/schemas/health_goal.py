@@ -54,3 +54,7 @@ class HealthGoalResponse(BaseModel):
 
 
 class HealthGoalDataResponse(DataResponse[HealthGoalResponse]): ...
+
+
+class CurrentHealthGoalDataResponse(DataResponse[HealthGoalResponse | None]):
+    """`data` is null while the user has not set a goal."""

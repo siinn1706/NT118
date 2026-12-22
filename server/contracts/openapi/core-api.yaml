@@ -1684,6 +1684,17 @@ components:
       - member_ids
       title: CreateGroupConversationBody
       type: object
+    CurrentHealthGoalDataResponse:
+      description: '`data` is null while the user has not set a goal.'
+      properties:
+        data:
+          anyOf:
+          - $ref: '#/components/schemas/HealthGoalResponse'
+          - type: 'null'
+      required:
+      - data
+      title: CurrentHealthGoalDataResponse
+      type: object
     CurrentUser:
       properties:
         address:
@@ -16275,7 +16286,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/HealthGoalDataResponse'
+                $ref: '#/components/schemas/CurrentHealthGoalDataResponse'
           description: Successful Response
         '401':
           content:
