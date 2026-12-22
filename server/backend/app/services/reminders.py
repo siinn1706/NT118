@@ -5,7 +5,7 @@ import logging
 import uuid
 from typing import Iterable, Optional
 
-from sqlalchemy import and_, select
+from sqlalchemy import and_, delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.core import (
@@ -98,7 +98,14 @@ async def create_reminder(
     db: AsyncSession,
     user_id: uuid.UUID,
     body: ReminderCreateBody,
+    *,
+    future_only: bool = False,
 ) -> ReminderDTO:
+    """Create a reminder and its first occurrences.
+
+    With `future_only`, a slot that already passed today is left out, so a new medication schedule does not
+    start with a dose that is instantly due or missed.
+    """
     parsed_time = _parse_time_object(body.time)
     item = Reminder(
         user_id=user_id,
@@ -120,7 +127,7 @@ async def create_reminder(
     await db.flush()
     item.next_occurrence_at = derive_next_occurrence_at(item)
     await db.flush()
-    await materialize_for_reminder(db, item)
+    await materialize_for_reminder(db, item, future_only=future_only)
     await db.refresh(item)
     return _to_dto(item)
 
@@ -130,6 +137,7 @@ async def materialize_for_reminder(
     reminder: Reminder,
     *,
     now: Optional[datetime.datetime] = None,
+    future_only: bool = False,
 ) -> int:
     """Idempotently insert occurrence rows for `reminder` over the next horizon.
 
@@ -139,7 +147,12 @@ async def materialize_for_reminder(
     if not reminder.is_active or reminder.done:
         return 0
     slots = compute_next_n(reminder, since=now)
+    if future_only:
+        cutoff = now or datetime.datetime.now(datetime.timezone.utc)
+        slots = [slot for slot in slots if slot >= cutoff]
     if not slots:
+        reminder.next_occurrence_at = await _next_pending_slot(db, reminder.id, now=now)
+        await db.flush()
         return 0
     existing = (
         await db.execute(
@@ -169,6 +182,34 @@ async def materialize_for_reminder(
     reminder.next_occurrence_at = next_slot
     await db.flush()
     return inserted
+
+
+async def resync_future_occurrences(  # idor-ok: internal helper — reminder ownership verified by caller
+    db: AsyncSession,
+    reminder: Reminder,
+) -> None:
+    """Match upcoming occurrences to a reminder whose rule was edited in place.
+
+    Only untouched future rows change. Past rows and doses the user already acted on are history.
+    """
+    now = datetime.datetime.now(datetime.timezone.utc)
+    slots = compute_next_n(reminder, since=now)
+    # Deleted rather than cancelled: a cancelled row would be revived by a later resume, and would block its
+    # slot from being materialized again if the rule is widened back.
+    await db.execute(
+        delete(ReminderOccurrence).where(
+            ReminderOccurrence.reminder_id == reminder.id,
+            ReminderOccurrence.scheduled_at >= now,
+            ReminderOccurrence.scheduled_at.not_in(slots),
+            ReminderOccurrence.status.in_(
+                [
+                    ReminderOccurrenceStatusEnum.PENDING.value,
+                    ReminderOccurrenceStatusEnum.CANCELLED.value,
+                ]
+            ),
+        )
+    )
+    await materialize_for_reminder(db, reminder, now=now, future_only=True)
 
 
 async def _next_pending_slot(  # idor-ok: private helper — reminder ownership verified by caller
