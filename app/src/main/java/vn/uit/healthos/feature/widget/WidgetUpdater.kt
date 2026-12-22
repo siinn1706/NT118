@@ -7,6 +7,7 @@ import androidx.glance.appwidget.updateAll
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.PeriodicWorkRequest
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
@@ -22,6 +23,7 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import vn.uit.healthos.core.data.session.AppPreferencesRepository
 import vn.uit.healthos.core.data.session.TokenStore
 import vn.uit.healthos.feature.home.HomeRepository
@@ -63,25 +65,49 @@ enum class WidgetKind {
  * (fire-and-forget); a [WidgetRefreshWorker] also refreshes everything every 30 minutes for day rollover.
  */
 @Singleton
-class WidgetUpdater @Inject constructor(
-    @param:ApplicationContext private val context: Context,
-    private val workManager: WorkManager,
+class WidgetUpdater internal constructor(
+    private val render: suspend (WidgetKind) -> Unit,
+    private val enqueuePeriodicRefresh: (PeriodicWorkRequest) -> Unit,
 ) {
+    @Inject
+    constructor(
+        @ApplicationContext context: Context,
+        workManager: WorkManager,
+    ) : this(
+        render = { kind -> widgetFor(kind).updateAll(context) },
+        enqueuePeriodicRefresh = { request ->
+            workManager.enqueueUniquePeriodicWork(
+                WidgetRefreshWorker.UNIQUE_NAME,
+                ExistingPeriodicWorkPolicy.KEEP,
+                request,
+            )
+        },
+    )
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     suspend fun updateAll() = update(WidgetKind.entries)
 
+    /**
+     * Waits for the refresh, so a background receiver stays alive until its widgets are handed over, but at most
+     * [UPDATE_TIMEOUT_MS]: Glance waits for WorkManager without a limit, and a stuck queue must not block the caller.
+     * Widgets skipped that way catch up on the next refresh.
+     */
     suspend fun update(kinds: Collection<WidgetKind>) {
-        kinds.toSet().forEach { kind ->
-            try {
-                widgetFor(kind).updateAll(context)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                // A widget that fails to render must not break the write that triggered the refresh.
-                Log.w(TAG, "Widget refresh failed for $kind", e)
+        val finished = withTimeoutOrNull(UPDATE_TIMEOUT_MS) {
+            kinds.toSet().forEach { kind ->
+                try {
+                    render(kind)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // A widget that fails to render must not break the write that triggered the refresh.
+                    Log.w(TAG, "Widget refresh failed for $kind", e)
+                }
             }
+            true
         }
+        if (finished == null) Log.w(TAG, "Widget refresh gave up after $UPDATE_TIMEOUT_MS ms")
     }
 
     suspend fun update(vararg kinds: WidgetKind) = update(kinds.toList())
@@ -95,27 +121,24 @@ class WidgetUpdater @Inject constructor(
 
     fun schedulePeriodicRefresh() {
         val request = PeriodicWorkRequestBuilder<WidgetRefreshWorker>(REFRESH_INTERVAL_MINUTES, TimeUnit.MINUTES).build()
-        workManager.enqueueUniquePeriodicWork(
-            WidgetRefreshWorker.UNIQUE_NAME,
-            ExistingPeriodicWorkPolicy.KEEP,
-            request,
-        )
-    }
-
-    private fun widgetFor(kind: WidgetKind): GlanceAppWidget = when (kind) {
-        WidgetKind.VITAL_SCORE -> VitalScoreWidget()
-        WidgetKind.STEPS -> StepsWidget()
-        WidgetKind.HYDRATION -> HydrationWidget()
-        WidgetKind.NEXT_DOSE -> NextDoseWidget()
-        WidgetKind.SOS -> SosWidget()
-        WidgetKind.ASK_AI -> AskAiWidget()
-        WidgetKind.CALORIES -> CaloriesWidget()
-        WidgetKind.SMART_COACH -> SmartCoachWidget()
+        enqueuePeriodicRefresh(request)
     }
 
     private companion object {
         const val TAG = "WidgetUpdater"
         const val REFRESH_INTERVAL_MINUTES = 30L
+        const val UPDATE_TIMEOUT_MS = 5_000L
+
+        fun widgetFor(kind: WidgetKind): GlanceAppWidget = when (kind) {
+            WidgetKind.VITAL_SCORE -> VitalScoreWidget()
+            WidgetKind.STEPS -> StepsWidget()
+            WidgetKind.HYDRATION -> HydrationWidget()
+            WidgetKind.NEXT_DOSE -> NextDoseWidget()
+            WidgetKind.SOS -> SosWidget()
+            WidgetKind.ASK_AI -> AskAiWidget()
+            WidgetKind.CALORIES -> CaloriesWidget()
+            WidgetKind.SMART_COACH -> SmartCoachWidget()
+        }
     }
 }
 
