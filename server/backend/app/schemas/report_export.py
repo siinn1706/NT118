@@ -45,13 +45,3 @@ class ReportExportRequestDTO(BaseModel):
 class ReportExportRequestResponse(DataResponse[ReportExportRequestDTO]):
     ...
 
-
-class ReportExportSignedUrlData(BaseModel):
-    url: str
-    expires_in_s: int = Field(ge=1)
-    bytes: int = Field(ge=0)
-    expires_at: datetime.datetime
-
-
-class ReportExportSignedUrlResponse(DataResponse[ReportExportSignedUrlData]):
-    ...

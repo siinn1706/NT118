@@ -66,16 +66,40 @@ object NfcPayloadPolicy {
         "http://",
     )
 
-    /** Emergency card share URLs are always `{APP_URL}/e/{token}` (see the backend emergency SOS service). */
-    private const val EMERGENCY_PATH_PREFIX = "/e/"
+    /**
+     * Emergency card share URLs are always `{APP_URL}/e/{token}` with a `secrets.token_urlsafe` (base64url) token and
+     * no query or fragment (see the backend emergency profile service). Anything else, including dot segments and
+     * percent-encoded characters, is rejected.
+     */
+    private val EMERGENCY_PATH = Regex("""^/e/[A-Za-z0-9_-]+$""")
+
+    /** Public DNS names that always resolve to loopback, whatever the label in front of them. */
+    private val LOOPBACK_DNS_SUFFIXES = listOf(
+        "localhost",
+        "localhost.localdomain",
+        "localtest.me",
+        "lvh.me",
+        "vcap.me",
+        "lacolhost.com",
+        "localhost.direct",
+        "fuf.me",
+    )
+
+    /** Wildcard DNS services that resolve to the IP address written in the name (`10.0.0.1.nip.io`). */
+    private val IP_ECHO_DNS_SUFFIXES = listOf("nip.io", "sslip.io", "xip.io", "traefik.me", "nip.direct")
+
+    private val EMBEDDED_IPV4 = Regex("""(?<![0-9])(\d{1,3})[.-](\d{1,3})[.-](\d{1,3})[.-](\d{1,3})(?![0-9])""")
 
     /**
      * Validates the emergency share URL before it is burned onto a physical tag.
      *
-     * Always rejected: non-HTTP(S) schemes, embedded user-info (`https://trusted@evil/…`), loopback / emulator /
-     * unspecified hosts (a sticker read by a stranger's phone can never reach them), and paths outside `/e/{token}`.
+     * Always rejected: non-HTTP(S) schemes, embedded user-info (`https://trusted@evil/…`), ports outside 1..65535,
+     * any query or fragment, paths other than exactly `/e/{token}`, and loopback / emulator / unspecified hosts (a
+     * sticker read by a stranger's phone can never reach them), including names that always resolve to loopback
+     * (`localtest.me`, `127.0.0.1.nip.io`) and IPv6 forms embedding a loopback IPv4 (mapped, NAT64, 6to4).
      * When [requirePublicHttps] is set (release builds), the URL must also be HTTPS on a dotted public host: single-label
-     * names (`minio`), RFC 1918, CGNAT, link-local and IPv6 unique-local literals are rejected.
+     * names (`minio`), wildcard IP-echo DNS names (`*.nip.io`, `*.sslip.io`), RFC 1918, CGNAT, link-local and IPv6
+     * unique-local literals are rejected.
      */
     fun validateShareUrl(
         shareUrl: String?,
@@ -118,8 +142,10 @@ object NfcPayloadPolicy {
         val host = uri.host?.lowercase()?.trimEnd('.')
         if (host.isNullOrEmpty()) return false
         if (uri.rawUserInfo != null) return false
-        val rawPath = uri.rawPath.orEmpty()
-        if (!rawPath.startsWith(EMERGENCY_PATH_PREFIX) || rawPath.length <= EMERGENCY_PATH_PREFIX.length) return false
+        // URI accepts any digit run as a port (`:65536`) and reports an absent port as -1.
+        if (uri.port != -1 && uri.port !in 1..65_535) return false
+        if (uri.rawQuery != null || uri.rawFragment != null) return false
+        if (!EMERGENCY_PATH.matches(uri.rawPath.orEmpty())) return false
 
         val classification = classifyHost(host) ?: return false
         if (classification == HostClass.LOOPBACK_OR_UNSPECIFIED) return false
@@ -138,9 +164,12 @@ object NfcPayloadPolicy {
         LOOPBACK_OR_UNSPECIFIED,
     }
 
+    private fun hasDnsSuffix(host: String, suffix: String): Boolean = host == suffix || host.endsWith(".$suffix")
+
     /** Returns null when the host looks like an IP literal but is not a canonical one (e.g. `127.1`, `0x7f.0.0.1`). */
     private fun classifyHost(host: String): HostClass? {
-        if (host == "localhost" || host.endsWith(".localhost")) return HostClass.LOOPBACK_OR_UNSPECIFIED
+        if (LOOPBACK_DNS_SUFFIXES.any { hasDnsSuffix(host, it) }) return HostClass.LOOPBACK_OR_UNSPECIFIED
+        if (IP_ECHO_DNS_SUFFIXES.any { hasDnsSuffix(host, it) }) return classifyIpEchoName(host)
         if (host.startsWith("[")) {
             if (!host.endsWith("]")) return null
             return classifyIpv6(host.substring(1, host.length - 1))
@@ -150,6 +179,19 @@ object NfcPayloadPolicy {
         if (!looksNumeric) return HostClass.DNS_NAME
         val octets = parseCanonicalIpv4(host) ?: return null
         return classifyIpv4(octets)
+    }
+
+    /**
+     * `nip.io`-style names resolve to the IPv4 address spelled inside them. A loopback address, or a name whose
+     * address cannot be read (hex forms, bare suffix), is never reachable; any other address is treated as private so
+     * release builds reject the name while debug builds can still use it for a LAN backend.
+     */
+    private fun classifyIpEchoName(host: String): HostClass {
+        val match = EMBEDDED_IPV4.findAll(host).lastOrNull() ?: return HostClass.LOOPBACK_OR_UNSPECIFIED
+        val octets = IntArray(4) { match.groupValues[it + 1].toInt() }
+        if (octets.any { it > 255 }) return HostClass.LOOPBACK_OR_UNSPECIFIED
+        val embedded = classifyIpv4(octets)
+        return if (embedded == HostClass.LOOPBACK_OR_UNSPECIFIED) embedded else HostClass.PRIVATE_IP
     }
 
     private fun parseCanonicalIpv4(host: String): IntArray? {
@@ -198,13 +240,23 @@ object NfcPayloadPolicy {
             // IPv4-mapped: classify by the embedded IPv4 address.
             return classifyIpv4(IntArray(4) { bytes[12 + it].toInt() and 0xFF })
         }
+        val lowIpv4 = IntArray(4) { bytes[12 + it].toInt() and 0xFF }
         if (firstSixZero) {
             // Deprecated IPv4-compatible form (`::a.b.c.d`, e.g. `::7f00:1`):
             // classify by the embedded IPv4 address as well.
-            return classifyIpv4(IntArray(4) { bytes[12 + it].toInt() and 0xFF })
+            return classifyIpv4(lowIpv4)
         }
+        // IPv4-translated (`::ffff:0:a.b.c.d`) and the NAT64 well-known prefix (`64:ff9b::/96`) carry the IPv4
+        // destination in the low 32 bits.
+        val ipv4Translated = (0 until 4).all { words[it] == 0 } && words[4] == 0xFFFF && words[5] == 0
+        val nat64WellKnown = words[0] == 0x0064 && words[1] == 0xFF9B && (2 until 6).all { words[it] == 0 }
+        if (ipv4Translated || nat64WellKnown) return classifyIpv4(lowIpv4)
         val first = words[0]
         return when {
+            // Local-use NAT64 (`64:ff9b:1::/48`) only reaches the operator's own network.
+            first == 0x0064 && words[1] == 0xFF9B && words[2] == 0x0001 -> HostClass.PRIVATE_IP
+            // 6to4 (`2002:AABB:CCDD::/48`) routes to the IPv4 address in bits 16..47.
+            first == 0x2002 -> classifyIpv4(IntArray(4) { bytes[2 + it].toInt() and 0xFF })
             first and 0xFFC0 == 0xFE80 -> HostClass.PRIVATE_IP
             first and 0xFE00 == 0xFC00 -> HostClass.PRIVATE_IP
             first and 0xFF00 == 0xFF00 -> HostClass.PRIVATE_IP

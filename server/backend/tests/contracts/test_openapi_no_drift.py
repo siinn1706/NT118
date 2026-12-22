@@ -15,9 +15,13 @@ import pytest
 import yaml
 
 from .openapi_diff import allowed_openapi_drift_findings, diff, non_device_findings
+from .repo_paths import CONTRACT_PATH, skip_module_unless_present
+
+skip_module_unless_present(CONTRACT_PATH, reason="Core contract is not checked out next to the backend")
+assert CONTRACT_PATH is not None
 
 _REPORT_PATH = Path(__file__).parent / ".last_diff.md"
-_CONTRACT_PATH = Path(__file__).resolve().parents[3] / "contracts" / "openapi" / "core-api.yaml"
+_CONTRACT_PATH: Path = CONTRACT_PATH
 
 
 def _load_yaml(path: Path) -> dict:

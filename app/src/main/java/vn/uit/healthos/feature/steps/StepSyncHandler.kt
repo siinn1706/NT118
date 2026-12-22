@@ -11,8 +11,8 @@ import kotlinx.serialization.json.Json
 import vn.uit.healthos.core.data.outbox.OutboxHandler
 import vn.uit.healthos.core.network.ApiError
 import vn.uit.healthos.core.network.ApiResult
+import vn.uit.healthos.core.network.DataEnvelope
 import vn.uit.healthos.core.network.apiCall
-import vn.uit.healthos.core.network.map
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -93,7 +93,7 @@ class StepSyncHandler @Inject constructor(
                 idempotencyKey = payload.idempotencyKey,
                 body = batch,
             )
-        }.map { }
+        }.toIngestOutcome()
         return if (result is ApiResult.Failure && result.error.httpStatus == 404) {
             IngestAttempt.DeviceGone(deviceId, result.error)
         } else {
@@ -101,6 +101,30 @@ class StepSyncHandler @Inject constructor(
         }
     }
 }
+
+/**
+ * The server answers 200 even when a row failed to save, listing it in `errors`. Such a result is a server-side
+ * failure: report it as retryable so the outbox keeps the item instead of deleting unsaved data.
+ */
+internal fun ingestOutcome(result: HealthIngestResultDto): ApiResult<Unit> {
+    val firstError = result.errors.firstOrNull() ?: return ApiResult.Success(Unit)
+    return ApiResult.Failure(
+        ApiError(
+            code = firstError.reason,
+            message = "Server did not save ${result.errors.size} record(s): ${firstError.reason}",
+            httpStatus = INGEST_ROW_FAILED_STATUS,
+        ),
+    )
+}
+
+/** [ingestOutcome] of a successful ingest call; a failed call stays as it is. */
+internal fun ApiResult<DataEnvelope<HealthIngestResultDto>>.toIngestOutcome(): ApiResult<Unit> = when (this) {
+    is ApiResult.Success -> ingestOutcome(data.data)
+    is ApiResult.Failure -> this
+}
+
+/** Treated like a 5xx so [ApiError.isRetryable] keeps the item queued. */
+private const val INGEST_ROW_FAILED_STATUS = 500
 
 @Module
 @InstallIn(SingletonComponent::class)

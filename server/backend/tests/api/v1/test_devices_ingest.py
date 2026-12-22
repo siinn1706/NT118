@@ -280,6 +280,75 @@ async def test_ingest_publish_count_includes_deleted_rows(monkeypatch, authentic
     assert publish_calls == [(authenticated_user.id, "health_connect", 3)]
 
 
+@pytest.mark.parametrize(
+    ("errors", "expected_call"),
+    [([{"external_id": "steps-1", "reason": "UPSERT_FAILED"}], "release"), ([], "store")],
+)
+@pytest.mark.asyncio
+async def test_ingest_partial_failure_is_not_cached_for_replay(
+    monkeypatch, authenticated_user, errors, expected_call
+):
+    """A response carrying row errors must free the idempotency slot so the
+    client's retry of the same body is processed again, not replayed."""
+    import json
+    from types import SimpleNamespace
+
+    from app.api.v1.endpoints import devices as devices_endpoint
+    from app.schemas.sync import HealthIngestErrorRow, HealthIngestResult
+    from app.services.idempotency import IdempotencyOutcome, IdempotencyResult
+
+    device_id = uuid.uuid4()
+    raw_body = json.dumps({"records": [], "deletions": [], "next_changes_tokens": {}}).encode()
+    calls: list[str] = []
+
+    class _Request:
+        headers = {"Idempotency-Key": "partial-test", "content-length": str(len(raw_body))}
+
+        async def body(self):
+            return raw_body
+
+    class _Db:
+        async def commit(self):
+            return None
+
+    async def fake_acquire_or_wait(*_args, **_kwargs):
+        return IdempotencyResult(IdempotencyOutcome.OWN)
+
+    async def fake_noop(*_args, **_kwargs):
+        return None
+
+    async def fake_store(*_args, **_kwargs):
+        calls.append("store")
+
+    async def fake_release(*_args, **_kwargs):
+        calls.append("release")
+
+    async def fake_load_user_device(*_args, **_kwargs):
+        return SimpleNamespace(id=device_id, user_id=authenticated_user.id)
+
+    async def fake_upsert_batch(*_args, **_kwargs):
+        return HealthIngestResult(errors=[HealthIngestErrorRow(**e) for e in errors])
+
+    monkeypatch.setattr(devices_endpoint.idem_svc, "acquire_or_wait", fake_acquire_or_wait)
+    monkeypatch.setattr(devices_endpoint.idem_svc, "store", fake_store)
+    monkeypatch.setattr(devices_endpoint.idem_svc, "release", fake_release)
+    monkeypatch.setattr(devices_endpoint, "_load_user_device", fake_load_user_device)
+    monkeypatch.setattr(devices_endpoint, "audit", fake_noop)
+    monkeypatch.setattr(devices_endpoint.sync_svc, "validate_ingest_batch", lambda _d, b: b)
+    monkeypatch.setattr(devices_endpoint.sync_svc, "upsert_batch", fake_upsert_batch)
+    monkeypatch.setattr(devices_endpoint, "publish_vitals_updated", fake_noop)
+
+    await devices_endpoint.ingest_health_data(
+        device_id,
+        _Request(),  # type: ignore[arg-type]
+        authenticated_user,
+        _Db(),  # type: ignore[arg-type]
+        object(),  # type: ignore[arg-type]
+    )
+
+    assert calls == [expected_call]
+
+
 # ── PATCH /devices/{id}/permissions contract surface ────────────────────
 
 

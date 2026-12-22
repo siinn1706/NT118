@@ -109,7 +109,7 @@ class MedLabelParserTest {
         """.trimIndent()
 
         val result = MedLabelParser.parse(raw)
-        assertEquals("Siro Paracetamol", result.name)
+        assertEquals("Paracetamol", result.name)
         assertEquals("250mg/5ml", result.strength)
         assertEquals("liquid", result.form)
         assertEquals(listOf("07:00", "13:00", "19:00"), result.doseTimes)
@@ -393,5 +393,263 @@ class MedLabelParserTest {
     @Test
     fun `foldVietnamese strips diacritics including d with stroke`() {
         assertEquals("don thuoc vien nang cung duoc si", MedLabelParser.foldVietnamese("Đơn thuốc Viên nang cứng Dược sĩ"))
+    }
+
+    @Test
+    fun `day period next to an hour moves it into the afternoon or evening`() {
+        val label = """
+            PARACETAMOL 500 mg
+            Sáng 8h, chiều 2h uống 1 viên
+            Uống 2h sau ăn
+        """.trimIndent()
+        assertEquals(listOf("08:00", "14:00"), MedLabelParser.parse(label).doseTimes)
+        assertEquals(listOf("21:00"), MedLabelParser.parse("Tối 9h uống 1 viên").doseTimes)
+        assertEquals(listOf("19:30"), MedLabelParser.parse("Uống lúc 7h30 tối").doseTimes)
+        assertEquals(listOf("08:00", "14:00"), MedLabelParser.parse("Uống 8h sáng 2h chiều").doseTimes)
+        assertEquals(listOf("08:00", "14:00"), MedLabelParser.parse("Sáng 8h chiều 2h").doseTimes)
+        assertEquals(listOf("02:00"), MedLabelParser.parse("Uống lúc 2h đêm").doseTimes)
+    }
+
+    @Test
+    fun `short hour count before a meal is a gap not a clock time`() {
+        assertTrue(MedLabelParser.parse("Uống 2h sau ăn").doseTimes.none { it == "02:00" })
+        assertTrue(MedLabelParser.parse("Uống 1h trước ăn sáng").doseTimes.none { it == "01:00" })
+        assertEquals(listOf("20:00"), MedLabelParser.parse("Uống lúc 20h trước ăn").doseTimes)
+    }
+
+    @Test
+    fun `start time with a fixed interval schedules the whole day`() {
+        assertEquals(listOf("00:00", "08:00", "16:00"), MedLabelParser.parse("Uống lúc 8h, cách 8h").doseTimes)
+        assertEquals(
+            listOf("00:00", "06:00", "12:00", "18:00"),
+            MedLabelParser.parse("Uống vào 6h, cách nhau 6h").doseTimes,
+        )
+    }
+
+    @Test
+    fun `fractional doses stay in the instructions`() {
+        assertTrue(MedLabelParser.parse("Paracetamol 500mg\nUống 1/2 viên").instructions.contains("Uống 1/2 viên"))
+        assertTrue(MedLabelParser.parse("Uống ½ viên sau ăn").instructions.contains("Uống ½ viên"))
+        assertTrue(MedLabelParser.parse("Mỗi lần 1/4 viên").instructions.contains("Mỗi lần 1/4 viên"))
+        assertTrue(MedLabelParser.parse("Take 1/2 tablet with food").instructions.contains("Take 1/2 tablet"))
+    }
+
+    @Test
+    fun `sachet pack keeps its name and grams are not read from goi`() {
+        val result = MedLabelParser.parse("Gói Smecta 3g\nUống 1 gói")
+        assertEquals("Smecta", result.name)
+        assertEquals("3g", result.strength)
+        assertEquals("other", result.form)
+
+        // "gói" is never a gram unit, accented or not.
+        assertEquals("", MedLabelParser.parse("Uống 1 gói").strength)
+        assertEquals("", MedLabelParser.parse("Uong 1 goi").strength)
+        // A container line without a drug name is still packaging noise.
+        assertEquals("", MedLabelParser.parse("Hộp 10 gói x 3g").name)
+        assertEquals("", MedLabelParser.parse("Chai 100ml").name)
+    }
+
+    @Test
+    fun `form phrases around a drug name are stripped from the name`() {
+        val spray = MedLabelParser.parse("Xịt mũi Avamys")
+        assertEquals("Avamys", spray.name)
+        assertEquals("other", spray.form)
+        assertEquals("Avamys", MedLabelParser.parse("XỊT MŨI Avamys\nXịt mũi mỗi bên 2 nhát").name)
+
+        val drops = MedLabelParser.parse("Systane Eye drops 0.5%")
+        assertEquals("Systane", drops.name)
+        assertEquals("0.5%", drops.strength)
+        assertEquals("drops", drops.form)
+        assertEquals("Systane", MedLabelParser.parse("Eye drops Systane 0.5%").name)
+        assertEquals("Flixonase", MedLabelParser.parse("Flixonase Nasal spray").name)
+        assertEquals("", MedLabelParser.parse("Eye drops 0.5%").name)
+        assertEquals("", MedLabelParser.parse("Xịt mũi mỗi bên 2 nhát").name)
+    }
+
+    @Test
+    fun `suppositories are not tablets`() {
+        val result = MedLabelParser.parse("Viên đặt Polygynax\nĐặt 1 viên trước khi ngủ")
+        assertEquals("other", result.form)
+        assertEquals("Polygynax", result.name)
+        assertEquals("other", MedLabelParser.parse("Efferalgan 150mg\nViên đặt hậu môn").form)
+    }
+
+    @Test(timeout = 10_000)
+    fun `huge ocr input yields a bounded name`() {
+        val oneLine = MedLabelParser.parse("A".repeat(120_000) + " 500mg")
+        assertTrue(oneLine.name.length <= 80)
+
+        val words = MedLabelParser.parse(("Paracetamol extra ").repeat(7_000) + "500mg\nUống 2 lần/ngày")
+        assertTrue(words.name.length <= 80)
+        assertTrue(words.name.startsWith("Paracetamol extra"))
+        assertFalse(words.name.endsWith(" "))
+        assertTrue(words.name.endsWith("extra") || words.name.endsWith("Paracetamol"))
+
+        val manyLines = MedLabelParser.parse("Uống lúc 8h\n".repeat(50_000))
+        assertEquals(listOf("08:00"), manyLines.doseTimes)
+
+        // A normal label is unaffected by the caps.
+        assertEquals("Amoxicillin", MedLabelParser.parse("Amoxicillin 500mg\nUống 1 viên").name)
+    }
+
+    @Test
+    fun `calling a doctor is not a sachet`() {
+        val label = """
+            Paracetamol 500mg
+            Viên nén
+            Uống 1 viên khi sốt, nếu sốt cao gọi người nhà
+        """.trimIndent()
+        assertEquals("tablet", MedLabelParser.parse(label).form)
+    }
+
+    @Test
+    fun `a day period before an hour wins over a meal gap after it`() {
+        assertEquals(listOf("14:00"), MedLabelParser.parse("Paracetamol 500mg\nChiều 2h sau ăn").doseTimes)
+        assertEquals(listOf("14:00"), MedLabelParser.parse("Paracetamol 500mg\nUống 2h chiều sau ăn").doseTimes)
+        // "sáng" belongs to 8h here, so "2h sau ăn" stays a gap after the meal.
+        assertEquals(listOf("08:00"), MedLabelParser.parse("Paracetamol 500mg\nUống 8h sáng, 2h sau ăn").doseTimes)
+    }
+
+    @Test
+    fun `twelve at night is midnight`() {
+        assertEquals(listOf("00:00"), MedLabelParser.parse("Paracetamol 500mg\nUống lúc 12h đêm").doseTimes)
+        assertEquals(listOf("00:00"), MedLabelParser.parse("Paracetamol 500mg\nTối 12h").doseTimes)
+        assertEquals(listOf("12:00"), MedLabelParser.parse("Paracetamol 500mg\nTrưa 12h").doseTimes)
+    }
+
+    @Test
+    fun `an as-needed line with a clock time sets no reminder`() {
+        assertEquals(emptyList<String>(), MedLabelParser.parse("Paracetamol 500mg\nUống 8h cách 8h khi sốt").doseTimes)
+        assertEquals(
+            emptyList<String>(),
+            MedLabelParser.parse("Paracetamol 500mg\nKhi sốt trên 38 độ: sáng 8h, tối 8h").doseTimes,
+        )
+        assertEquals(emptyList<String>(), MedLabelParser.parse("Paracetamol 500mg\nKhi đau: uống sáng, tối").doseTimes)
+    }
+
+    @Test
+    fun `mixed and invalid fractions in doses`() {
+        val mixed = MedLabelParser.parse("Paracetamol 500mg\nUống 1 1/2 viên sau ăn")
+        assertTrue(mixed.instructions, mixed.instructions.contains("1 1/2 viên"))
+        val zero = MedLabelParser.parse("Paracetamol 500mg\nUống 3/0 viên")
+        assertFalse(zero.instructions, zero.instructions.contains("3/0"))
+    }
+
+    @Test
+    fun `a sachet word after the name is a sachet, not part of the name`() {
+        val result = MedLabelParser.parse("Smecta gói 3g\nUống 1 gói x 3 lần/ngày")
+        assertEquals("Smecta", result.name)
+        assertEquals("3g", result.strength.replace(" ", ""))
+        assertEquals("other", result.form)
+    }
+
+    @Test
+    fun `cream and syrup phrases are stripped from the name`() {
+        assertEquals("Fucidin", MedLabelParser.parse("Kem bôi Fucidin\nBôi 2 lần/ngày").name)
+        assertEquals("Fucidin", MedLabelParser.parse("Kem bôi da Fucidin 2%").name)
+        assertEquals("Prospan", MedLabelParser.parse("Siro ho Prospan\nUống 5ml x 3 lần/ngày").name)
+    }
+
+    @Test
+    fun `a drug name starting with Da keeps its letters after a cream header`() {
+        assertEquals("Daktarin", MedLabelParser.parse("Kem bôi Daktarin 2%").name)
+        assertEquals("Daivonex", MedLabelParser.parse("Thuốc mỡ Daivonex").name)
+    }
+
+    @Test
+    fun `external-use headers are stripped from the name`() {
+        assertEquals("Fucidin", MedLabelParser.parse("Thuốc bôi ngoài da Fucidin 2%").name)
+        assertEquals("Fucidin", MedLabelParser.parse("Kem bôi ngoài da Fucidin 2%").name)
+        assertEquals("Nizoral", MedLabelParser.parse("Kem bôi da đầu Nizoral 2%").name)
+        val external = MedLabelParser.parse("Thuốc dùng ngoài da Fucidin 2%")
+        assertEquals("Fucidin", external.name)
+        assertEquals("other", external.form)
+    }
+
+    @Test
+    fun `an as-needed sentence after a fixed schedule keeps the schedule`() {
+        assertEquals(
+            listOf("08:00", "20:00"),
+            MedLabelParser.parse("Paracetamol 500mg\nSáng 8h, tối 8h. Khi sốt uống thêm").doseTimes,
+        )
+        assertEquals(
+            listOf("08:00", "20:00"),
+            MedLabelParser.parse("Paracetamol 500mg\nSáng, tối. Khi sốt uống thêm 1 viên").doseTimes,
+        )
+        assertEquals(
+            listOf("08:00", "20:00"),
+            MedLabelParser.parse("Paracetamol 500mg\nNgày 2 lần sáng tối, khi đau tăng liều").doseTimes,
+        )
+        assertEquals(
+            emptyList<String>(),
+            MedLabelParser.parse("Paracetamol 500mg\nKhi sốt trên 38 độ: sáng 8h, tối 8h").doseTimes,
+        )
+    }
+
+    @Test
+    fun `face-cream and external-use headers leave only the drug`() {
+        assertEquals("Klenzit", MedLabelParser.parse("Kem bôi da mặt Klenzit").name)
+        // "mặt" is a body part only after "da"; on its own it may start the drug name.
+        assertEquals("Mặt trời", MedLabelParser.parse("Kem bôi Mặt trời 2%").name)
+        val solution = MedLabelParser.parse("Dung dịch dùng ngoài Betadine 10%")
+        assertEquals("Betadine", solution.name)
+        assertEquals("other", solution.form)
+        val external = MedLabelParser.parse("Thuốc dùng ngoài Betadine 10%")
+        assertEquals("Betadine", external.name)
+        assertEquals("other", external.form)
+    }
+
+    @Test
+    fun `a dose sentence beside an expiry date still sets the reminder`() {
+        assertEquals(listOf("08:00"), MedLabelParser.parse("Paracetamol 500mg\nHSD 21.12.2026. Sáng 8h").doseTimes)
+        assertEquals(emptyList<String>(), MedLabelParser.parse("Paracetamol 500mg\nNhà thuốc ABC. Mở cửa 7h").doseTimes)
+    }
+
+    @Test
+    fun `an as-needed spacing before a comma sets no reminder`() {
+        val none = emptyList<String>()
+        assertEquals(none, MedLabelParser.parse("Paracetamol 500mg\nUống 1 viên mỗi 6 giờ, khi sốt").doseTimes)
+        assertEquals(
+            none,
+            MedLabelParser.parse("Ibuprofen 400mg\nTake 1 tablet every 6 hours, as needed for pain").doseTimes,
+        )
+        assertEquals(
+            listOf("08:00", "20:00"),
+            MedLabelParser.parse("Paracetamol 500mg\nNgày 2 lần sáng tối, khi đau tăng liều").doseTimes,
+        )
+    }
+
+    @Test
+    fun `headers stop at a word end`() {
+        assertEquals("Sirolimus", MedLabelParser.parse("Sirolimus 1mg").name)
+        assertEquals("Hoastex", MedLabelParser.parse("Siro Hoastex 100ml").name)
+        assertEquals("Prospan", MedLabelParser.parse("Siro ho Prospan").name)
+    }
+
+    @Test
+    fun `an hour and minutes after a meal is a gap, not a clock time`() {
+        assertEquals(emptyList<String>(), MedLabelParser.parse("Paracetamol 500mg\nUống 1h30 sau ăn").doseTimes)
+        assertEquals(listOf("13:30"), MedLabelParser.parse("Paracetamol 500mg\nChiều 1h30 sau ăn").doseTimes)
+    }
+
+    @Test
+    fun `pharmacy opening hours are not dose times`() {
+        assertEquals(
+            emptyList<String>(),
+            MedLabelParser.parse("Paracetamol 500mg\nNhà thuốc ABC. Sáng 7h - Tối 22h").doseTimes,
+        )
+        assertEquals(
+            listOf("08:00"),
+            MedLabelParser.parse("Paracetamol 500mg\nNhà thuốc ABC, mở cửa 7h đến 22h. Sáng 8h").doseTimes,
+        )
+    }
+
+    @Test
+    fun `a minimum spacing is a limit, not a schedule`() {
+        val result = MedLabelParser.parse(
+            "Paracetamol 500mg\nUống 1 viên lúc 8h, cách nhau ít nhất 4 giờ, không quá 4 lần/ngày",
+        )
+        assertEquals(listOf("08:00"), result.doseTimes)
+        assertEquals(listOf("00:00", "08:00", "16:00"), MedLabelParser.parse("Paracetamol 500mg\nUống lúc 8h, cách 8h").doseTimes)
     }
 }

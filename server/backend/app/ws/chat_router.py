@@ -80,7 +80,7 @@ async def handle_ws_event(
 
     def chat_service_error_code(exc: Exception) -> str:
         message = str(exc).lower()
-        if isinstance(exc, PermissionError) or "not a member" in message:
+        if isinstance(exc, (PermissionError, chat_svc.ChatNotMemberError)) or "not a member" in message:
             return "CHAT_FORBIDDEN"
         return "CHAT_ERROR"
 
@@ -252,11 +252,8 @@ async def handle_ws_event(
 
         try:
             msg_dto = await chat_svc.edit_message(db, msg_id, conv_id, user_id, content)
-        except PermissionError as exc:
-            await ack_error("CHAT_FORBIDDEN", str(exc))
-            return
-        except ValueError as exc:
-            await ack_error("CHAT_ERROR", str(exc))
+        except (PermissionError, ValueError) as exc:
+            await ack_error(chat_service_error_code(exc), str(exc))
             return
 
         await db.commit()
@@ -283,11 +280,8 @@ async def handle_ws_event(
 
         try:
             msg_dto = await chat_svc.recall_message(db, msg_id, conv_id, user_id, delete_for_everyone)
-        except PermissionError as exc:
-            await ack_error("CHAT_FORBIDDEN", str(exc))
-            return
-        except ValueError as exc:
-            await ack_error("CHAT_ERROR", str(exc))
+        except (PermissionError, ValueError) as exc:
+            await ack_error(chat_service_error_code(exc), str(exc))
             return
 
         await db.commit()

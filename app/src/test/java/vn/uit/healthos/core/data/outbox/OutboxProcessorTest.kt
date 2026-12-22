@@ -1,5 +1,7 @@
 package vn.uit.healthos.core.data.outbox
 
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -69,7 +71,8 @@ class OutboxProcessorTest {
         }))
 
         assertEquals(OutboxRunResult.RETRY, processor.run())
-        assertEquals(1, store.items.single().attempts)
+        assertEquals(0, store.items.single().attempts)
+        assertEquals("NETWORK_ERROR: offline", store.items.single().lastError)
 
         online = true
         assertEquals(OutboxRunResult.SUCCESS, processor.run())
@@ -97,7 +100,7 @@ class OutboxProcessorTest {
             if (payload.contains("1")) {
                 ApiResult.Failure(ApiError("VALIDATION_ERROR", "bad", httpStatus = 422))
             } else {
-                networkDown
+                ApiResult.Failure(ApiError("HTTP_500", "boom", httpStatus = 500))
             }
         }), maxAttempts = 20)
 
@@ -275,5 +278,56 @@ class OutboxProcessorTest {
         assertEquals(OutboxRunResult.SUCCESS, processor.run())
         assertTrue(sent)
         assertTrue(store.items.isEmpty())
+    }
+
+    @Test
+    fun `long outage and rate limiting never exhaust the attempt limit`() = runTest {
+        val store = FakeStore(listOf(item(1, attempts = 19), item(2, attempts = 19)))
+        val rateLimited = ApiResult.Failure(ApiError("RATE_LIMITED", "slow down", httpStatus = 429))
+        val processor = processor(store, mapOf("meal.create" to OutboxHandler { payload ->
+            if (payload.contains("\"id\":1")) networkDown else rateLimited
+        }))
+
+        repeat(5) { assertEquals(OutboxRunResult.RETRY, processor.run()) }
+
+        assertEquals(listOf(19, 19), store.items.map { it.attempts })
+    }
+
+    @Test
+    fun `server errors still count attempts`() = runTest {
+        val store = FakeStore(listOf(item(1)))
+        val processor = processor(store, mapOf("meal.create" to OutboxHandler {
+            ApiResult.Failure(ApiError("HTTP_500", "boom", httpStatus = 500))
+        }))
+
+        assertEquals(OutboxRunResult.RETRY, processor.run())
+        assertEquals(1, store.items.single().attempts)
+    }
+
+    @Test
+    fun `retry delay doubles from 30 seconds and is capped at 5 minutes`() {
+        assertEquals(30_000L, OutboxBackoff.delayMs(1))
+        assertEquals(60_000L, OutboxBackoff.delayMs(2))
+        assertEquals(240_000L, OutboxBackoff.delayMs(4))
+        assertEquals(300_000L, OutboxBackoff.delayMs(5))
+        assertEquals(300_000L, OutboxBackoff.delayMs(37))
+        assertEquals(300_000L, OutboxBackoff.delayMs(Int.MAX_VALUE))
+    }
+
+    @Test
+    fun `a run cancelled mid-send records that item and stops before the next`() = runTest {
+        val store = FakeStore(listOf(item(1), item(2)))
+        val sent = mutableListOf<String>()
+        lateinit var run: Job
+        val handler = OutboxHandler { payload ->
+            sent += payload
+            run.cancel()
+            ApiResult.Success(Unit)
+        }
+        run = launch { processor(store, mapOf("meal.create" to handler)).run() }
+        run.join()
+
+        assertEquals(listOf("""{"id":1}"""), sent)
+        assertEquals(listOf(2L), store.items.map { it.id })
     }
 }

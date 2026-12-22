@@ -25,10 +25,17 @@ object MedLabelParser {
     private val COMBINING_MARKS = Regex("\\p{M}+")
 
     // Matches strengths like "500 mg", "5mg/5ml", "875mg/125mg", "20 mcg", "1000 IU", "0.5%", "0,05 mg".
-    // `%` is non-word so it cannot use a trailing `\b`; letter units keep `\b` so words like "gram" don't false-match.
+    // Letter units must not run into another letter so "gram" or the "g" of "gói" never reads as grams. The guard is
+    // a Unicode-aware lookaround rather than `\b`, which treats accented letters as non-word characters on newer JVMs.
     private val STRENGTH_REGEX = Regex(
-        """(?i)\b\d+(?:[.,]\d+)?\s*(?:(?:mg|mcg|ug|µg|g|ml|iu|ui)\b|%)(?:\s*/\s*\d+(?:[.,]\d+)?\s*(?:mg|ml)\b)?""",
+        """(?i)(?<![\p{L}\p{N}_])\d+(?:[.,]\d+)?\s*(?:(?:mg|mcg|ug|µg|g|ml|iu|ui)(?![\p{L}\p{N}\p{M}_])|%)""" +
+            """(?:\s*/\s*\d+(?:[.,]\d+)?\s*(?:mg|ml)(?![\p{L}\p{N}\p{M}_]))?""",
     )
+
+    // OCR text beyond these bounds is not a medication label; capping keeps parse cost linear and small.
+    private const val MAX_INPUT_CHARS = 8_000
+    private const val MAX_INPUT_LINES = 200
+    private const val MAX_NAME_LENGTH = 80
 
     // Explicit 24-hour clock times: "07:00", "7:30", "20:00".
     private val COLON_TIME_REGEX = Regex("""(?<!\d)([01]?\d|2[0-3]):([0-5]\d)(?!\d)""")
@@ -46,6 +53,10 @@ object MedLabelParser {
 
     // "8h/lần", "8h một lần": an interval written after the hour count.
     private val DURATION_CUE_AFTER = Regex("""^\s*(?:/\s*lan|mot\s+lan)\b""")
+
+    // "2h sau ăn", "1h trước bữa ăn": a short gap to a meal. Larger hours ("20h trước ăn") stay clock times.
+    private val MEAL_GAP_AFTER = Regex("""^\s*(?:(?:truoc|sau)(?:\s+(?:bua|khi))?\s+an|(?:before|after)\s+meals?)\b""")
+    private const val MAX_MEAL_GAP_HOURS = 3
     private const val DURATION_CUE_AFTER_WINDOW = 15
 
     // Prescription print/visit stamps such as "18/12/2026 14:35" must not become dose times.
@@ -63,6 +74,16 @@ object MedLabelParser {
         Regex("""\bq\s*(\d{1,2})\s*h\b"""),
     )
 
+    private val SENTENCE_END = Regex("""[.;](?=\s|$)""")
+
+    // A minimum spacing ("cách nhau ít nhất 4 giờ", "at least 6 hours apart") limits as-needed doses; it is no schedule.
+    private val MIN_INTERVAL_REGEX = Regex("""\b(?:it\s+nhat|toi\s+thieu|at\s+least)\b""")
+
+    // Opening hours on a pharmacy line ("Sáng 7h - Tối 22h", "7h đến 22h") are not dose times.
+    private val TIME_RANGE_REGEX = Regex(
+        """\d{1,2}\s*(?:h|gio|:)\s*\d{0,2}\s*(?:[-–~]|den)\s*(?:(?:sang|trua|chieu|toi|dem)\s*)?\d{1,2}\s*(?:h|gio|:)""",
+    )
+
     // As-needed dosing: no fixed reminder times may be derived from such a line.
     private val PRN_REGEX = Regex(
         """\bkhi\s+(?:sot|dau|can|ho|buon\s+non|non|kho\s+tho|tieu\s+chay|met)\b|\bneu\s+(?:sot|dau)\b|\bas\s+needed\b|\bprn\b""",
@@ -71,7 +92,7 @@ object MedLabelParser {
     // Leading dosage-form / Rx headers in front of the drug name ("Viên nén bao phim Paracetamol 500mg",
     // "Rx Thuốc kê đơn Amoxicillin 500mg"), matched on folded text.
     private val LEADING_FORM_PREFIX = Regex(
-        """^(?:\s*(?:rx\b\.?|thuoc\s+ke\s+don|thuoc\s+nho\s+(?:mat|mui|tai)|thuoc\s+(?:boi|mo)|vien\s+nen(?:\s+bao(?:\s+phim|\s+duong)?)?(?:\s+tan\s+trong\s+ruot)?|vien\s+nang(?:\s+cung|\s+mem)?|vien\s+sui|hon\s+dich\s+uong|dung\s+dich\s+uong|dung\s+dich\s+nho\s+(?:mat|mui|tai))\s*[:\-–]?)+\s*""",
+        """^(?:\s*(?:rx\b\.?|thuoc\s+ke\s+don|thuoc\s+nho\s+(?:mat|mui|tai)|nho\s+(?:mat|mui|tai)|thuoc\s+xit(?:\s+(?:mui|hong))?|xit\s+(?:mui|hong)|(?:eye|ear|nasal)\s+drops|nasal\s+spray|vien\s+dat(?:\s+(?:am\s+dao|hau\s+mon))?|(?:thuoc|kem|dung\s+dich)\s+(?:boi|mo|dung)(?:\s+ngoai)?(?:\s+da(?:\s+(?:dau|mat))?)?|siro(?:\s+ho)?|vien\s+nen(?:\s+bao(?:\s+phim|\s+duong)?)?(?:\s+tan\s+trong\s+ruot)?|vien\s+nang(?:\s+cung|\s+mem)?|vien\s+sui|hon\s+dich\s+uong|dung\s+dich\s+uong|dung\s+dich\s+nho\s+(?:mat|mui|tai))(?![a-z0-9])\s*[:\-–]?)+\s*""",
     )
 
     // "<Label>: <digits>" lines such as "Tuổi: 42" or "Mã BN: 123456" are never drug names.
@@ -79,8 +100,15 @@ object MedLabelParser {
 
     private val LEADING_LIST_PREFIX = Regex("""(?i)^\s*(?:rp/?\s*|\d+[.)]\s*|[-•*]\s*)+""")
     private val TRAILING_FORM_SUFFIX = Regex(
-        """(?i)(?:\s*[-:,/|]*\s*(?:vi[eêệ]n\s+n[eé]n(?:\s+bao(?:\s+phim|\s+đường)?)?|vi[eêệ]n\s+nang(?:\s+c[ứu]ng|\s+m[ềe]m)?|vi[eêệ]n\s+bao(?:\s+phim)?|vi[eêệ]n|tablets?|capsules?|caplets?|syrup|suspension|solution))+\s*$""",
+        """(?iu)(?:\s*[-:,/|]*\s*(?:vi[eêệ]n\s+n[eé]n(?:\s+bao(?:\s+phim|\s+đường)?)?|vi[eêệ]n\s+nang(?:\s+c[ứu]ng|\s+m[ềe]m)?|vi[eêệ]n\s+bao(?:\s+phim)?|vi[eêệ]n\s+[đd][ặa]t|vi[eêệ]n|tablets?|capsules?|caplets?|syrup|suspension|solution|(?:eye|ear|nasal)\s+drops|drops|nasal\s+spray|spray|(?:thu[ốo]c\s+)?nh[ỏo]\s+(?:m[ắa]t|m[ũu]i|tai)|(?:thu[ốo]c\s+)?x[ịi]t(?:\s+(?:m[ũu]i|h[ọo]ng))?|g[oó]i))+\s*$""",
     )
+
+    // Container words in front of a drug on a pack ("Gói Smecta 3g", "Hộp Paracetamol 500mg"), matched on folded text.
+    private val CONTAINER_PREFIX = Regex("""^(?:hop|vi|chai|lo|tuyp|goi)\s+""")
+
+    // Numeric dose amounts in instructions, including fractions ("1/2 viên", "½ viên").
+    // Whole, decimal, fractional and mixed amounts ("1 1/2"); a zero denominator is not an amount.
+    private const val DOSE_AMOUNT = """(?:\d+\s+\d+\s*/\s*[1-9]\d*|\d+\s*/\s*[1-9]\d*|\d+(?:[.,]\d+)?|[½¼¾])"""
     private val TRAILING_PUNCTUATION = Regex("""[\s\-:,;/|()]+$""")
     private val LEADING_PUNCTUATION = Regex("""^[\s\-:,;/|]+""")
 
@@ -218,13 +246,27 @@ object MedLabelParser {
         "thuoc boi",
         "kem boi",
         "thuoc mo",
+        "ngoai da",
+        "dung ngoai",
         "xit mui",
         "xit hong",
         "cream",
         "ointment",
         "nasal spray",
         "inhaler",
+        // Suppositories / pessaries ("Viên đặt") are not swallowed tablets.
+        "vien dat",
+        "dat am dao",
+        "dat hau mon",
+        "suppository",
+        "suppositories",
+        "pessary",
     )
+
+    // Sachets of powder or gel ("Gói Smecta 3g", "Uống 1 gói") have no dedicated form; checked after liquids. Folded
+    // "goi" is also "gọi" ("gọi bác sĩ"), so it counts only at a line start, after a count or before a weight.
+    private val SACHET_KEYWORDS = listOf("sachet", "sachets", "thuoc bot", "bot pha")
+    private val SACHET_GOI = Regex("""(?m)(?:^|\d\s*)goi(?![a-z0-9])|\bgoi\s*\d+(?:[.,]\d+)?\s*(?:g|mg|gam)\b""")
     private val LIQUID_KEYWORDS = listOf(
         "siro",
         "syrup",
@@ -240,6 +282,13 @@ object MedLabelParser {
     private val FREQ_VI_REGEX = Regex("""\b([1-4])\s*lan\s*/\s*ngay\b|\bngay\s*(?:uong\s*)?([1-4])\s*lan\b|\b([1-4])x\s*/\s*ngay\b""")
     private val FREQ_EN_REGEX = Regex("""\b([1-4])\s*times?\s*(?:a|per)?\s*day\b|\b([1-4])\s*times?\s*daily\b""")
 
+    // A day period written right before a clock time ("Chiều 2h", "Tối uống lúc 9h") or right after it ("7h30 tối").
+    private val PERIOD_BEFORE_TIME = Regex("""(?<![a-z0-9])(sang|trua|chieu|toi|dem)\s*,?\s*(?:(?:uong|luc|vao)\s+)*$""")
+    private val TIME_BEFORE_PERIOD = Regex("""\d{1,2}\s*(?:h|gio|:)\s*\d{0,2}\s*$""")
+    private val PERIOD_AFTER_TIME = Regex("""^\s*(sang|trua|chieu|toi|dem)(?![a-z0-9])""")
+
+    private data class ClockMatch(val start: Int, val end: Int, val hour: Int, val minute: Int)
+
     private val PERIOD_RULES: List<Pair<Regex, String>> = listOf(
         Regex("""\b(?:sang|morning)\b""") to "08:00",
         Regex("""\b(?:trua|noon|midday)\b""") to "12:00",
@@ -249,9 +298,9 @@ object MedLabelParser {
 
     // Instruction patterns matched against folded text, mapped to their clean original substring spans.
     private val INSTRUCTION_PATTERNS: List<Regex> = listOf(
-        Regex("""\bmoi lan\s+\d+(?:[.,]\d+)?\s*(?:vien|goi|ong|ml|thia|muong|giot)\b"""),
-        Regex("""\buong\s+\d+(?:[.,]\d+)?\s*(?:vien|goi|ong|ml|thia|muong|giot)(?:\s*/\s*lan)?\b"""),
-        Regex("""\btake\s+\d+(?:[.,]\d+)?\s*(?:tablets?|capsules?|ml|drops?)\b"""),
+        Regex("""\bmoi lan\s+$DOSE_AMOUNT\s*(?:vien|goi|ong|ml|thia|muong|giot)\b"""),
+        Regex("""\buong\s+$DOSE_AMOUNT\s*(?:vien|goi|ong|ml|thia|muong|giot)(?:\s*/\s*lan)?\b"""),
+        Regex("""\btake\s+$DOSE_AMOUNT\s*(?:tablets?|capsules?|ml|drops?)\b"""),
         Regex("""\b(?:uong\s+)?sau(?:\s+bua)?\s+an(?:\s+\d+\s*(?:phut|gio|tieng|h))?\b"""),
         Regex("""\b(?:uong\s+)?truoc(?:\s+bua)?\s+an(?:\s+\d+\s*(?:phut|gio|tieng|h))?\b"""),
         Regex("""\b(?:cach(?:\s+nhau)?(?:\s+moi)?|moi)\s*\d{1,2}(?:\s*(?:h|gio|tieng)?\s*[-–]\s*\d{1,2})?\s*(?:h|gio|tieng)\b"""),
@@ -272,8 +321,11 @@ object MedLabelParser {
         "hon", "ong", "uong", "nho", "giot", "tablet", "tablets", "capsule", "capsules",
         "caplet", "syrup", "suspension", "solution", "usp", "bp", "ep", "oral",
         "thuoc", "mat", "mui", "tai", "drops", "eye", "ear", "nasal", "kem", "boi", "xit", "mo",
-        "cream", "ointment", "rx",
+        "cream", "ointment", "rx", "spray", "dat", "suppository", "suppositories",
+        "hop", "vi", "chai", "lo", "tuyp", "goi", "sachet", "sachets", "x",
     )
+
+    private const val MINUTES_PER_DAY = 24 * 60
 
     private data class ParsedLine(
         val index: Int,
@@ -285,10 +337,11 @@ object MedLabelParser {
     )
 
     fun parse(rawText: String): ParsedMedLabel {
-        val rawLines = rawText
+        val rawLines = boundInput(rawText)
             .lineSequence()
             .map { it.trim().replace(MULTI_SPACE, " ") }
             .filter { it.isNotEmpty() }
+            .take(MAX_INPUT_LINES)
             .toList()
         if (rawLines.isEmpty()) return ParsedMedLabel()
 
@@ -334,6 +387,23 @@ object MedLabelParser {
             instructions = instructions,
             confidence = confidence,
         )
+    }
+
+    /** Keeps at most [MAX_INPUT_CHARS] characters, cutting at the last complete line when there is one. */
+    private fun boundInput(rawText: String): String {
+        if (rawText.length <= MAX_INPUT_CHARS) return rawText
+        val head = rawText.substring(0, MAX_INPUT_CHARS)
+        val lastBreak = head.lastIndexOf('\n')
+        return if (lastBreak > 0) head.substring(0, lastBreak) else head
+    }
+
+    /** Caps a drug name at [MAX_NAME_LENGTH] characters, preferring to cut between words. */
+    private fun capName(name: String): String {
+        if (name.length <= MAX_NAME_LENGTH) return name
+        val head = name.substring(0, MAX_NAME_LENGTH + 1)
+        val lastSpace = head.lastIndexOf(' ')
+        val cut = if (lastSpace >= MAX_NAME_LENGTH / 2) head.substring(0, lastSpace) else name.substring(0, MAX_NAME_LENGTH)
+        return TRAILING_PUNCTUATION.replace(cut, "").trim()
     }
 
     /** Lower-cases and strips Vietnamese diacritics (including đ/Đ) using NFD normalization. */
@@ -422,6 +492,7 @@ object MedLabelParser {
         if (OTHER_FORM_KEYWORDS.any { containsPhrase(corpus, it) }) return "other" to true
         if (CAPSULE_KEYWORDS.any { containsPhrase(corpus, it) }) return "capsule" to true
         if (LIQUID_KEYWORDS.any { containsPhrase(corpus, it) }) return "liquid" to true
+        if (SACHET_GOI.containsMatchIn(corpus) || SACHET_KEYWORDS.any { containsPhrase(corpus, it) }) return "other" to true
         if (TABLET_KEYWORDS.any { containsPhrase(corpus, it) }) return "tablet" to true
         if (Regex("""\b\d+(?:[.,]\d+)?\s*ml\b|/\s*\d+(?:[.,]\d+)?\s*ml\b|\bml\b""").containsMatchIn(corpus)) {
             return "liquid" to true
@@ -430,34 +501,35 @@ object MedLabelParser {
     }
 
     private fun extractDoseTimes(lines: List<ParsedLine>): List<String> {
-        val nonNoise = lines.filterNot { it.isAdminNoise }
-        val foldedForTimes = nonNoise.joinToString("\n") { it.folded }
+        val scheduledLines = lines.mapNotNull { line ->
+            val folded = if (line.isAdminNoise) dosageSentences(line.folded) else line.folded
+            folded?.let(::scheduledPart)
+        }
+        val scheduled = scheduledLines.joinToString("\n")
 
-        // 1. Explicit clock times first ("07:00", "8h30", "20h"), ignoring date-time stamps and hour durations.
-        val explicit = linkedSetOf<String>()
-        for (line in nonNoise) {
-            val text = DATE_TIME_REGEX.replace(line.folded, " ")
-            for (m in COLON_TIME_REGEX.findAll(text)) {
-                val h = m.groupValues[1].toInt()
-                val min = m.groupValues[2].toInt()
-                explicit += String.format(Locale.ROOT, "%02d:%02d", h, min)
-            }
-            for (m in H_TIME_REGEX.findAll(text)) {
-                val minutes = m.groupValues[2]
-                if (minutes.isEmpty() && isHourDuration(text, m.range)) continue
-                val h = m.groupValues[1].toInt()
-                val min = minutes.takeIf { it.isNotEmpty() }?.toInt() ?: 0
-                explicit += String.format(Locale.ROOT, "%02d:%02d", h, min)
-            }
+        // 1. Explicit clock times first ("07:00", "8h30", "20h"), ignoring date-time stamps and hour durations, and
+        // read in the day period written next to them ("chiều 2h" is 14:00).
+        val explicit = linkedSetOf<Int>()
+        for (line in scheduledLines) {
+            val text = DATE_TIME_REGEX.replace(line, " ")
+            explicit += clockTimesInLine(text)
         }
         if (explicit.isNotEmpty()) {
-            return explicit.sorted().take(8)
+            // One start time plus a fixed interval ("Uống lúc 8h, cách 8h") spans the whole day from that start.
+            val interval = if (explicit.size == 1) fixedIntervalHours(scheduled) else null
+            val minutes = if (interval != null) {
+                val start = explicit.first()
+                (0 until 24 / interval).map { (start + it * interval * 60) % MINUTES_PER_DAY }
+            } else {
+                explicit.toList()
+            }
+            return minutes.sorted().take(8).map { String.format(Locale.ROOT, "%02d:%02d", it / 60, it % 60) }
         }
 
         // 2. Period keywords ("sáng", "trưa", "chiều", "tối").
         val periods = linkedSetOf<String>()
         for ((pattern, hhmm) in PERIOD_RULES) {
-            if (pattern.containsMatchIn(foldedForTimes)) {
+            if (pattern.containsMatchIn(scheduled)) {
                 periods += hhmm
             }
         }
@@ -465,11 +537,7 @@ object MedLabelParser {
             return periods.sorted()
         }
 
-        // 3. Frequency ("2 lần/ngày", "BID", ...) or dosing interval ("cách 8h", "every 8 hours"), taken only from
-        // lines without an as-needed condition: "Mỗi 6h uống 1 viên khi sốt" must not schedule fixed reminders.
-        val scheduled = nonNoise
-            .filterNot { PRN_REGEX.containsMatchIn(it.folded) }
-            .joinToString("\n") { it.folded }
+        // 3. Frequency ("2 lần/ngày", "BID", ...) or dosing interval ("cách 8h", "every 8 hours").
         val viFreq = FREQ_VI_REGEX.find(scheduled)?.let { m ->
             (1..3).firstNotNullOfOrNull { idx -> m.groupValues[idx].takeIf { it.isNotEmpty() }?.toIntOrNull() }
         }
@@ -493,6 +561,108 @@ object MedLabelParser {
         }
     }
 
+    /**
+     * Clock times in one folded line as minutes after midnight. A day period word is used once: the time takes the
+     * period written right before it unless an earlier time already took that word as its suffix ("8h sáng 2h chiều"),
+     * otherwise the period right after it.
+     */
+    private fun clockTimesInLine(text: String): List<Int> {
+        val matches = mutableListOf<ClockMatch>()
+        for (m in COLON_TIME_REGEX.findAll(text)) {
+            matches += ClockMatch(m.range.first, m.range.last + 1, m.groupValues[1].toInt(), m.groupValues[2].toInt())
+        }
+        for (m in H_TIME_REGEX.findAll(text)) {
+            val minutes = m.groupValues[2]
+            if (minutes.isEmpty() && isHourDuration(text, m.range)) continue
+            val hour = m.groupValues[1].toInt()
+            // "2h sau ăn" and "1h30 sau ăn" are gaps after a meal, but "Chiều 2h sau ăn" is 14:00 taken after a meal.
+            val mealGap = hour <= MAX_MEAL_GAP_HOURS &&
+                MEAL_GAP_AFTER.containsMatchIn(text.substring(m.range.last + 1)) &&
+                !hasOwnPeriodBefore(text, m.range.first)
+            if (mealGap) continue
+            matches += ClockMatch(m.range.first, m.range.last + 1, hour, minutes.toIntOrNull() ?: 0)
+        }
+        matches.sortBy { it.start }
+
+        var consumedUpTo = 0
+        return matches.map { match ->
+            val prefix = PERIOD_BEFORE_TIME.find(text.substring(0, match.start))
+                ?.takeIf { it.range.first >= consumedUpTo }
+            val period = if (prefix != null) {
+                prefix.groupValues[1]
+            } else {
+                PERIOD_AFTER_TIME.find(text.substring(match.end))?.let { suffix ->
+                    consumedUpTo = match.end + suffix.range.last + 1
+                    suffix.groupValues[1]
+                }
+            }
+            consumedUpTo = maxOf(consumedUpTo, match.end)
+            applyPeriod(match.hour, period) * 60 + match.minute
+        }
+    }
+
+    /**
+     * The part of a folded line that sets fixed reminders. An as-needed condition ("khi sốt") never does, whatever
+     * times or periods it names: a sentence that opens with one ("Khi sốt trên 38 độ: sáng 8h, tối 8h") is dropped,
+     * and one added after a comma ("Ngày 2 lần sáng tối, khi đau tăng liều") is cut off, keeping the fixed schedule
+     * before it. A spacing alone before the comma ("Uống 1 viên mỗi 6 giờ, khi sốt") is how often the as-needed dose
+     * may be taken, so that sentence is dropped too. Sentences end at "." or ";" followed by a space, so "1.5" and
+     * "21.12.2026" stay whole.
+     */
+    private fun scheduledPart(folded: String): String? = SENTENCE_END.split(folded)
+        .mapNotNull { sentence ->
+            val prn = PRN_REGEX.find(sentence) ?: return@mapNotNull sentence
+            val cut = sentence.lastIndexOf(',', prn.range.first)
+            sentence.substring(0, cut.coerceAtLeast(0)).takeIf { cut > 0 && namesFixedTimes(it) }
+        }
+        .filter { it.isNotBlank() }
+        .takeIf { it.isNotEmpty() }
+        ?.joinToString(". ")
+
+    /** Whether [folded] names clock times or day periods, not counting the hours of a dosing interval. */
+    private fun namesFixedTimes(folded: String): Boolean {
+        val withoutIntervals = INTERVAL_HOURS_REGEXES.fold(DATE_TIME_REGEX.replace(folded, " ")) { text, regex ->
+            regex.replace(text, " ")
+        }
+        return clockTimesInLine(withoutIntervals).isNotEmpty() ||
+            PERIOD_RULES.any { (pattern, _) -> pattern.containsMatchIn(withoutIntervals) }
+    }
+
+    /**
+     * The dosage sentences of a line judged administrative noise: "HSD 21.12.2026. Sáng 8h" still schedules 08:00,
+     * while "Nhà thuốc ABC. Mở cửa 7h" and opening hours ("Sáng 7h - Tối 22h") schedule nothing.
+     */
+    private fun dosageSentences(folded: String): String? = SENTENCE_END.split(folded)
+        .map { it.trim() }
+        .filter { isDosageLine(it) && !isAdminNoiseLine(it, it) && !TIME_RANGE_REGEX.containsMatchIn(it) }
+        .takeIf { it.isNotEmpty() }
+        ?.joinToString(". ")
+
+    /** A day period right before [start] that is not the suffix of an earlier time ("8h sáng, 2h sau ăn"). */
+    private fun hasOwnPeriodBefore(text: String, start: Int): Boolean {
+        val prefix = PERIOD_BEFORE_TIME.find(text.substring(0, start)) ?: return false
+        return !TIME_BEFORE_PERIOD.containsMatchIn(text.substring(0, prefix.range.first))
+    }
+
+    /** Moves a 12-hour reading into the afternoon or evening when the label says so ("tối 9h" is 21:00). */
+    private fun applyPeriod(hour: Int, period: String?): Int = when (period) {
+        "chieu" -> if (hour in 1..11) hour + 12 else hour
+        // "12h đêm" and "tối 12h" are midnight.
+        "toi" -> if (hour == 12) 0 else if (hour in 1..11) hour + 12 else hour
+        "trua" -> if (hour in 1..5) hour + 12 else hour
+        "dem" -> if (hour == 12) 0 else if (hour in 6..11) hour + 12 else hour
+        else -> hour
+    }
+
+    /** A single fixed interval that divides the day ("cách 8h"), or null for ranges and other spacings. */
+    private fun fixedIntervalHours(folded: String): Int? {
+        if (INTERVAL_RANGE_REGEX.containsMatchIn(folded) || MIN_INTERVAL_REGEX.containsMatchIn(folded)) return null
+        val hours = INTERVAL_HOURS_REGEXES.firstNotNullOfOrNull { regex ->
+            regex.find(folded)?.groupValues?.get(1)?.toIntOrNull()
+        } ?: return null
+        return hours.takeIf { it in setOf(4, 6, 8, 12) }
+    }
+
     private fun isHourDuration(foldedLine: String, range: IntRange): Boolean {
         val before = foldedLine.substring((range.first - DURATION_CUE_WINDOW).coerceAtLeast(0), range.first)
         if (DURATION_CUE_BEFORE.containsMatchIn(before)) return true
@@ -505,7 +675,7 @@ object MedLabelParser {
      * waking day into supported reminder slots yield null, leaving times for the user to set.
      */
     private fun intervalFrequency(folded: String): Int? {
-        if (INTERVAL_RANGE_REGEX.containsMatchIn(folded)) return null
+        if (INTERVAL_RANGE_REGEX.containsMatchIn(folded) || MIN_INTERVAL_REGEX.containsMatchIn(folded)) return null
         val hours = INTERVAL_HOURS_REGEXES.firstNotNullOfOrNull { regex ->
             regex.find(folded)?.groupValues?.get(1)?.toIntOrNull()
         } ?: return null
@@ -612,13 +782,16 @@ object MedLabelParser {
 
         val candidates = mutableListOf<Candidate>()
         for (line in lines) {
-            if (line.isAdminNoise || line.isPackagingNoise) continue
-            if (LABELLED_NUMBER_LINE.matches(line.raw)) continue
-            val hasStrength = STRENGTH_REGEX.containsMatchIn(line.raw)
+            if (line.isAdminNoise) continue
+            // Packaging lines are noise unless a container word fronts "<name> <strength>" ("Gói Smecta 3g").
+            val source = if (line.isPackagingNoise) packagedDrugText(line.raw) ?: continue else line.raw
+            if (LABELLED_NUMBER_LINE.matches(source)) continue
+            val hasStrength = STRENGTH_REGEX.containsMatchIn(source)
             // A dosage line still names the drug when it opens with "<name> <strength>", as in merged prescription
             // rows ("1. Amoxicillin 500mg - Ngày uống 2 lần"); otherwise it is instructions only.
-            if (line.isDosageLine && !(hasStrength && hasNameBeforeStrength(line.raw))) continue
-            val cleaned = cleanDrugName(line.raw)
+            // A form phrase fronting a bare name ("Xịt mũi Avamys") also names the drug.
+            if (line.isDosageLine && !(hasStrength && hasNameBeforeStrength(source)) && !isFormLedName(source)) continue
+            val cleaned = cleanDrugName(source)
             if (cleaned.length < 2) continue
 
             val foldedCleaned = foldVietnamese(cleaned)
@@ -646,7 +819,31 @@ object MedLabelParser {
             .sortedWith(compareByDescending<Candidate> { it.score }.thenBy { it.index })
             .firstOrNull()
             ?.cleanedName
+            ?.let(::capName)
             .orEmpty()
+    }
+
+    /** "<container> <name> <strength>" with the container word removed, or null when no named drug follows it. */
+    private fun packagedDrugText(rawLine: String): String? {
+        val text = LEADING_LIST_PREFIX.replace(rawLine, "").trim()
+        val stripped = stripFoldedPrefix(text, CONTAINER_PREFIX)
+        if (stripped.isEmpty() || stripped.length == text.length) return null
+        return stripped.takeIf { STRENGTH_REGEX.containsMatchIn(it) && hasNameBeforeStrength(it) }
+    }
+
+    /**
+     * True for a form phrase followed by a bare drug name ("Xịt mũi Avamys", "Nhỏ mắt Systane"). The remainder must
+     * read like a name: no dosing cue, no loose counts ("Xịt mũi mỗi bên 2 nhát"), and a capitalised first letter.
+     */
+    private fun isFormLedName(rawLine: String): Boolean {
+        val text = LEADING_LIST_PREFIX.replace(rawLine, "").trim()
+        val core = stripLeadingFormPrefix(text)
+        if (core.isEmpty() || core.length == text.length) return false
+        val foldedCore = foldVietnamese(core)
+        if (isDosageLine("$foldedCore ")) return false
+        if (INSTRUCTION_PATTERNS.any { it.containsMatchIn(foldedCore) }) return false
+        if (core.any(Char::isDigit) && !STRENGTH_REGEX.containsMatchIn(core)) return false
+        return core.firstOrNull(Char::isLetter)?.isUpperCase() == true
     }
 
     private fun hasNameBeforeStrength(rawLine: String): Boolean {
@@ -662,8 +859,11 @@ object MedLabelParser {
     }
 
     /** Removes leading dosage-form / Rx headers, mapping the folded match back onto the accented text. */
-    private fun stripLeadingFormPrefix(text: String): String {
-        val match = LEADING_FORM_PREFIX.find(foldVietnamese(text)) ?: return text
+    private fun stripLeadingFormPrefix(text: String): String = stripFoldedPrefix(text, LEADING_FORM_PREFIX)
+
+    /** Removes a [prefix] matched on folded text from the accented [text]. */
+    private fun stripFoldedPrefix(text: String, prefix: Regex): String {
+        val match = prefix.find(foldVietnamese(text)) ?: return text
         val foldedEnd = match.range.last + 1
         if (foldedEnd <= 0) return text
         // Folding never lengthens a prefix, so the first raw prefix whose folded length reaches the end is exact.
