@@ -121,6 +121,10 @@ fun SafetyScreen(
         !context.isGranted(Manifest.permission.ACCESS_FINE_LOCATION) &&
             !context.isGranted(Manifest.permission.ACCESS_COARSE_LOCATION)
     }
+    val notificationsMissing = remember(context, permissionRefresh) {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !context.isGranted(Manifest.permission.POST_NOTIFICATIONS)
+    }
     var fallNeedsNotifications by rememberSaveable { mutableStateOf(false) }
     var nfcUnsupportedNotice by rememberSaveable { mutableStateOf(false) }
     var nfcExpiredNotice by rememberSaveable { mutableStateOf(false) }
@@ -134,12 +138,23 @@ fun SafetyScreen(
         )
     }
 
-    // A manual SOS is armed whatever the answer: without SMS it still emails, without location it omits the map link.
+    // Asked for ahead of time from the SOS card, never when SOS is pressed: an alert must not wait behind dialogs.
+    // A refusal the system no longer asks about can only be changed in the app's settings page.
     val sosPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
-    ) {
+    ) { results ->
         permissionRefresh++
-        context.startActivity(SosCountdownActivity.manualSosIntent(context))
+        val activity = context.findActivity()
+        val blocked = results.any { (permission, granted) ->
+            !granted && activity?.shouldShowRequestPermissionRationale(permission) == false
+        }
+        if (blocked && results.values.none { it }) {
+            val intent = Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:${context.packageName}"),
+            )
+            runCatching { context.startActivity(intent) }
+        }
     }
 
     // Fall detection needs cancellable SOS alert notifications; SMS/location only degrade it.
@@ -282,7 +297,7 @@ fun SafetyScreen(
                     color = MaterialTheme.colorScheme.onErrorContainer,
                 )
                 Spacer(Modifier.height(12.dp))
-                if (smsMissing || locationMissing) {
+                if (smsMissing || locationMissing || notificationsMissing) {
                     if (smsMissing) {
                         Text(
                             text = stringResource(R.string.safety_sos_perm_sms_missing),
@@ -297,29 +312,24 @@ fun SafetyScreen(
                             color = MaterialTheme.colorScheme.onErrorContainer,
                         )
                     }
+                    if (notificationsMissing) {
+                        Text(
+                            text = stringResource(R.string.safety_sos_perm_notifications_missing),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                    }
                     PlainButton(
-                        text = stringResource(R.string.safety_sos_perm_open_settings),
-                        onClick = {
-                            val intent = Intent(
-                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                Uri.parse("package:${context.packageName}"),
-                            )
-                            runCatching { context.startActivity(intent) }
-                        },
+                        text = stringResource(R.string.safety_sos_perm_grant),
+                        onClick = { sosPermissionLauncher.launch(context.missingPermissions(sosPermissions())) },
                         color = MaterialTheme.colorScheme.onErrorContainer,
                     )
                     Spacer(Modifier.height(4.dp))
                 }
                 PrimaryButton(
                     text = stringResource(R.string.safety_trigger_sos_action),
-                    onClick = {
-                        val missing = context.missingPermissions(sosPermissions())
-                        if (missing.isEmpty()) {
-                            context.startActivity(SosCountdownActivity.manualSosIntent(context))
-                        } else {
-                            sosPermissionLauncher.launch(missing)
-                        }
-                    },
+                    // Without SMS it still emails, without location it omits the map link.
+                    onClick = { context.startActivity(SosCountdownActivity.manualSosIntent(context)) },
                     leadingIcon = Icons.Rounded.Sos,
                     destructive = true,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),

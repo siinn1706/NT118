@@ -416,7 +416,49 @@ class SosDispatchLifecycleTest {
     }
 
     @Test
-    fun sosDeliveryUnconfirmedFlagsFailedDoneWithoutSmsOrQueuedEmail() {
+    fun emailOutcomeIsFollowedUntilTheServerKnowsIt() = runTest {
+        val queued = SosEvent(
+            id = "evt-mail",
+            trigger = SosTrigger.MANUAL,
+            armedAtMs = 1_000_000L,
+            deadlineMs = 1_005_000L,
+            phase = SosPhase.DONE,
+            emailQueued = true,
+        )
+        val store = InMemorySosEventStorage(queued)
+        val sideEffects = FakeSideEffects()
+        val answers = ArrayDeque(listOf(null, null, SosEmailDelivery.FAILED))
+        var asked = 0
+        SosController(
+            store = store,
+            dispatchEvent = {},
+            readSnapshotAndOwner = { SosDispatchSnapshot() to "user-a" },
+            clearSafetyPrefs = {},
+            deleteStaleEmail = {},
+            currentSessionUserId = { "user-a" },
+            currentDataOwner = { "user-a" },
+            sessionTokens = MutableStateFlow(SessionTokens("acc-a", "ref-a", "user-a")),
+            sideEffects = sideEffects,
+            nowMs = { 1_010_000L },
+            workerDispatcher = StandardTestDispatcher(testScheduler),
+            fetchEmailOutcome = {
+                asked += 1
+                answers.removeFirst()
+            },
+        )
+        advanceUntilIdle()
+        assertEquals(0, asked)
+
+        store.update { SosEvents.recordEmailDelivery(it, "evt-mail", SosEmailDelivery.QUEUED) }
+        advanceUntilIdle()
+
+        assertEquals(3, asked)
+        assertEquals(SosEmailDelivery.FAILED, store.event.value?.emailDelivery)
+        assertEquals(SosEmailDelivery.FAILED, sideEffects.liveUpdated.single().emailDelivery)
+    }
+
+    @Test
+    fun sosDeliveryUnconfirmedUntilAnSmsOrEmailReallyLeft() {
         val failedDone = SosEvent(
             id = "evt-1",
             trigger = SosTrigger.MANUAL,
@@ -429,7 +471,9 @@ class SosDispatchLifecycleTest {
             emailDelivery = SosEmailDelivery.UNAVAILABLE,
         )
         assertTrue(isSosDeliveryUnconfirmed(failedDone))
-        assertFalse(isSosDeliveryUnconfirmed(failedDone.copy(emailDelivery = SosEmailDelivery.QUEUED)))
+        assertTrue(isSosDeliveryUnconfirmed(failedDone.copy(emailDelivery = SosEmailDelivery.QUEUED)))
+        assertTrue(isSosDeliveryUnconfirmed(failedDone.copy(emailDelivery = SosEmailDelivery.FAILED)))
+        assertFalse(isSosDeliveryUnconfirmed(failedDone.copy(emailDelivery = SosEmailDelivery.SENT)))
         assertFalse(
             isSosDeliveryUnconfirmed(
                 failedDone.copy(

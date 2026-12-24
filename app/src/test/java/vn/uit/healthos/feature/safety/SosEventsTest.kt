@@ -204,6 +204,23 @@ class SosEventsTest {
     }
 
     @Test
+    fun aRepeatedAcceptedAnswerNeverHidesAFailedEmail() {
+        val failed = SosEvents.recordEmailDelivery(dispatching(), "e1", SosEmailDelivery.FAILED)
+        val repeated = SosEvents.recordEmailDelivery(failed, "e1", SosEmailDelivery.QUEUED)
+        assertEquals(SosEmailDelivery.FAILED, repeated?.emailDelivery)
+    }
+
+    @Test
+    fun deliveryReportStatesMapToOutcomes() {
+        assertEquals(SosEmailDelivery.SENT, sosEmailOutcomeOf("sent"))
+        assertEquals(SosEmailDelivery.UNCONFIRMED, sosEmailOutcomeOf("unconfirmed"))
+        assertEquals(SosEmailDelivery.FAILED, sosEmailOutcomeOf("failed"))
+        assertEquals(SosEmailDelivery.SKIPPED, sosEmailOutcomeOf("skipped"))
+        assertEquals(null, sosEmailOutcomeOf("pending"))
+        assertEquals(null, sosEmailOutcomeOf("something-new"))
+    }
+
+    @Test
     fun emailStatusLabelResReflectsDeliveryStateAndContactEmail() {
         val withEmail = SosContactRow(name = "Lan", phone = "0901234567", email = "lan@example.com")
         val noEmail = SosContactRow(name = "Minh", phone = "0907654321", email = null)
@@ -214,6 +231,12 @@ class SosEventsTest {
 
         val queuedEvent = dispatching().copy(emailQueued = true, emailDelivery = SosEmailDelivery.QUEUED)
         assertEquals(R.string.safety_status_email_queued, emailStatusLabelRes(withEmail, queuedEvent))
+
+        val sentEvent = dispatching().copy(emailQueued = true, emailDelivery = SosEmailDelivery.SENT)
+        assertEquals(R.string.safety_status_sent, emailStatusLabelRes(withEmail, sentEvent))
+
+        val failedEvent = dispatching().copy(emailQueued = true, emailDelivery = SosEmailDelivery.FAILED)
+        assertEquals(R.string.safety_status_failed, emailStatusLabelRes(withEmail, failedEvent))
 
         val pendingEvent = dispatching().copy(emailQueued = false, emailDelivery = SosEmailDelivery.PENDING)
         assertEquals(R.string.safety_status_email_pending, emailStatusLabelRes(withEmail, pendingEvent))
