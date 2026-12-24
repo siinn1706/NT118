@@ -1,0 +1,3 @@
+# Bash refuses scripts with Windows line endings.
+*.sh text eol=lf
+gradlew text eol=lf
