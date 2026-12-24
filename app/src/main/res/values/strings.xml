@@ -72,6 +72,7 @@
     <string name="auth_pw_rule_special">Có ít nhất 1 ký tự đặc biệt (!@#$…)</string>
     <string name="auth_error_required">Vui lòng không để trống</string>
     <string name="auth_error_username_short">Tên đăng nhập tối thiểu 3 ký tự</string>
+    <string name="auth_error_invalid_username">Tên đăng nhập dài 3–30 ký tự, bắt đầu bằng chữ cái, chỉ gồm chữ không dấu, số và dấu gạch dưới</string>
     <string name="auth_error_already_taken">Đã được sử dụng</string>
     <string name="auth_error_invalid_email">Email không hợp lệ</string>
     <string name="auth_error_weak_password">Mật khẩu chưa đáp ứng đủ yêu cầu</string>

@@ -79,8 +79,8 @@ fun SignUpScreen(
                         value = state.username,
                         onValueChange = onUsernameChange,
                         label = stringResource(R.string.auth_username_label),
-                        errorText = state.fieldErrors["username"]?.let { authFieldErrorText(it) }
-                            ?: if (state.usernameAvailable == false) stringResource(R.string.auth_error_already_taken) else null,
+                        errorText = availabilityError(state.fieldErrors["username"], state.usernameAvailable)
+                            ?.let { authFieldErrorText(it) },
                         supportingText = if (state.usernameAvailable == true) stringResource(R.string.auth_available) else null,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                         modifier = Modifier.fillMaxWidth(),
@@ -90,8 +90,8 @@ fun SignUpScreen(
                         value = state.email,
                         onValueChange = onEmailChange,
                         label = stringResource(R.string.auth_email_label),
-                        errorText = state.fieldErrors["email"]?.let { authFieldErrorText(it) }
-                            ?: if (state.emailAvailable == false) stringResource(R.string.auth_error_already_taken) else null,
+                        errorText = availabilityError(state.fieldErrors["email"], state.emailAvailable)
+                            ?.let { authFieldErrorText(it) },
                         supportingText = if (state.emailAvailable == true) stringResource(R.string.auth_available) else null,
                         keyboardOptions = KeyboardOptions(
                             keyboardType = KeyboardType.Email,
@@ -141,6 +141,14 @@ fun SignUpScreen(
         }
     }
 }
+
+/**
+ * Error code of a field whose value must be unused: the validation error, or "TAKEN" once the server said so. Only the
+ * code is chosen here, so each field resolves a single string: choosing between two string lookups in the field's
+ * arguments crashed the screen when the username and email errors appeared in the same frame.
+ */
+private fun availabilityError(fieldError: String?, available: Boolean?): String? =
+    fieldError ?: if (available == false) "TAKEN" else null
 
 @Composable
 internal fun PasswordRulesView(checklist: PasswordChecklist, modifier: Modifier = Modifier) {

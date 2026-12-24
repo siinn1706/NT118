@@ -222,6 +222,39 @@ class AuthViewModelTest {
     }
 
     @Test
+    fun aMalformedUsernameIsReportedAsMalformedNotAsTaken() = runTest {
+        listOf("Le Thu!", "1alice", "lê_thu", "a".repeat(31)).forEach { name ->
+            val vm = AuthViewModel(FakeAuthRepository())
+            vm.onUsernameChange(name)
+            advanceUntilIdle()
+            assertEquals(name, "INVALID_USERNAME", vm.state.value.fieldErrors["username"])
+            assertNull(name, vm.state.value.usernameAvailable)
+
+            vm.requestSignUpOtp()
+            assertEquals(name, "INVALID_USERNAME", vm.state.value.fieldErrors["username"])
+        }
+    }
+
+    @Test
+    fun aWellFormedUsernameIsCheckedWhateverItsCase() = runTest {
+        val vm = AuthViewModel(FakeAuthRepository())
+        vm.onUsernameChange("Le Thu")
+        vm.onUsernameChange(" Le_Thu1 ")
+        advanceUntilIdle()
+        assertNull(vm.state.value.fieldErrors["username"])
+        assertEquals(true, vm.state.value.usernameAvailable)
+    }
+
+    @Test
+    fun passwordRulesCountOnlyTheLettersAndDigitsTheServerAccepts() {
+        val checklist = PasswordChecklist.evaluate("ẤẾấế٣٤!!")
+        assertFalse(checklist.hasUpper)
+        assertFalse(checklist.hasLower)
+        assertFalse(checklist.hasDigit)
+        assertTrue(PasswordChecklist.evaluate("Abcdef1!").allSatisfied)
+    }
+
+    @Test
     fun backendFieldErrorsMapToActiveScreenKeys() = runTest {
         val signUpRepo = FakeAuthRepository(
             requestSignupOtpResult = ApiResult.Failure(
