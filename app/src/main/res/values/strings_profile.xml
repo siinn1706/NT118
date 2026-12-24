@@ -92,6 +92,9 @@
     <string name="body_goals_water">Mục tiêu nước (ml)</string>
     <string name="body_goals_default_hint">Để trống để app tự đặt mục tiêu. Ngày nóng, app cộng thêm 500 ml nước.</string>
     <string name="body_goals_error_number">Vui lòng nhập số hợp lệ.</string>
+    <string name="body_goals_error_weight_blank">Cân nặng không được để trống.</string>
+    <string name="body_goals_error_height_blank">Chiều cao không được để trống.</string>
+    <string name="body_goals_error_target_blank">Cân nặng mục tiêu không được để trống.</string>
     <string name="body_goals_error_weight">Cân nặng phải từ 20 đến 300 kg.</string>
     <string name="body_goals_error_height">Chiều cao phải từ 80 đến 250 cm.</string>
     <string name="body_goals_error_target">Cân nặng mục tiêu phải từ 30 đến 200 kg.</string>

@@ -59,8 +59,11 @@ data class BodyGoalsValues(
     val waterGoalMl: Int?,
 )
 
-/** Checks every field; returns the first problem as a message, or the converted values. */
-internal fun BodyGoalsForm.validate(): Pair<BodyGoalsValues?, Int?> {
+/**
+ * Checks every field; returns the first problem as a message, or the converted values. Weight, height and target weight
+ * can be changed but not removed, so one that [saved] holds must not be left blank; one never entered may stay blank.
+ */
+internal fun BodyGoalsForm.validate(saved: BodyGoalsForm = BodyGoalsForm()): Pair<BodyGoalsValues?, Int?> {
     fun number(text: String): Double? = text.trim().replace(',', '.').takeIf { it.isNotEmpty() }?.toDoubleOrNull()
     fun bad(text: String) = text.isNotBlank() && number(text) == null
 
@@ -73,6 +76,9 @@ internal fun BodyGoalsForm.validate(): Pair<BodyGoalsValues?, Int?> {
     val steps = number(stepGoal)
     val water = number(waterGoalMl)
     @StringRes val error = when {
+        weight == null && saved.weightKg.isNotBlank() -> R.string.body_goals_error_weight_blank
+        height == null && saved.heightCm.isNotBlank() -> R.string.body_goals_error_height_blank
+        target == null && saved.targetWeightKg.isNotBlank() -> R.string.body_goals_error_target_blank
         weight != null && weight !in WEIGHT_RANGE_KG -> R.string.body_goals_error_weight
         height != null && height !in HEIGHT_RANGE_CM -> R.string.body_goals_error_height
         target != null && target !in MIN_TARGET_WEIGHT_KG..MAX_TARGET_WEIGHT_KG -> R.string.body_goals_error_target
@@ -140,7 +146,7 @@ class BodyGoalsViewModel @Inject constructor(
     fun save() {
         val current = _state.value
         if (!current.loaded || current.saving) return
-        val (values, error) = current.form.validate()
+        val (values, error) = current.form.validate(saved = current.saved)
         if (values == null) {
             _state.update { it.copy(saveError = UiText.Res(error ?: R.string.body_goals_error_number)) }
             return
