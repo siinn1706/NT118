@@ -72,7 +72,7 @@
     <string name="home_vital_short_empty">Chưa đủ dữ liệu</string>
     <string name="home_vital_short_good">Rất tốt</string>
     <string name="home_vital_short_watch">Ổn</string>
-    <string name="home_vital_short_alert">Cần chú ý</string>
+    <string name="home_vital_short_alert">Còn xa mục tiêu</string>
     <string name="home_hr_measure_caption">Chạm để đo</string>
     <string name="home_next_dose_title">Liều tiếp theo</string>
     <string name="home_next_dose_none">Không còn liều thuốc nào hôm nay</string>
