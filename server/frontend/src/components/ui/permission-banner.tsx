@@ -32,6 +32,9 @@ function readNotificationPermission(): NotificationPermission | "unsupported" {
   return Notification.permission;
 }
 
+/** Browsers report no reliable change event for this permission; it is read again after each request. */
+const subscribeToNothing = () => () => {};
+
 /**
  * Top-of-page banner that explains why a browser permission is required and
  * how to enable it. Default behaviour:
@@ -49,20 +52,15 @@ export function PermissionBanner({
   className,
 }: PermissionBannerProps) {
   const t = useTranslations("primitives.permissionBanner");
-  const [permState, setPermState] = React.useState<{
-    kind: PermissionKind;
-    value: NotificationPermission | "unsupported" | null;
-  }>(() => ({
-    kind,
-    value: kind === "notifications" ? readNotificationPermission() : null,
-  }));
+  // The server cannot know the browser's answer, so the first client render must match its "unsupported".
+  const browserPermission = React.useSyncExternalStore(
+    subscribeToNothing,
+    readNotificationPermission,
+    () => "unsupported" as const,
+  );
+  const [, rereadPermission] = React.useReducer((count: number) => count + 1, 0);
   const [dismissed, setDismissed] = React.useState(false);
-  const perm =
-    permState.kind === kind
-      ? permState.value
-      : kind === "notifications"
-        ? readNotificationPermission()
-        : null;
+  const perm = kind === "notifications" ? browserPermission : null;
 
   const computedVisible = (() => {
     if (dismissed) return false;
@@ -83,8 +81,8 @@ export function PermissionBanner({
       return;
     }
     if (kind === "notifications" && typeof Notification !== "undefined") {
-      const next = await Notification.requestPermission();
-      setPermState({ kind, value: next });
+      await Notification.requestPermission();
+      rereadPermission();
     }
   };
 

@@ -74,6 +74,7 @@ export function NutritionSummaryCard() {
   const { control } = useFormContext<AddMealFormValues>();
   const ingredients = useWatch({ control, name: "ingredients" });
   const tm = useTranslations("dashboard.meals");
+  const ta = useTranslations("addMeal");
 
   const totals = useMemo(() => {
     if (!ingredients || ingredients.length === 0) {
@@ -125,9 +126,9 @@ export function NutritionSummaryCard() {
       <div className="rounded-xl border border-border bg-card p-5 space-y-5 sticky top-6">
       {/* Header */}
       <div>
-        <h3 className="text-sm font-semibold text-foreground">Tổng dinh dưỡng</h3>
+        <h3 className="text-sm font-semibold text-foreground">{ta("totalNutrition")}</h3>
         <p className="text-xs text-muted-foreground mt-0.5">
-          Tính theo thành phần đã nhập
+          {ta("totalNutritionHint")}
         </p>
       </div>
 
@@ -184,14 +185,14 @@ export function NutritionSummaryCard() {
         <p className="text-xs text-muted-foreground text-center">
           {roundedTotals.calories > 0
             ? tm("dailyTarget", { pct: Math.round(calPct) })
-            : "Chưa có thành phần nào"}
+            : ta("noIngredients")}
         </p>
       </div>
 
       {/* Macro bars */}
       <div className="space-y-3">
         <MacroBar
-          label="Protein"
+          label={tm("protein")}
           value={roundedTotals.protein_g}
           target={DAILY_TARGETS.protein_g}
           unit="g"
@@ -199,7 +200,7 @@ export function NutritionSummaryCard() {
           icon={<Beef className="size-3.5" />}
         />
         <MacroBar
-          label="Carbs"
+          label={tm("carbs")}
           value={roundedTotals.carbs_g}
           target={DAILY_TARGETS.carbs_g}
           unit="g"
@@ -207,7 +208,7 @@ export function NutritionSummaryCard() {
           icon={<Wheat className="size-3.5" />}
         />
         <MacroBar
-          label="Chất béo"
+          label={tm("fat")}
           value={roundedTotals.fat_g}
           target={DAILY_TARGETS.fat_g}
           unit="g"
@@ -220,7 +221,7 @@ export function NutritionSummaryCard() {
       {roundedTotals.calories > 0 && (
         <div className="rounded-lg bg-muted/50 p-3 space-y-1">
           <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide">
-            Phân bổ năng lượng
+            {ta("energySplit")}
           </p>
           <div className="flex gap-1 h-2 rounded-full overflow-hidden">
             {roundedTotals.calories > 0 && (

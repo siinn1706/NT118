@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import Image from "next/image";
 import { useRouter } from "@/navigation";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
+import { formatNumber } from "@/lib/format-utils";
 import {
   Camera,
   Upload,
@@ -47,12 +48,12 @@ const POLL_MAX_ATTEMPTS = 50;            // ~100 s cap — AI inference can take
 const SLOW_WARNING_AFTER_MS = 12_000;
 const LOW_CONFIDENCE_THRESHOLD = 0.6;
 
-const STEP_MESSAGES_KEYS = [
-  "Đang nhận diện thành phần...",
-  "Ước lượng khẩu phần...",
-  "Tính toán dinh dưỡng...",
-  "Đang hoàn thiện kết quả...",
-];
+const STEP_MESSAGE_KEYS = [
+  "steps.ingredients",
+  "steps.portion",
+  "steps.nutrition",
+  "steps.finishing",
+] as const;
 
 function dataUrlToFile(dataUrl: string, fileName: string): File {
   const [header, base64] = dataUrl.split(",");
@@ -68,6 +69,8 @@ function dataUrlToFile(dataUrl: string, fileName: string): File {
 export function CameraCapture() {
   const router = useRouter();
   const t = useTranslations("camera");
+  const locale = useLocale();
+  const grams = (value: number) => `${formatNumber(value, locale, { maximumFractionDigits: 1 })}g`;
   const fileInputRef = useRef<HTMLInputElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -216,8 +219,8 @@ export function CameraCapture() {
 
     let msgIdx = 0;
     const interval = setInterval(() => {
-      msgIdx = (msgIdx + 1) % STEP_MESSAGES_KEYS.length;
-      setProcessingMsg(STEP_MESSAGES_KEYS[msgIdx]);
+      msgIdx = (msgIdx + 1) % STEP_MESSAGE_KEYS.length;
+      setProcessingMsg(t(STEP_MESSAGE_KEYS[msgIdx]));
     }, 900);
 
     const slowWarningTimer = window.setTimeout(() => {
@@ -619,7 +622,7 @@ export function CameraCapture() {
 
           <div className="rounded-xl border border-border bg-card p-3 space-y-2">
             <p className="text-[11px] font-semibold uppercase tracking-widest text-muted-foreground">
-              Khẩu phần
+              {t("serving")}
             </p>
             <div className="grid grid-cols-3 gap-2">
               {portionOptions.map((option) => (
@@ -633,7 +636,7 @@ export function CameraCapture() {
                       : "border-border bg-background text-foreground hover:bg-muted"
                   }`}
                 >
-                  {option.label}
+                  {t(`portions.${option.value}`)}
                 </button>
               ))}
             </div>
@@ -659,7 +662,7 @@ export function CameraCapture() {
                         {ing.ingredient_name}
                       </p>
                       <p className="text-[11px] text-muted-foreground mt-0.5">
-                        {ing.grams}g · P {ing.protein_g}g · C {ing.carbs_g}g · F {ing.fat_g}g
+                        {grams(ing.grams)} · P {grams(ing.protein_g)} · C {grams(ing.carbs_g)} · F {grams(ing.fat_g)}
                       </p>
                     </div>
                     <span className="text-sm font-semibold text-foreground flex-shrink-0">
@@ -680,19 +683,19 @@ export function CameraCapture() {
                 <div className="rounded-md bg-rose-500/10 px-2 py-1.5 text-center">
                   <p className="text-[10px] text-muted-foreground">{t("saturates")}</p>
                   <p className="text-xs font-bold text-rose-500 tabular-nums">
-                    {(displayedResult.nutrition.saturates_g ?? 0).toFixed(1)}g
+                    {grams(displayedResult.nutrition.saturates_g ?? 0)}
                   </p>
                 </div>
                 <div className="rounded-md bg-fuchsia-500/10 px-2 py-1.5 text-center">
                   <p className="text-[10px] text-muted-foreground">{t("sugar")}</p>
                   <p className="text-xs font-bold text-fuchsia-500 tabular-nums">
-                    {(displayedResult.nutrition.sugar_g ?? 0).toFixed(1)}g
+                    {grams(displayedResult.nutrition.sugar_g ?? 0)}
                   </p>
                 </div>
                 <div className="rounded-md bg-sky-500/10 px-2 py-1.5 text-center">
                   <p className="text-[10px] text-muted-foreground">{t("salt")}</p>
                   <p className="text-xs font-bold text-sky-500 tabular-nums">
-                    {(displayedResult.nutrition.salt_g ?? 0).toFixed(1)}g
+                    {grams(displayedResult.nutrition.salt_g ?? 0)}
                   </p>
                 </div>
               </div>

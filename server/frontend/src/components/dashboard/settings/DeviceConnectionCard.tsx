@@ -112,6 +112,8 @@ export function DeviceConnectionCard({
   const t = useTranslations("dashboard.devices");
   const locale = useLocale();
   const meta = PROVIDER_META[device.provider];
+  // Without a model, the name the phone registered with tells two devices apart.
+  const model = device.model ?? (device.name === meta.label ? null : device.name);
   const syncLabels: SyncLabels = {
     noSyncInfo: t("noSyncInfo"),
     justNow:    t("justNow"),
@@ -161,7 +163,7 @@ export function DeviceConnectionCard({
               </span>
             )}
           </div>
-          <p className="text-xs text-muted-foreground mt-0.5">{device.model ?? "--"}</p>
+          {model && <p className="text-xs text-muted-foreground mt-0.5 truncate">{model}</p>}
         </div>
 
         {/* Battery */}
@@ -223,7 +225,7 @@ export function DeviceConnectionCard({
                   key={s}
                   className="text-[10px] px-1.5 py-0.5 rounded-full bg-primary/10 text-primary"
                 >
-                  {s}
+                  {t.has(`scopes.${s}`) ? t(`scopes.${s}`) : s}
                 </span>
               ))}
             </div>

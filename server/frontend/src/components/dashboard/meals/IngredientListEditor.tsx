@@ -2,7 +2,7 @@
 
 import { useState, useRef, useEffect } from "react";
 import { useFieldArray, useFormContext } from "react-hook-form";
-import { useLocale } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Trash2, Plus, Search, CheckCircle2, HelpCircle } from "lucide-react";
 import { AnimatePresence, LazyMotion, domAnimation, m } from "framer-motion";
 import { Input } from "@/components/ui/input";
@@ -71,6 +71,8 @@ export function IngredientListEditor({
   });
 
   const locale = useLocale();
+  const t = useTranslations("addMeal");
+  const tv = useTranslations("validation");
   const [suggestions, setSuggestions] = useState<CatalogIngredient[]>([]);
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
   const [focusedRow, setFocusedRow] = useState<number | null>(null);
@@ -173,9 +175,9 @@ export function IngredientListEditor({
     <div className="space-y-3">
       {/* Header row */}
       <div className="hidden sm:grid grid-cols-[1fr_100px_100px_36px] gap-2 px-1">
-        <span className="text-xs font-medium text-muted-foreground">Tên thành phần</span>
+        <span className="text-xs font-medium text-muted-foreground">{t("ingredientName")}</span>
         <span className="text-xs font-medium text-muted-foreground text-center">Gram</span>
-        <span className="text-xs font-medium text-muted-foreground text-center">Calo ước tính</span>
+        <span className="text-xs font-medium text-muted-foreground text-center">{t("estimatedCalories")}</span>
         <span />
       </div>
 
@@ -198,7 +200,7 @@ export function IngredientListEditor({
             >
               {/* Mobile label */}
               <p className="sm:hidden text-xs font-medium text-muted-foreground mb-1">
-                Thành phần {index + 1}
+                {t("ingredientNumber", { n: index + 1 })}
               </p>
 
               <div
@@ -211,7 +213,7 @@ export function IngredientListEditor({
                     <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground pointer-events-none" />
                     <Input
                       {...register(`${fieldName}.${index}.ingredient_name`)}
-                      placeholder="VD: sợi phở, thịt bò, rau…"
+                      placeholder={t("ingredientPlaceholder")}
                       className={cn(
                         "pl-8 pr-8",
                         rowError?.ingredient_name && "border-destructive"
@@ -271,7 +273,7 @@ export function IngredientListEditor({
                         </ul>
                         <div className="px-3 py-2 border-t border-border bg-muted/30">
                           <p className="text-[10px] text-muted-foreground leading-tight">
-                            Không tìm thấy? Gõ tên tự do + nhập calo thủ công bên dưới.
+                            {t("ingredientNotFound")}
                           </p>
                         </div>
                       </m.div>
@@ -324,7 +326,7 @@ export function IngredientListEditor({
                   size="icon-sm"
                   onClick={() => remove(index)}
                   className="text-muted-foreground hover:text-destructive"
-                  aria-label="Xóa thành phần"
+                  aria-label={t("removeIngredient")}
                 >
                   <Trash2 className="size-4" />
                 </Button>
@@ -340,7 +342,7 @@ export function IngredientListEditor({
                 >
                   <HelpCircle className="size-3.5 text-amber-500 flex-shrink-0" />
                   <span className="text-xs text-muted-foreground">
-                    Thành phần tự do: nhập calo thủ công (tùy chọn):
+                    {t("manualCalories")}
                   </span>
                   <div className="relative w-24">
                     <Input
@@ -365,12 +367,17 @@ export function IngredientListEditor({
                 <div className="mt-1 space-y-0.5">
                   {rowError.ingredient_name && (
                     <p className="text-xs text-destructive">
-                      {rowError.ingredient_name.message}
+                      {tv(rowError.ingredient_name.message)}
                     </p>
                   )}
                   {rowError.grams && (
                     <p className="text-xs text-destructive">
-                      {rowError.grams.message}
+                      {tv(rowError.grams.message)}
+                    </p>
+                  )}
+                  {rowError.manual_calories && (
+                    <p className="text-xs text-destructive">
+                      {tv(rowError.manual_calories.message)}
                     </p>
                   )}
                 </div>
@@ -382,7 +389,7 @@ export function IngredientListEditor({
 
       {/* Top-level array error */}
       {typeof ingErrors?.message === "string" && (
-        <p className="text-sm text-destructive">{ingErrors.message}</p>
+        <p className="text-sm text-destructive">{tv(ingErrors.message)}</p>
       )}
 
       {/* Add row button */}
@@ -394,7 +401,7 @@ export function IngredientListEditor({
         className="w-full border-dashed gap-2 text-muted-foreground hover:text-foreground"
       >
         <Plus className="size-4" />
-        Thêm thành phần
+        {t("addIngredient")}
       </Button>
     </div>
     </LazyMotion>

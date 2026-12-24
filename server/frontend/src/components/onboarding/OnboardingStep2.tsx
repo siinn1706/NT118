@@ -1,7 +1,8 @@
 "use client";
 
 import { useMemo } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
+import { formatNumber } from "@/lib/format-utils";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
@@ -37,6 +38,7 @@ interface OnboardingStep2Props {
 
 export function OnboardingStep2({ data, updateData, fieldErrors = {}, clearFieldError }: OnboardingStep2Props) {
   const t = useTranslations("onboarding");
+  const locale = useLocale();
 
   const bmi = useMemo(() => {
     if (!data.heightCm || !data.weightKg || data.heightCm <= 0) return null;
@@ -125,7 +127,9 @@ export function OnboardingStep2({ data, updateData, fieldErrors = {}, clearField
         <div className={`rounded-lg p-4 ${bmiCategory.bg}`}>
           <div className="text-center">
             <p className="text-sm text-muted-foreground mb-1">{t("step2.bmiLabel")}</p>
-            <p className="text-4xl font-bold">{bmi}</p>
+            <p className="text-4xl font-bold">
+              {formatNumber(parseFloat(bmi), locale, { minimumFractionDigits: 1 })}
+            </p>
             <p className={`font-medium mt-1 ${bmiCategory.color}`}>
               {bmiCategory.label}
             </p>

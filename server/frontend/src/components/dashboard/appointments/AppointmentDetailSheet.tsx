@@ -16,6 +16,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { toast } from "sonner";
+import { formatDate, formatTime } from "@/lib/format-utils";
 import { cn } from "@/lib/utils";
 import {
   Sheet,
@@ -223,14 +224,10 @@ export function AppointmentDetailSheet({
   const dt = new Date(appointment.date);
   const isValidDate = !Number.isNaN(dt.getTime());
   const dateStr = isValidDate
-    ? dt.toLocaleDateString(locale, {
-        day: "2-digit",
-        month: "2-digit",
-        year: "numeric",
-      })
+    ? formatDate(dt, locale)
     : "--";
   const timeStr = isValidDate
-    ? dt.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" })
+    ? formatTime(dt, locale)
     : "--";
 
   const actions = STATUS_ACTIONS[appointment.status] ?? [];
@@ -404,7 +401,7 @@ export function AppointmentDetailSheet({
                     autoFocus
                     value={form.doctorName}
                     onChange={(e) => update("doctorName", e.target.value)}
-                    placeholder="BS. Nguyễn Thị A"
+                    placeholder={t("edit.doctorNamePlaceholder")}
                   />
                 </Field>
                 <Field label={t("edit.specialty")}>

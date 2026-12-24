@@ -183,7 +183,7 @@ export function TodayDosesPanel({ limit, variant = "card", fill = false }: Today
                   </span>
                 )}
               </Link>
-              <p className="text-[11px] text-muted-foreground mt-0.5 inline-flex items-center gap-1">
+              <p className="text-[11px] text-muted-foreground mt-0.5 flex items-center gap-1">
                 <Clock className="size-3" aria-hidden />
                 {time}
               </p>

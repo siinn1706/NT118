@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Clock4, Loader2 } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { toast } from "sonner";
 
 import {
@@ -11,10 +11,13 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { getLocaleTag } from "@/lib/format-utils";
 import { cn } from "@/lib/utils";
 
 interface SnoozeMenuProps {
   reminderId: string;
+  /** The slot to move; without it the server picks the next one. */
+  occurrenceId?: string;
   /** Called after a successful snooze so the parent can update local UI. */
   onSnoozed?: (until: Date) => void;
   className?: string;
@@ -37,13 +40,14 @@ interface PresetEntry {
  */
 const DEFAULT_WAKE_HOUR = 8;
 
-export function SnoozeMenu({ reminderId, onSnoozed, className }: SnoozeMenuProps) {
+export function SnoozeMenu({ reminderId, occurrenceId, onSnoozed, className }: SnoozeMenuProps) {
   const t = useTranslations("dashboard.reminders.snooze");
+  const localeTag = getLocaleTag(useLocale());
   const [busy, setBusy] = useState(false);
 
   const wakeHour = DEFAULT_WAKE_HOUR;
   const tomorrowAt = nextMorning(wakeHour);
-  const tomorrowLabel = tomorrowAt.toLocaleTimeString(undefined, {
+  const tomorrowLabel = tomorrowAt.toLocaleTimeString(localeTag, {
     hour: "2-digit",
     minute: "2-digit",
   });
@@ -70,13 +74,13 @@ export function SnoozeMenu({ reminderId, onSnoozed, className }: SnoozeMenuProps
       const res = await fetch(`/api/v1/reminders/${reminderId}/snooze`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ until: until.toISOString() }),
+        body: JSON.stringify({ until: until.toISOString(), ...(occurrenceId ? { occurrence_id: occurrenceId } : {}) }),
       });
       if (!res.ok) throw new Error("snooze failed");
       onSnoozed?.(until);
       toast.success(
         t("snoozedUntil", {
-          time: until.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }),
+          time: until.toLocaleTimeString(localeTag, { hour: "2-digit", minute: "2-digit" }),
         }),
       );
     } catch {

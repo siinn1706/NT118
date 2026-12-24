@@ -50,6 +50,7 @@ export function QuickMealSheet({ open, onOpenChange }: QuickMealSheetProps) {
   const t = useTranslations("quickMeal");
   const tm = useTranslations("dashboard.meals");
   const ta = useTranslations("addMeal");
+  const tv = useTranslations("validation");
 
   const MEAL_TYPES = [
     { value: "breakfast", icon: Sunrise, label: tm("mealTypes.breakfast"), color: "text-orange-400" },
@@ -178,7 +179,7 @@ export function QuickMealSheet({ open, onOpenChange }: QuickMealSheetProps) {
                   autoFocus
                 />
                 {errors.name && (
-                  <p className="text-xs text-destructive">{errors.name.message}</p>
+                  <p className="text-xs text-destructive">{tv(errors.name.message as Parameters<typeof tv>[0])}</p>
                 )}
               </div>
 
@@ -210,7 +211,7 @@ export function QuickMealSheet({ open, onOpenChange }: QuickMealSheetProps) {
               {/* Ingredients */}
               <div className="space-y-2">
                 <Label>
-                  Thành phần <span className="text-destructive">*</span>
+                  {tm("ingredients")} <span className="text-destructive">*</span>
                 </Label>
                 <AnimatePresence initial={false}>
                   {fields.map((field, index) => {
@@ -312,7 +313,7 @@ export function QuickMealSheet({ open, onOpenChange }: QuickMealSheetProps) {
                             size="icon-sm"
                             onClick={() => remove(index)}
                             className="flex-shrink-0 text-muted-foreground hover:text-destructive"
-                            aria-label="Xóa"
+                            aria-label={ta("removeIngredient")}
                           >
                             <Trash2 className="size-3.5" />
                           </Button>
@@ -346,12 +347,12 @@ export function QuickMealSheet({ open, onOpenChange }: QuickMealSheetProps) {
                   className="w-full border-dashed text-xs gap-1.5 text-muted-foreground"
                 >
                   <Plus className="size-3.5" />
-                  Thêm thành phần
+                  {ta("addIngredient")}
                 </Button>
 
                 {typeof errors.ingredients?.message === "string" && (
                   <p className="text-xs text-destructive">
-                    {errors.ingredients.message}
+                    {tv(errors.ingredients.message as Parameters<typeof tv>[0])}
                   </p>
                 )}
               </div>
@@ -362,7 +363,7 @@ export function QuickMealSheet({ open, onOpenChange }: QuickMealSheetProps) {
               {/* Total preview */}
               <div className="flex items-center justify-between rounded-lg bg-primary/5 border border-primary/20 px-3 py-2">
                 <span className="text-xs text-muted-foreground">
-                  Tổng calo ước tính
+                  {t("estimatedTotal")}
                 </span>
                 <Badge
                   variant="secondary"
@@ -390,7 +391,7 @@ export function QuickMealSheet({ open, onOpenChange }: QuickMealSheetProps) {
                   variant="outline"
                   size="icon"
                   asChild
-                  title="Nhập chi tiết"
+                  title={t("enterDetails")}
                 >
                   <Link
                     href="/dashboard/meals/add"

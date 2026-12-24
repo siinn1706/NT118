@@ -1,6 +1,5 @@
 import { getTranslations } from "next-intl/server";
 import { Watch } from "lucide-react";
-import { headers } from "next/headers";
 import type { Metadata } from "next";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -10,6 +9,7 @@ export async function generateMetadata(): Promise<Metadata> {
 import { DevicesPageClient } from "@/components/dashboard/settings/DevicesPageClient";
 import type { Device } from "@/components/dashboard/settings/DeviceConnectionCard";
 import { PageHeader } from "@/components/shared/page";
+import { serverGet } from "@/lib/server-get";
 
 // Keep in sync with SUPPORTED_PROVIDERS in DevicesPageClient
 const PROVIDER_LABELS: Record<string, string> = {
@@ -78,20 +78,8 @@ function normalizeDevice(raw: unknown): Device | null {
 }
 
 async function fetchDevices(): Promise<Device[]> {
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
-  try {
-    const reqHeaders = await headers();
-    const res = await fetch(`${appUrl}/api/v1/devices`, {
-      cache: "no-store",
-      headers: { cookie: reqHeaders.get("cookie") ?? "" },
-    });
-    if (res.ok) {
-      const json = await res.json();
-      const list: unknown[] = Array.isArray(json?.data) ? json.data : [];
-      return list.map(normalizeDevice).filter((item): item is Device => !!item);
-    }
-  } catch {}
-  return [];
+  const json = await serverGet<{ data?: unknown[] }>("/api/v1/devices");
+  return (json?.data ?? []).map(normalizeDevice).filter((item): item is Device => !!item);
 }
 
 export default async function DevicesPage() {
