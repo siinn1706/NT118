@@ -69,6 +69,22 @@ logger = logging.getLogger(__name__)
 MAX_DOSES_PER_PLAN = 8
 UTC = datetime.timezone.utc
 
+# In a plan update a field left out keeps its value, while an explicit null clears it. Name, start date and time zone
+# are always required, so null leaves them alone.
+_CLEARABLE_PLAN_FIELDS = frozenset(
+    {
+        "generic_name",
+        "strength",
+        "form",
+        "instructions",
+        "prescriber",
+        "clinic",
+        "end_date",
+        "review_due_at",
+        "notes",
+    }
+)
+
 # Frequency-text → dose count, for `import_from_appointment`. Free-text from
 # the prescription JSONB is messy; we intentionally keep the lookup tiny
 # and conservative — anything we can't classify falls back to `default`.
@@ -596,7 +612,7 @@ async def update_plan(
         "notes",
     ):
         val = getattr(body, field)
-        if val is not None:
+        if val is not None or (field in _CLEARABLE_PLAN_FIELDS and field in body.model_fields_set):
             setattr(plan, field, val)
 
     if plan.start_date and plan.end_date and plan.end_date < plan.start_date:

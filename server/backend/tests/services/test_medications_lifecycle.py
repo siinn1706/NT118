@@ -732,6 +732,33 @@ async def test_name_instructions_and_end_date_reach_the_kept_reminders(temp_user
     assert (reminder.id, reminder.title, reminder.note) == (before, "New", "After food")
 
 
+async def test_an_explicit_null_clears_the_end_date_and_a_missing_field_keeps_it(temp_user):
+    """Clearing the end date must bring the later doses back; otherwise reminders stop on the old last day."""
+    today = _local_now().date()
+    last_day = today + datetime.timedelta(days=2)
+    async with AsyncSessionLocal() as db:
+        plan = await med_svc.create_plan(
+            db,
+            temp_user,
+            MedicationPlanCreateBody(
+                name="Course", strength="500mg", dose_times=["23:59"], repeat="daily", end_date=last_day,
+            ),
+        )
+        await db.commit()
+
+        kept = await med_svc.update_plan(db, temp_user, plan.id, MedicationPlanUpdateBody(name="Renamed"))
+        await db.commit()
+        assert (kept.end_date, kept.strength) == (last_day, "500mg")
+
+        cleared = await med_svc.update_plan(
+            db, temp_user, plan.id, MedicationPlanUpdateBody(name=None, strength=None, end_date=None),
+        )
+        await db.commit()
+        assert (cleared.name, cleared.strength, cleared.end_date) == ("Renamed", None, None)
+        days = [occ.scheduled_at.astimezone(_local_now().tzinfo).date() for occ, _ in await _occurrences(db, plan.id)]
+    assert max(days) > last_day
+
+
 async def _slots_by_time(db, plan_id) -> dict[str, list[datetime.date]]:
     """Local dates of the open doses, keyed by dose time."""
     slots: dict[str, list[datetime.date]] = {}
