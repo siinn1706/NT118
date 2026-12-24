@@ -1,6 +1,7 @@
 """SOS alert email endpoint (router prefix `/emergency`).
 
   POST /sos — email every emergency contact that has an address.
+  GET /sos/{client_event_id} — whether those emails really went out.
 
 Requires an authenticated session. Idempotent on `client_event_id` for 24
 hours, so the phone's offline outbox can retry freely; at most 3 new alerts
@@ -10,7 +11,7 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Path, Request, status
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,7 +22,12 @@ from app.exceptions import ApiException
 from app.models.audit import AuditEventTypeEnum
 from app.models.core import User
 from app.schemas.common import ErrorResponse
-from app.schemas.emergency import SosAlertRequest, SosAlertResponse, SosAlertResult
+from app.schemas.emergency import (
+    SosAlertRequest,
+    SosAlertResponse,
+    SosAlertResult,
+    SosDeliveryReportResponse,
+)
 from app.services import emergency_sos as sos_svc
 from app.services.audit import audit
 
@@ -125,10 +131,38 @@ async def send_sos_alert(
 
     if email is not None:
         background_tasks.add_task(
-            sos_svc.deliver,
+            sos_svc.deliver_and_report,
+            redis,
             recipients,
             email,
             user_id=current_user.id,
             client_event_id=body.client_event_id,
         )
     return SosAlertResponse(data=result)
+
+
+@router.get(
+    "/sos/{client_event_id}",
+    response_model=SosDeliveryReportResponse,
+    responses={
+        401: {"model": ErrorResponse},
+        404: {"model": ErrorResponse},
+        422: {"model": ErrorResponse},
+    },
+    summary="Whether the emails of an SOS the caller raised really went out.",
+)
+async def get_sos_delivery(
+    client_event_id: Annotated[
+        str, Path(min_length=8, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+    ],
+    current_user: Annotated[User, Depends(get_current_user)],
+    redis: Annotated[Redis, Depends(get_redis)],
+) -> SosDeliveryReportResponse:
+    report = await sos_svc.delivery_report(redis, current_user.id, client_event_id)
+    if report is None:
+        raise ApiException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="NOT_FOUND",
+            message="SOS alert not found.",
+        )
+    return SosDeliveryReportResponse(data=report)

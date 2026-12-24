@@ -18,7 +18,9 @@ from dataclasses import dataclass
 from typing import Any, Optional
 from zoneinfo import ZoneInfo
 
+from fastapi.concurrency import run_in_threadpool
 from redis.asyncio import Redis
+from redis.exceptions import RedisError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -26,7 +28,7 @@ from app.adapters import email_client
 from app.core.config import settings
 from app.core.rate_limit import release_window_quota, take_window_quota
 from app.models.core import User, UserProfile
-from app.schemas.emergency import SosAlertRequest, SosAlertResult
+from app.schemas.emergency import SosAlertRequest, SosAlertResult, SosDeliveryReport
 from app.services import emergency_profile as emergency_svc
 
 logger = logging.getLogger(__name__)
@@ -46,6 +48,7 @@ _RATE_KEY = "rl:emerg:sos:{user_id}"
 _USER_DAILY_KEY = "rl:emerg:sos:daily:{user_id}"
 _GLOBAL_HOURLY_KEY = "rl:emerg:sos:global:hourly"
 _EVENT_KEY = "emerg:sos:{user_id}:{event_id}"
+_DELIVERY_KEY = "emerg:sos:delivery:{user_id}:{event_id}"
 _UNAVAIL_AUDIT_KEY = "emerg:sos:unavail:{user_id}:{event_id}"
 _UNAVAIL_RATE_KEY = "rl:emerg:sos:unavail:{user_id}"
 UNAVAIL_DEDUPE_TTL_S = 10 * 60
@@ -114,6 +117,58 @@ async def claim_event(
 async def release_event(redis: Redis, user_id: uuid.UUID, client_event_id: str) -> None:
     """Forget a claimed event whose alert did not go out, so a retry sends it."""
     await redis.delete(event_key(user_id, client_event_id))
+
+
+def summarize_delivery(counts: dict[str, int]) -> SosDeliveryReport:
+    """Turn `deliver`'s counts into the state shown to the owner."""
+    sent, failed, maybe_sent = counts["sent"], counts["failed"], counts["maybe_sent"]
+    if failed == 0 and maybe_sent == 0:
+        state = "sent"
+    elif sent == 0 and maybe_sent == 0:
+        state = "failed"
+    else:
+        state = "unconfirmed"
+    return SosDeliveryReport(state=state, sent=sent, failed=failed, maybe_sent=maybe_sent)
+
+
+async def delivery_report(
+    redis: Redis, user_id: uuid.UUID, client_event_id: str
+) -> Optional[SosDeliveryReport]:
+    """The delivery outcome of an accepted SOS; None when no such event was accepted."""
+    accepted = await previous_result(redis, user_id, client_event_id)
+    if accepted is None:
+        return None
+    if accepted.emailed == 0:
+        return SosDeliveryReport(state="skipped")
+    raw = await redis.get(_DELIVERY_KEY.format(user_id=user_id, event_id=client_event_id))
+    if raw is None:
+        return SosDeliveryReport(state="pending")
+    return SosDeliveryReport.model_validate_json(raw)
+
+
+async def deliver_and_report(
+    redis: Redis,
+    recipients: list[SosRecipient],
+    email: SosEmail,
+    *,
+    user_id: uuid.UUID,
+    client_event_id: str,
+) -> None:
+    """Send the emails, then keep the real outcome for `delivery_report`."""
+    counts = await run_in_threadpool(
+        deliver, recipients, email, user_id=user_id, client_event_id=client_event_id
+    )
+    try:
+        await redis.set(
+            _DELIVERY_KEY.format(user_id=user_id, event_id=client_event_id),
+            summarize_delivery(counts).model_dump_json(),
+            ex=IDEMPOTENCY_TTL_S,
+        )
+    except RedisError as exc:
+        # The phone keeps showing "not confirmed", which is all it can know then.
+        logger.warning(
+            "SOS delivery outcome not stored for event %s: %s", client_event_id, type(exc).__name__
+        )
 
 
 async def take_rate_slot(

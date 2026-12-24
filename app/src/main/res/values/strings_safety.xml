@@ -13,11 +13,13 @@
     <string name="safety_sos_email_label">Email: %1$s</string>
     <string name="safety_status_sending">Đang gửi…</string>
     <string name="safety_status_delivered">Đã nhận</string>
-    <string name="safety_status_email_queued">Đã xếp hàng gửi</string>
+    <string name="safety_status_email_queued">Đang gửi, chưa xác nhận</string>
+    <string name="safety_status_email_unconfirmed">Chưa chắc đã gửi được</string>
     <string name="safety_status_email_pending">Đang chờ</string>
     <string name="safety_sos_perm_sms_missing">Chưa cấp quyền gửi SMS: SOS chỉ gửi email qua máy chủ.</string>
     <string name="safety_sos_perm_location_missing">Chưa cấp quyền vị trí: tin nhắn SOS sẽ không kèm vị trí.</string>
-    <string name="safety_sos_perm_open_settings">Mở cài đặt</string>
+    <string name="safety_sos_perm_notifications_missing">Chưa cấp quyền thông báo: bạn sẽ không thấy tiến trình SOS khi rời ứng dụng.</string>
+    <string name="safety_sos_perm_grant">Cấp quyền ngay</string>
     <string name="safety_fall_needs_notifications">Cần quyền thông báo để bạn có thể hủy cảnh báo té ngã. Hãy cấp quyền rồi bật lại.</string>
     <string name="safety_card_lock_screen_title">Hiện thẻ trên màn hình khoá</string>
     <string name="safety_card_lock_screen_desc">Cho phép xem thẻ y tế khẩn cấp từ ô cài đặt nhanh hoặc widget mà không cần mở khoá thiết bị.</string>
@@ -33,6 +35,8 @@
     <string name="safety_missing_field_medications">Thuốc đang dùng</string>
     <string name="safety_status_email_unavailable">Chưa khả dụng</string>
     <string name="safety_sos_email_unavailable_notice">Máy chủ chưa cấu hình gửi email cảnh báo; tin nhắn SMS vẫn được gửi trực tiếp từ điện thoại.</string>
+    <string name="safety_sos_email_failed_notice">Máy chủ không gửi được email cảnh báo nào. Hãy gọi trực tiếp cho người thân hoặc 115.</string>
+    <string name="safety_sos_email_unconfirmed_notice">Có email cảnh báo có thể chưa tới nơi. Hãy gọi trực tiếp để chắc chắn.</string>
     <string name="safety_sos_delivery_unconfirmed_notice">Chưa xác nhận gửi được SMS hay email cảnh báo. Hãy kiểm tra lại mạng hoặc gọi trực tiếp 115.</string>
     <string name="safety_sos_dispatching_banner_title">Đang gửi cảnh báo SOS</string>
     <string name="safety_sos_dispatching_banner_action">Xem chi tiết</string>

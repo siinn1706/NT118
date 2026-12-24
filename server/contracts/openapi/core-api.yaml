@@ -7189,6 +7189,49 @@ components:
           title: Billing Period
           type: string
         code:
+    SosDeliveryReport:
+      description: 'What became of the emails of one accepted SOS.
+
+
+        `pending`: still being sent. `sent`: the mail server took every email.
+
+        `failed`: no email left. `unconfirmed`: some emails failed, or broke off
+
+        after the message was handed over. `skipped`: no contact has an email.'
+      properties:
+        failed:
+          default: 0
+          title: Failed
+          type: integer
+        maybe_sent:
+          default: 0
+          title: Maybe Sent
+          type: integer
+        sent:
+          default: 0
+          title: Sent
+          type: integer
+        state:
+          enum:
+          - pending
+          - sent
+          - unconfirmed
+          - failed
+          - skipped
+          title: State
+          type: string
+      required:
+      - state
+      title: SosDeliveryReport
+      type: object
+    SosDeliveryReportResponse:
+      properties:
+        data:
+          $ref: '#/components/schemas/SosDeliveryReport'
+      required:
+      - data
+      title: SosDeliveryReportResponse
+      type: object
           maxLength: 64
           minLength: 1
           pattern: ^[a-z0-9][a-z0-9_-]*$
@@ -15722,6 +15765,49 @@ paths:
               schema:
                 $ref: '#/components/schemas/FriendListResponse'
           description: Successful Response
+  /v1/emergency/sos/{client_event_id}:
+    get:
+      operationId: get_sos_delivery_v1_emergency_sos__client_event_id__get
+      parameters:
+      - in: path
+        name: client_event_id
+        required: true
+        schema:
+          maxLength: 64
+          minLength: 8
+          pattern: ^[A-Za-z0-9_-]+$
+          title: Client Event Id
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SosDeliveryReportResponse'
+          description: Successful Response
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unprocessable Entity
+      security:
+      - HTTPBearer: []
+      summary: Whether the emails of an SOS the caller raised really went out.
+      tags:
+      - Emergency SOS
         '401':
           content:
             application/json:
