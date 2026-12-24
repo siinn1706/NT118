@@ -24,6 +24,9 @@ def _metric(metric_type: MetricTypeEnum, value: float, days_ago: int) -> SimpleN
     return SimpleNamespace(
         metric_type=metric_type,
         value=value,
+        source="health_connect",
+        device_id=None,
+        source_app=None,
         recorded_at=_NOW - datetime.timedelta(days=days_ago),
     )
 

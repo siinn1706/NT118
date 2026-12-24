@@ -24,12 +24,12 @@ from dataclasses import dataclass
 from typing import Callable, Sequence, TypeVar
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, literal, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.adapters.storage import serialize_avatar_url
-from app.models.core import HealthMetric, MetricTypeEnum, User, UserPreference
+from app.models.core import HealthMetric, User, UserPreference
 from app.schemas.leaderboard import (
     LeaderboardDTO,
     LeaderboardEntryDTO,
@@ -37,6 +37,7 @@ from app.schemas.leaderboard import (
     LeaderboardScope,
 )
 from app.services import friends as friends_svc
+from app.services.daily_steps import daily_steps_subquery
 from app.services.user_visibility import discoverable_user_clause
 
 LEADERBOARD_TZ = "Asia/Ho_Chi_Minh"
@@ -44,7 +45,6 @@ LEADERBOARD_TZ = "Asia/Ho_Chi_Minh"
 # corrupted or hostile uploads.
 DAILY_STEP_CAP = 200_000
 DEFAULT_VISIBILITY = "off"
-_NIL_UUID = uuid.UUID(int=0)
 
 T = TypeVar("T")
 
@@ -121,42 +121,13 @@ def _visibility_expr():
 
 
 def _totals_subquery(start_utc: datetime.datetime, end_utc: datetime.datetime, user_filter):
-    """(user_id, steps) for the window. Each stage groups on plain columns of the
-    previous subquery so bound parameters never appear inside GROUP BY."""
-    base = (
-        select(
-            HealthMetric.user_id.label("user_id"),
-            func.date(func.timezone(LEADERBOARD_TZ, HealthMetric.recorded_at)).label("day"),
-            HealthMetric.source.label("source"),
-            func.coalesce(HealthMetric.device_id, literal(_NIL_UUID)).label("device_key"),
-            func.coalesce(HealthMetric.source_app, "").label("app_key"),
-            HealthMetric.value.label("value"),
-        )
-        .where(
-            HealthMetric.metric_type == MetricTypeEnum.STEPS,
-            HealthMetric.is_deleted.is_(False),
-            HealthMetric.recorded_at >= start_utc,
-            HealthMetric.recorded_at < end_utc,
-            user_filter,
-        )
-        .subquery("lb_base")
-    )
-    per_producer = (
-        select(base.c.user_id, base.c.day, func.sum(base.c.value).label("steps"))
-        .group_by(base.c.user_id, base.c.day, base.c.source, base.c.device_key, base.c.app_key)
-        .subquery("lb_producer")
-    )
-    per_day = (
-        select(
-            per_producer.c.user_id,
-            per_producer.c.day,
-            func.least(func.max(per_producer.c.steps), DAILY_STEP_CAP).label("steps"),
-        )
-        .group_by(per_producer.c.user_id, per_producer.c.day)
-        .subquery("lb_day")
-    )
+    """(user_id, steps) for the window."""
+    per_day = daily_steps_subquery(start_utc, end_utc, user_filter)
     return (
-        select(per_day.c.user_id, func.sum(per_day.c.steps).label("steps"))
+        select(
+            per_day.c.user_id,
+            func.sum(func.least(per_day.c.steps, DAILY_STEP_CAP)).label("steps"),
+        )
         .group_by(per_day.c.user_id)
         .subquery("lb_totals")
     )

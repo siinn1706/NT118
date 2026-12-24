@@ -44,6 +44,7 @@ from app.schemas.sync import (
 from app.services import devices as device_svc
 from app.services import health_metrics as metric_svc
 from app.services import health_sync as sync_svc
+from app.services.local_day import local_date
 
 
 pytestmark = pytest.mark.asyncio
@@ -396,12 +397,12 @@ async def test_aggregations_exclude_tombstones(temp_user_and_device):
         )
         await db.commit()
     async with AsyncSessionLocal() as db:
-        # Aggregation sees both rows initially.
+        # The total of the day holds both rows initially.
         result = await metric_svc.aggregate_by_period(
             db, user_id, MetricTypeEnum.STEPS, "daily",
-            today.date(), today.date(),
+            local_date(today), local_date(today),
         )
-        assert result and result[0]["count"] == 2
+        assert [point["avg_value"] for point in result] == [300]
     # Soft-delete one row; aggregation must ignore it.
     async with AsyncSessionLocal() as db:
         device = await _load_device(db, device_id)
@@ -413,9 +414,9 @@ async def test_aggregations_exclude_tombstones(temp_user_and_device):
     async with AsyncSessionLocal() as db:
         result = await metric_svc.aggregate_by_period(
             db, user_id, MetricTypeEnum.STEPS, "daily",
-            today.date(), today.date(),
+            local_date(today), local_date(today),
         )
-        assert result and result[0]["count"] == 1
+        assert [point["avg_value"] for point in result] == [200]
 
 
 # ── Token persistence + consecutive_failures threshold ───────────────────

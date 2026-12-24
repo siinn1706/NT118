@@ -4,11 +4,13 @@ import datetime
 import uuid
 from typing import Literal, Optional
 
-from sqlalchemy import Select, and_, func, select
+from sqlalchemy import DateTime, Select, Subquery, and_, cast, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.core import HealthMetric, MetricTypeEnum, WearableSourceEnum
 from app.services._ownership import get_owned
+from app.services.daily_steps import daily_steps_subquery
+from app.services.local_day import day_end, day_start, local_date, local_time_sql
 from app.schemas.health_metrics import (
     HealthMetricCreate,
     HealthMetricUpdate,
@@ -38,7 +40,7 @@ def _resolve_range_to_dates(
     if range_value not in days_map:
         return None, None
 
-    today = datetime.datetime.now(datetime.timezone.utc).date()
+    today = local_date(datetime.datetime.now(datetime.timezone.utc))
     days = days_map[range_value]
     return today - datetime.timedelta(days=days - 1), today
 
@@ -60,19 +62,11 @@ def _apply_filters(
         stmt = stmt.where(HealthMetric.source == source)
 
     if date_from is not None:
-        start_dt = datetime.datetime.combine(
-            date_from,
-            datetime.time.min,
-            tzinfo=datetime.timezone.utc,
-        )
+        start_dt = day_start(date_from)
         stmt = stmt.where(HealthMetric.recorded_at >= start_dt)
 
     if date_to is not None:
-        end_dt = datetime.datetime.combine(
-            date_to,
-            datetime.time.max,
-            tzinfo=datetime.timezone.utc,
-        )
+        end_dt = day_end(date_to)
         stmt = stmt.where(HealthMetric.recorded_at <= end_dt)
 
     return stmt
@@ -113,6 +107,40 @@ async def list_health_metrics(
 
 # ── Aggregate by Period ───────────────────────────────────────────
 
+def _readings_subquery(
+    user_id: uuid.UUID,
+    metric_type: MetricTypeEnum,
+    start_dt: datetime.datetime,
+    end_dt: datetime.datetime,
+) -> Subquery:
+    """Readings as (at, value), `at` being local wall-clock time.
+
+    Steps come as one total per day, because a single step row is only part of a day.
+    """
+    if metric_type == MetricTypeEnum.STEPS:
+        per_day = daily_steps_subquery(start_dt, end_dt, HealthMetric.user_id == user_id)
+        return select(
+            cast(per_day.c.day, DateTime(timezone=False)).label("at"),
+            per_day.c.steps.label("value"),
+        ).subquery("readings")
+    return (
+        select(
+            local_time_sql(HealthMetric.recorded_at).label("at"),
+            HealthMetric.value.label("value"),
+        )
+        .where(
+            and_(
+                HealthMetric.user_id == user_id,
+                HealthMetric.metric_type == metric_type,
+                HealthMetric.recorded_at >= start_dt,
+                HealthMetric.recorded_at <= end_dt,
+                _NOT_DELETED,
+            )
+        )
+        .subquery("readings")
+    )
+
+
 async def aggregate_by_period(
     db: AsyncSession,
     user_id: uuid.UUID,
@@ -129,36 +157,28 @@ async def aggregate_by_period(
     trunc_unit = trunc_map[period]
 
     if date_from is None:
-        date_from = datetime.datetime.now(datetime.timezone.utc).date() - datetime.timedelta(days=30)
+        date_from = local_date(datetime.datetime.now(datetime.timezone.utc)) - datetime.timedelta(days=30)
     if date_to is None:
-        date_to = datetime.datetime.now(datetime.timezone.utc).date()
+        date_to = local_date(datetime.datetime.now(datetime.timezone.utc))
 
-    start_dt = datetime.datetime.combine(date_from, datetime.time.min, tzinfo=datetime.timezone.utc)
-    end_dt = datetime.datetime.combine(date_to, datetime.time.max, tzinfo=datetime.timezone.utc)
+    start_dt = day_start(date_from)
+    end_dt = day_end(date_to)
 
     # Bind the date_trunc once and reuse the SAME labeled expression in
     # SELECT, GROUP BY, and ORDER BY. Without sharing the expression,
     # SQLAlchemy emits two bind parameters for `trunc_unit` and
     # PostgreSQL refuses to treat them as the same GROUP BY target
     # ("column ... must appear in GROUP BY").
-    period_expr = func.date_trunc(trunc_unit, HealthMetric.recorded_at).label("period_start")
+    readings = _readings_subquery(user_id, metric_type, start_dt, end_dt)
+    period_expr = func.date_trunc(trunc_unit, readings.c.at).label("period_start")
 
     stmt = (
         select(
             period_expr,
-            func.avg(HealthMetric.value).label("avg_value"),
-            func.min(HealthMetric.value).label("min_value"),
-            func.max(HealthMetric.value).label("max_value"),
-            func.count(HealthMetric.id).label("count"),
-        )
-        .where(
-            and_(
-                HealthMetric.user_id == user_id,
-                HealthMetric.metric_type == metric_type,
-                HealthMetric.recorded_at >= start_dt,
-                HealthMetric.recorded_at <= end_dt,
-                _NOT_DELETED,
-            )
+            func.avg(readings.c.value).label("avg_value"),
+            func.min(readings.c.value).label("min_value"),
+            func.max(readings.c.value).label("max_value"),
+            func.count(readings.c.value).label("count"),
         )
         .group_by(period_expr)
         .order_by(period_expr)
@@ -190,28 +210,20 @@ async def compare_metrics(
     if len(metric_types) > 4:
         raise ValueError("At most 4 metric types allowed")
 
-    start_dt = datetime.datetime.combine(date_from, datetime.time.min, tzinfo=datetime.timezone.utc)
-    end_dt = datetime.datetime.combine(date_to, datetime.time.max, tzinfo=datetime.timezone.utc)
+    start_dt = day_start(date_from)
+    end_dt = day_end(date_to)
 
     # Build result dict keyed by date string
     result_map: dict[str, dict[str, object]] = {}
 
     for metric in metric_types:
+        readings = _readings_subquery(user_id, metric, start_dt, end_dt)
         rows = (
             select(
-                func.date(HealthMetric.recorded_at).label("d"),
-                func.avg(HealthMetric.value).label("avg_val"),
+                func.date(readings.c.at).label("d"),
+                func.avg(readings.c.value).label("avg_val"),
             )
-            .where(
-                and_(
-                    HealthMetric.user_id == user_id,
-                    HealthMetric.metric_type == metric,
-                    HealthMetric.recorded_at >= start_dt,
-                    HealthMetric.recorded_at <= end_dt,
-                    _NOT_DELETED,
-                )
-            )
-            .group_by(func.date(HealthMetric.recorded_at))
+            .group_by("d")
         )
         for r in (await db.execute(rows)).mappings().all():
             d = r.d.isoformat() if hasattr(r.d, "isoformat") else str(r.d)
@@ -240,31 +252,18 @@ async def calculate_goal_progress(
 ) -> list[dict]:
     """
     Returns [{date, value (daily total), target, progress_percent}] for steps/calories.
-    For metrics like steps: SUM per day. For others: AVG per day.
+    Steps are the total of the day, other metrics the average of its readings.
     """
-    start_dt = datetime.datetime.combine(date_from, datetime.time.min, tzinfo=datetime.timezone.utc)
-    end_dt = datetime.datetime.combine(date_to, datetime.time.max, tzinfo=datetime.timezone.utc)
+    start_dt = day_start(date_from)
+    end_dt = day_end(date_to)
 
-    if metric_type == MetricTypeEnum.STEPS:
-        agg_func = func.sum(HealthMetric.value)
-    else:
-        agg_func = func.avg(HealthMetric.value)
-
+    readings = _readings_subquery(user_id, metric_type, start_dt, end_dt)
     stmt = (
         select(
-            func.date(HealthMetric.recorded_at).label("d"),
-            agg_func.label("daily_value"),
+            func.date(readings.c.at).label("d"),
+            func.avg(readings.c.value).label("daily_value"),
         )
-        .where(
-            and_(
-                HealthMetric.user_id == user_id,
-                HealthMetric.metric_type == metric_type,
-                HealthMetric.recorded_at >= start_dt,
-                HealthMetric.recorded_at <= end_dt,
-                _NOT_DELETED,
-            )
-        )
-        .group_by(func.date(HealthMetric.recorded_at))
+        .group_by("d")
         .order_by("d")
     )
     rows = (await db.execute(stmt)).mappings().all()
@@ -291,7 +290,7 @@ async def compare_periods(
     Compares current period (last N days) vs previous period (N days before that).
     Returns {current: PeriodStats, previous: PeriodStats, change_percent}.
     """
-    now = datetime.datetime.now(datetime.timezone.utc).date()
+    now = local_date(datetime.datetime.now(datetime.timezone.utc))
     current_start = now - datetime.timedelta(days=days - 1)
     previous_start = current_start - datetime.timedelta(days=days)
     previous_end = current_start - datetime.timedelta(days=1)
@@ -303,25 +302,15 @@ async def compare_periods(
         date_from: datetime.date,
         date_to: datetime.date,
     ) -> dict:
-        start_dt = datetime.datetime.combine(date_from, datetime.time.min, tzinfo=datetime.timezone.utc)
-        end_dt = datetime.datetime.combine(date_to, datetime.time.max, tzinfo=datetime.timezone.utc)
-        stmt = (
-            select(
-                func.avg(HealthMetric.value).label("avg"),
-                func.min(HealthMetric.value).label("min"),
-                func.max(HealthMetric.value).label("max"),
-                func.sum(HealthMetric.value).label("total"),
-                func.count(HealthMetric.id).label("count"),
-            )
-            .where(
-                and_(
-                    HealthMetric.user_id == user_id,
-                    HealthMetric.metric_type == metric_type,
-                    HealthMetric.recorded_at >= start_dt,
-                    HealthMetric.recorded_at <= end_dt,
-                    _NOT_DELETED,
-                )
-            )
+        start_dt = day_start(date_from)
+        end_dt = day_end(date_to)
+        readings = _readings_subquery(user_id, metric_type, start_dt, end_dt)
+        stmt = select(
+            func.avg(readings.c.value).label("avg"),
+            func.min(readings.c.value).label("min"),
+            func.max(readings.c.value).label("max"),
+            func.sum(readings.c.value).label("total"),
+            func.count(readings.c.value).label("count"),
         )
         r = (await db.execute(stmt)).mappings().one_or_none()
         return {
@@ -336,7 +325,7 @@ async def compare_periods(
     previous = await _stats(db, user_id, metric_type, previous_start, previous_end)
 
     # Determine trend
-    if previous["avg_value"] == 0 or previous["avg_value"] is None:
+    if not previous["avg_value"] or current["avg_value"] is None:
         change_pct = 0.0
     else:
         change_pct = round((current["avg_value"] - previous["avg_value"]) / previous["avg_value"] * 100, 1)

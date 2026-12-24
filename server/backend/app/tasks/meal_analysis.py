@@ -15,6 +15,9 @@ from app.models.core import Meal, MealStatusEnum
 from app.tasks import celery_app
 
 
+# Name of a photographed meal until the analysis or the person gives it a real one.
+DEFAULT_PHOTO_MEAL_NAME = "Photo meal"
+
 _NUMERIC_NUTRITION_KEYS = {
     "calories",
     "protein_g",
@@ -170,10 +173,16 @@ def update_meal_status_sync(
                 merged_result = dict(nutrition_result)
                 merged_result["notes"] = existing_nutrition["notes"]
 
+        values: dict[str, Any] = {"status": status, "nutrition_result": merged_result}
+        if meal.name == DEFAULT_PHOTO_MEAL_NAME and isinstance(nutrition_result, dict):
+            dish_name = str(nutrition_result.get("dish_name") or "").strip()
+            if dish_name:
+                values["name"] = dish_name[:Meal.name.type.length]
+
         stmt = (
             update(Meal)
             .where(Meal.id == meal_id, Meal.status.in_(allowed_statuses))
-            .values(status=status, nutrition_result=merged_result)
+            .values(**values)
         )
         db.execute(stmt)
         db.commit()
