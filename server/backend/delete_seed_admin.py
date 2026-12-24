@@ -22,10 +22,11 @@ import sys
 
 sys.path.insert(0, os.path.dirname(__file__))
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from app.adapters.database import AsyncSessionLocal
 from app.models.core import User
+from app.models.rbac import UserRole
 from app.services.rbac import DEFAULT_ROLE_ADMIN, revoke_role
 
 
@@ -62,6 +63,8 @@ async def run(*, confirm: bool, revoke_role_only: bool) -> None:
                 print(f"[delete] Revoked admin role from '{email}'; user row kept.")
             else:
                 # Legacy --confirm path: delete the user row.
+                # Role grants restrict the user's deletion instead of cascading.
+                await db.execute(delete(UserRole).where(UserRole.user_id == user.id))
                 await db.delete(user)
                 await db.commit()
                 print(f"[delete] Deleted user '{email}'.")
