@@ -94,7 +94,7 @@ export const ALL_NAV_LINKS: NavLink[] = NAV_GROUPS.flatMap((g) => g.links);
 export const MOBILE_NAV_LINKS: NavLink[] = [
   { key: "overview", icon: LayoutDashboard, href: "/dashboard" },
   { key: "nutrition", icon: UtensilsCrossed, href: "/dashboard/meals" },
-  { key: "vitalsDevices", icon: Activity, href: "/dashboard/health" },
+  { key: "vitalsShort", icon: Activity, href: "/dashboard/health" },
   { key: "chat", icon: MessageCircle, href: "/dashboard/chat", hasUnreadBadge: true },
   { key: "profile", icon: User, href: "/dashboard/profile" },
 ];

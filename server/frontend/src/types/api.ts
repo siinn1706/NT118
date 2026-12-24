@@ -719,6 +719,8 @@ export interface ReportAlert {
   severity: "critical" | "warning";
   metric: string;
   message: string;
+  alert_code?: string;
+  alert_params?: Record<string, unknown>;
   value: number;
   threshold: number;
   unit: string;

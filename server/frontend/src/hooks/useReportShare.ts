@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useCallback, useEffect, useRef } from "react";
+import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import type {
   HealthReport,
@@ -47,6 +48,7 @@ function saveAutoShareSettings(settings: AutoShareSettings) {
 // ─── Hook ────────────────────────────────────────────────────────────────────
 
 export function useReportShare() {
+  const t = useTranslations("share.toast");
   const [sharing, setSharing] = useState(false);
   const [shareResults, setShareResults] = useState<ShareResult[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -79,7 +81,7 @@ export function useReportShare() {
       locale = "vi"
     ): Promise<ShareResult[]> => {
       if (!recipients.length) {
-        toast.error("Vui lòng chọn ít nhất một người nhận.");
+        toast.error(t("selectRecipient"));
         return [];
       }
 
@@ -108,7 +110,7 @@ export function useReportShare() {
         });
         if (!res.ok) {
           const err = await res.json().catch(() => ({}));
-          throw new Error(err?.error?.message ?? "Gửi báo cáo thất bại.");
+          throw new Error(err?.error?.message ?? t("failed"));
         }
         const json = await res.json();
         const results: ShareResult[] = json.data;
@@ -117,17 +119,18 @@ export function useReportShare() {
         const sentCount = results.filter((r) => r.status === "sent").length;
         const skippedCount = results.filter((r) => r.status === "skipped").length;
         if (sentCount > 0 && sentCount === results.length) {
-          toast.success(`Đã gửi báo cáo đến ${sentCount} người nhận thành công.`);
+          toast.success(t("sentAll", { count: recipients.length }));
         } else if (sentCount > 0) {
-          toast.warning(`Gửi thành công ${sentCount}/${results.length} người nhận.`);
+          toast.warning(t("sentSome", { sent: sentCount, total: results.length }));
         } else if (skippedCount > 0) {
-          toast.info("Chưa gửi được: kênh email chưa được cấu hình hoặc người nhận chưa dùng HealthOS.");
+          toast.info(t("skipped"));
         } else {
-          toast.error("Gửi báo cáo thất bại. Vui lòng thử lại.");
+          toast.error(t("failed"));
         }
         return results;
       } catch (err) {
-        const msg = err instanceof Error ? err.message : "Lỗi không xác định.";
+        // fetch() rejects with a TypeError whose text is meant for developers.
+        const msg = err instanceof Error && !(err instanceof TypeError) ? err.message : t("failed");
         setError(msg);
         toast.error(msg);
         return [];
@@ -135,7 +138,7 @@ export function useReportShare() {
         setSharing(false);
       }
     },
-    [sharing]
+    [sharing, t]
   );
 
   /** Checks if a report should trigger auto-share based on severity threshold */
@@ -196,8 +199,8 @@ export function useReportShare() {
     cancelledRef.current = true;
     if (countdownRef.current) clearInterval(countdownRef.current);
     setCountdown(null);
-    toast.info("Đã hủy gửi tự động.");
-  }, []);
+    toast.info(t("autoCancelled"));
+  }, [t]);
 
   const resetShareState = useCallback(() => {
     setShareResults(null);

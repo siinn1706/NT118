@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { SESSION_COOKIE_NAME } from "@/lib/bff-auth-cookie";
 
 import { CORE_API_URL } from "@/lib/env";
+import { dayOf, lastDays } from "@/lib/local-day";
 
 async function getToken() {
   try {
@@ -28,9 +29,9 @@ export async function GET(req: NextRequest) {
   const metricList: string[] = metrics.split(",").map((m: string) => m.trim()).slice(0, 4);
   const daysMap: Record<string, number> = { "7d": 7, "30d": 30, "90d": 90 };
   const days = daysMap[period] ?? 30;
-  const now = new Date();
-  const dateTo = now.toISOString().slice(0, 10);
-  const dateFrom = new Date(now.getTime() - (days - 1) * 86400000).toISOString().slice(0, 10);
+  const dates = lastDays(days);
+  const dateTo = dates[dates.length - 1];
+  const dateFrom = dates[0];
 
   // Try Core BE first — fallback only on 404
   try {
@@ -61,7 +62,7 @@ export async function GET(req: NextRequest) {
 
       const dailyAvg: Record<string, number[]> = {};
       for (const m of valid) {
-        const day = m.recorded_at.slice(0, 10);
+        const day = dayOf(m.recorded_at);
         dateSet.add(day);
         dailyAvg[day] ??= [];
         dailyAvg[day].push(m.value);

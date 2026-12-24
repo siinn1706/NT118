@@ -1,19 +1,14 @@
 import { headers } from "next/headers";
 import type { Meal, DailyNutritionSummary, NutritionSuggestion, WeeklyCaloriePoint } from "@/types/api";
+import { dayOf, hourOf, lastDays, shiftDay } from "@/lib/local-day";
 import { bffUrl } from "@/lib/server-bff-url";
+import { serverGet } from "@/lib/server-get";
 
 const DEFAULT_CALORIE_TARGET = 2000;
 const MAX_CORE_MEALS_PAGE_SIZE = 100;
 
-function startOfDayISO(date: Date): string {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, "0");
-  const d = String(date.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
-}
-
 function inferMealType(loggedAt: string): Meal["meal_type"] {
-  const hour = new Date(loggedAt).getHours();
+  const hour = hourOf(loggedAt);
   if (hour < 10) return "breakfast";
   if (hour < 14) return "lunch";
   if (hour < 17) return "snack";
@@ -70,46 +65,48 @@ function normalizeMeal(row: any): Meal {
   };
 }
 
+/**
+ * Meals of the local days `firstDay`..`lastDay`. The API filters by UTC date, so the request
+ * starts one day earlier and the surplus is dropped here.
+ */
+async function fetchMealsOfDays(firstDay: string, lastDay: string, limit?: number): Promise<Meal[]> {
+  const meals = await fetchMeals(shiftDay(firstDay, -1), lastDay, limit);
+  return meals.filter((meal) => {
+    const day = dayOf(meal.logged_at);
+    return day >= firstDay && day <= lastDay;
+  });
+}
+
 async function fetchMeals(
   dateFrom: string,
   dateTo: string,
   limit = 200
 ): Promise<Meal[]> {
-  try {
-    const reqHeaders = await headers();
-    const totalLimit = Math.max(1, limit);
-    const pageSize = Math.min(MAX_CORE_MEALS_PAGE_SIZE, totalLimit);
-    const maxPages = Math.ceil(totalLimit / pageSize);
-    const meals: Meal[] = [];
+  const totalLimit = Math.max(1, limit);
+  const pageSize = Math.min(MAX_CORE_MEALS_PAGE_SIZE, totalLimit);
+  const maxPages = Math.ceil(totalLimit / pageSize);
+  const meals: Meal[] = [];
 
-    for (let page = 1; page <= maxPages; page += 1) {
-      const params = new URLSearchParams({
-        page: String(page),
-        per_page: String(pageSize),
-        date_from: dateFrom,
-        date_to: dateTo,
-      });
-      const res = await fetch(bffUrl(reqHeaders, `/api/v1/meals?${params.toString()}`), {
-        cache: "no-store",
-        headers: { cookie: reqHeaders.get("cookie") ?? "" },
-      });
-      if (!res.ok) return meals;
-      const json = await res.json().catch(() => null);
-      if (!Array.isArray(json?.data)) return meals;
-      meals.push(...json.data.map(normalizeMeal));
-      if (json.data.length < pageSize || meals.length >= totalLimit) break;
-    }
-
-    return meals.slice(0, totalLimit);
-  } catch {
-    return [];
+  for (let page = 1; page <= maxPages; page += 1) {
+    const params = new URLSearchParams({
+      page: String(page),
+      per_page: String(pageSize),
+      date_from: dateFrom,
+      date_to: dateTo,
+    });
+    const json = await serverGet<{ data?: unknown[] }>(`/api/v1/meals?${params}`);
+    const rows = json?.data ?? [];
+    meals.push(...rows.map(normalizeMeal));
+    if (rows.length < pageSize || meals.length >= totalLimit) break;
   }
+
+  return meals.slice(0, totalLimit);
 }
 
 /** Return today's meals sorted by logged_at ASC */
 export async function getMealsToday(): Promise<Meal[]> {
-  const today = startOfDayISO(new Date());
-  const data = await fetchMeals(today, today);
+  const today = dayOf(Date.now());
+  const data = await fetchMealsOfDays(today, today);
   return data.sort(
     (a, b) => new Date(a.logged_at).getTime() - new Date(b.logged_at).getTime()
   );
@@ -117,24 +114,19 @@ export async function getMealsToday(): Promise<Meal[]> {
 
 /** Return all meals for the last N days, grouped by date */
 export async function getMealsHistory(days = 7): Promise<DailyNutritionSummary[]> {
-  const end = new Date();
-  const start = new Date(end);
-  start.setDate(end.getDate() - Math.max(days - 1, 0));
+  const dates = lastDays(Math.max(days, 1));
 
-  const meals = await fetchMeals(startOfDayISO(start), startOfDayISO(end), 500);
+  const meals = await fetchMealsOfDays(dates[0], dates[dates.length - 1], 500);
   const byDate = new Map<string, Meal[]>();
 
   for (const meal of meals) {
-    const key = new Date(meal.logged_at).toISOString().slice(0, 10);
+    const key = dayOf(meal.logged_at);
     if (!byDate.has(key)) byDate.set(key, []);
     byDate.get(key)!.push(meal);
   }
 
   const results: DailyNutritionSummary[] = [];
-  for (let i = 0; i < days; i += 1) {
-    const date = new Date(start);
-    date.setDate(start.getDate() + i);
-    const dateKey = startOfDayISO(date);
+  for (const dateKey of dates) {
     const dayMeals = (byDate.get(dateKey) ?? []).sort(
       (a, b) => new Date(a.logged_at).getTime() - new Date(b.logged_at).getTime()
     );

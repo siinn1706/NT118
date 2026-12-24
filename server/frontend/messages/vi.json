@@ -54,7 +54,8 @@
       "custom": "Tùy chỉnh",
       "fromDate": "Từ ngày",
       "toDate": "Đến ngày",
-      "apply": "Áp dụng"
+      "apply": "Áp dụng",
+      "invalidRange": "Ngày kết thúc phải sau ngày bắt đầu, tối đa 366 ngày."
     }
   },
   "onboarding": {
@@ -270,6 +271,32 @@
       "sleepLow": "Thời gian ngủ {value} {unit} thấp hơn khuyến nghị {threshold} {unit}",
       "bmiOverweight": "BMI {value} {unit} cho thấy thừa cân (ngưỡng: {threshold} {unit})",
       "medicationAdherenceLow": "Tuân thủ thuốc {value} {unit} thấp hơn mục tiêu {threshold} {unit}"
+    },
+    "codes": {
+      "VALIDATION_FAILED": "Dữ liệu không hợp lệ",
+      "REQUIRED_FIELD_MISSING": "Vui lòng điền đầy đủ thông tin bắt buộc",
+      "INVALID_FORMAT": "Định dạng không đúng",
+      "FIELD_CONSTRAINT_VIOLATION": "Dữ liệu không đúng quy định",
+      "INVALID_CREDENTIALS": "Tên đăng nhập hoặc mật khẩu không đúng",
+      "USER_NOT_FOUND": "Không tìm thấy người dùng",
+      "USER_ALREADY_EXISTS": "Tài khoản đã tồn tại",
+      "EMAIL_ALREADY_EXISTS": "Email đã được sử dụng",
+      "USERNAME_ALREADY_EXISTS": "Tên đăng nhập đã được sử dụng",
+      "OTP_INVALID": "Mã OTP không đúng",
+      "OTP_EXPIRED": "Mã OTP đã hết hạn",
+      "OTP_ALREADY_VERIFIED": "Mã OTP đã được xác thực",
+      "TOKEN_EXPIRED": "Phiên đăng nhập đã hết hạn",
+      "TOKEN_INVALID": "Phiên đăng nhập không hợp lệ",
+      "SESSION_EXPIRED": "Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại",
+      "UNAUTHORIZED": "Bạn cần đăng nhập để tiếp tục",
+      "PASSWORD_BREACHED": "Mật khẩu này đã bị rò rỉ trong các vụ vi phạm dữ liệu. Vui lòng chọn mật khẩu khác.",
+      "RATE_LIMIT_EXCEEDED": "Thao tác quá nhanh, vui lòng thử lại sau",
+      "TOO_MANY_REQUESTS": "Vui lòng chờ một lát rồi thử lại",
+      "INTERNAL_SERVER_ERROR": "Máy chủ đang bận, vui lòng thử lại sau",
+      "SERVICE_UNAVAILABLE": "Dịch vụ tạm thời không khả dụng",
+      "DATABASE_ERROR": "Lỗi cơ sở dữ liệu",
+      "NETWORK_ERROR": "Không thể kết nối máy chủ",
+      "TIMEOUT_ERROR": "Yêu cầu hết thời gian chờ"
     }
   },
   "camera": {
@@ -315,14 +342,27 @@
     "confidenceLabel": "Độ tin cậy AI",
     "uploadFailedTitle": "Không thể tải ảnh",
     "uploadFailedBody": "Không kết nối được dịch vụ phân tích. Vui lòng thử lại hoặc nhập món ăn thủ công.",
-    "skipToManual": "Chuyển sang nhập thủ công"
+    "skipToManual": "Chuyển sang nhập thủ công",
+    "steps": {
+      "ingredients": "Đang nhận diện thành phần...",
+      "portion": "Ước lượng khẩu phần...",
+      "nutrition": "Tính toán dinh dưỡng...",
+      "finishing": "Đang hoàn thiện kết quả..."
+    },
+    "portions": {
+      "small": "Ít",
+      "medium": "Vừa",
+      "large": "Nhiều"
+    }
   },
   "quickMeal": {
     "title": "Ghi bữa ăn nhanh",
     "searchPlaceholder": "VD: Phở bò, Cơm chiên...",
     "ingredientPlaceholder": "Tên nguyên liệu",
     "saving": "Đang lưu...",
-    "save": "Lưu nhanh"
+    "save": "Lưu nhanh",
+    "estimatedTotal": "Tổng calo ước tính",
+    "enterDetails": "Nhập chi tiết"
   },
   "addMeal": {
     "title": "Thêm món ăn thủ công",
@@ -342,7 +382,20 @@
     "saving": "Đang lưu...",
     "submit": "Ghi vào nhật ký",
     "savedOffline": "Đã lưu cục bộ — sẽ đồng bộ khi có mạng",
-    "savedOfflineDescription": "Bữa ăn đã được xếp hàng và sẽ gửi đi khi bạn trực tuyến trở lại."
+    "savedOfflineDescription": "Bữa ăn đã được xếp hàng và sẽ gửi đi khi bạn trực tuyến trở lại.",
+    "ingredientsSubtitle": "Thêm thành phần và số gram để tính dinh dưỡng",
+    "ingredientName": "Tên thành phần",
+    "ingredientNumber": "Thành phần {n}",
+    "ingredientPlaceholder": "VD: sợi phở, thịt bò, rau…",
+    "estimatedCalories": "Calo ước tính",
+    "ingredientNotFound": "Không tìm thấy? Gõ tên tự do và nhập calo thủ công bên dưới.",
+    "manualCalories": "Thành phần tự do, nhập calo thủ công (tùy chọn):",
+    "addIngredient": "Thêm thành phần",
+    "removeIngredient": "Xóa thành phần",
+    "totalNutrition": "Tổng dinh dưỡng",
+    "totalNutritionHint": "Tính theo thành phần đã nhập",
+    "noIngredients": "Chưa có thành phần nào",
+    "energySplit": "Phân bổ năng lượng"
   },
   "validation": {
     "componentNameRequired": "Tên thành phần không được để trống.",
@@ -364,7 +417,12 @@
     "addressTooLong": "Địa chỉ không được vượt quá 512 ký tự.",
     "ecNameRequired": "Vui lòng nhập tên người liên hệ.",
     "ecPhoneRequired": "Vui lòng nhập số điện thoại người liên hệ.",
-    "ecRelationshipRequired": "Vui lòng nhập mối quan hệ."
+    "ecRelationshipRequired": "Vui lòng nhập mối quan hệ.",
+    "gramMin": "Gram phải ít nhất 1 g.",
+    "gramMax": "Gram không được vượt quá 5000 g.",
+    "mealNameTooLong": "Tên món ăn không được vượt quá 100 ký tự.",
+    "notesTooLong": "Ghi chú không được vượt quá 500 ký tự.",
+    "caloriesInvalid": "Calo phải nằm trong khoảng 0–10000."
   },
   "system": {
     "noServerData": "Máy chủ không trả dữ liệu mục tiêu",
@@ -681,7 +739,7 @@
       "visitPrepDesc": "Triệu chứng + câu hỏi"
     },
     "kpi": {
-      "caloriesBurned": "Calo tiêu thụ",
+      "caloriesBurned": "Calo đã đốt",
       "caloriesTarget": "trên {target} kcal",
       "sleepScore": "Chất lượng giấc ngủ",
       "sleepUnit": "điểm",
@@ -694,7 +752,7 @@
     },
     "vitals": {
       "title": "Xu hướng chỉ số",
-      "subtitle": "7 ngày gần nhất",
+      "subtitle": "{days} ngày gần nhất",
       "heartRate": "Nhịp tim",
       "bloodPressureSys": "Huyết áp tâm thu",
       "bloodPressureDia": "Huyết áp tâm trương",
@@ -704,7 +762,17 @@
       "tabVitals": "Tim mạch",
       "tabSteps": "Bước chân",
       "tabSleep": "Giấc ngủ",
-      "tabWeight": "Cân nặng"
+      "tabWeight": "Cân nặng",
+      "average": "TB",
+      "averagePerDay": "TB/ngày",
+      "averagePerNight": "TB/đêm",
+      "lowest": "Thấp nhất",
+      "highest": "Cao nhất",
+      "systolicShort": "HA",
+      "current": "Hiện tại",
+      "spread": "Chênh lệch",
+      "stepsGoal": "Mục tiêu 10k",
+      "sleepGoal": "Mục tiêu 7 giờ"
     },
     "calorieChart": {
       "title": "Lượng calo theo ngày",
@@ -757,6 +825,8 @@
       "empty": "Không có nhắc nhở nào hôm nay",
       "ack": "Đánh dấu hoàn thành",
       "ackFailed": "Không thể đánh dấu nhắc nhở này. Vui lòng thử lại.",
+      "deleteFailed": "Không thể xoá nhắc nhở này. Vui lòng thử lại.",
+      "skipFailed": "Không thể bỏ qua. Vui lòng thử lại.",
       "loadErrorTitle": "Không tải được nhắc nhở",
       "loadErrorBody": "Có lỗi khi kết nối tới dịch vụ nhắc nhở. Vui lòng làm mới.",
       "pending": "Đang chờ",
@@ -802,8 +872,8 @@
         "completed": "Đã xong",
         "all": "Tất cả"
       },
-      "appointmentLinked": "Lịch khám",
-      "medicationLinked": "Thuốc",
+      "appointmentLinked": "Từ lịch khám",
+      "medicationLinked": "Xem thuốc",
       "snooze": {
         "label": "Hoãn",
         "tenMin": "10 phút",
@@ -816,7 +886,6 @@
       },
       "skip": "Bỏ qua",
       "skipped": "Đã bỏ qua",
-      "skipFailed": "Không thể bỏ qua. Vui lòng thử lại.",
       "deleteLabel": "Xoá nhắc nhở",
       "deleteConfirmTitle": "Xoá nhắc nhở này?",
       "deleteConfirmBody": "Nhắc nhở này sẽ bị xoá vĩnh viễn.",
@@ -851,8 +920,8 @@
       "systolic": "Huyết áp tâm thu",
       "diastolic": "Huyết áp tâm trương",
       "temperature": "Nhiệt độ",
-      "compareTitle": "So sánh theo kỳ",
-      "compareChartTitle": "Nhịp tim & Huyết áp theo thời gian",
+      "chartTitle": "Nhịp tim và huyết áp",
+      "chartSubtitle": "Trung bình mỗi ngày",
       "loading": "Đang tải...",
       "noData": "Chưa có dữ liệu",
       "noReadingTitle": "Chưa có chỉ số",
@@ -876,7 +945,9 @@
         "temperature": "Nhiệt độ cơ thể",
         "spo2": "SpO₂"
       },
-      "trendVsYesterday": "so với hôm qua",
+      "trendVsPrevious": "so với lần đo trước",
+      "measuredOn": "Đo ngày {date}",
+      "loadError": "Không tải được chỉ số. Vui lòng thử lại.",
       "metricForm": {
         "intro": "Nhập các chỉ số bạn tự đo được. Để trống ô nào bạn không có.",
         "heartRate": "Nhịp tim",
@@ -971,7 +1042,8 @@
         "saving": "Đang lưu...",
         "saved": "Đã lưu thay đổi",
         "saveFailed": "Không lưu được. Vui lòng thử lại.",
-        "cancel": "Huỷ"
+        "cancel": "Huỷ",
+        "doctorNamePlaceholder": "BS. Nguyễn Thị A"
       },
       "statusAction": {
         "title": "Cập nhật trạng thái",
@@ -1215,7 +1287,6 @@
       "title": "Báo cáo sức khỏe",
       "subtitle": "Tổng quan các chỉ số sức khỏe",
       "aiSummaryTitle": "Nhận xét từ AI",
-      "detailedInDev": "Nội dung báo cáo chi tiết đang được phát triển",
       "kpiOverview": "Tổng quan KPI",
       "heartRateAvg": "Nhịp tim TB",
       "stepsAvg": "Số bước TB",
@@ -1230,7 +1301,16 @@
         "noData": "Chưa có dữ liệu",
         "vitalsHr": "Nhịp tim (bpm)",
         "vitalsSys": "Huyết áp tâm thu (mmHg)",
-        "vitalsDia": "Huyết áp tâm trương (mmHg)"
+        "vitalsDia": "Huyết áp tâm trương (mmHg)",
+        "calories": "Calo (kcal)",
+        "protein": "Đạm (g)",
+        "carbs": "Tinh bột (g)",
+        "steps": "Số bước",
+        "stepsGoal": "Mục tiêu 10k",
+        "caloriesBurned": "Calo đã đốt (kcal)",
+        "weight": "Cân nặng (kg)",
+        "adherence": "Tuân thủ (%)",
+        "adherenceGoal": "Mục tiêu 90%"
       },
       "exportPdf": {
         "warning": "Cần chú ý",
@@ -1241,7 +1321,8 @@
         "normal": "Bình thường",
         "warning": "Cần chú ý",
         "critical": "Cần can thiệp"
-      }
+      },
+      "categoriesTitle": "Báo cáo theo nhóm"
     },
     "achievements": {
       "tracking": "Theo dõi tiến độ và streak của bạn",
@@ -1379,7 +1460,8 @@
         "SLEEP": "Giấc ngủ",
         "WEIGHT": "Cân nặng",
         "CALORIES": "Calo",
-        "NO_DATA": "Chưa có dữ liệu"
+        "NO_DATA": "Chưa có dữ liệu",
+        "MEDICATION": "Tuân thủ dùng thuốc"
       },
       "tipTitles": {
         "tip-diabetes-activity": "Tăng cường vận động",
@@ -1435,7 +1517,7 @@
         }
       },
       "trendSummary": {
-        "TREND_SUMMARY": "Dữ liệu {metric} trong {period} đang {trend}, thay đổi {change}% so với đầu kỳ.",
+        "TREND_SUMMARY": "{metric}: {trend} trong {period}, thay đổi {change}% so với đầu kỳ.",
         "TREND_NO_DATA": "Không đủ dữ liệu để phân tích xu hướng."
       }
     },
@@ -1525,6 +1607,14 @@
       "connectFailed": "Kết nối thất bại",
       "privacyNote": "Dữ liệu từ thiết bị đeo được mã hóa và chỉ dùng để cải thiện trải nghiệm sức khỏe của bạn. Bạn có thể ngắt kết nối bất cứ lúc nào.",
       "hcCount": "{n} bản ghi mới",
+      "scopes": {
+        "Steps": "Bước chân",
+        "HeartRate": "Nhịp tim",
+        "SleepSession": "Giấc ngủ",
+        "Weight": "Cân nặng",
+        "BloodPressure": "Huyết áp",
+        "ExerciseSession": "Tập luyện"
+      },
       "hcPermissionDenied": "Quyền đã bị thu hồi. Mở ứng dụng HealthOS trên Android và cấp lại quyền trong Health Connect.",
       "hcSyncError": "Đồng bộ gần nhất thất bại. Mở ứng dụng HealthOS trên Android và bấm Đồng bộ ngay để thử lại.",
       "hcSyncFromMobile": "Health Connect chỉ có thể đồng bộ từ ứng dụng HealthOS Android. Mở ứng dụng trên điện thoại và bấm Đồng bộ ngay.",
@@ -1535,7 +1625,8 @@
         "step1": "Mở ứng dụng HealthOS trên điện thoại Android.",
         "step2": "Vào Cài đặt → Thiết bị kết nối → Kết nối Health Connect.",
         "step3": "Phê duyệt quyền hệ thống, sau đó quay lại đây để xem dữ liệu đã đồng bộ.",
-        "modalClose": "Đã hiểu"
+        "modalClose": "Đã hiểu",
+        "modalDismiss": "Đóng hướng dẫn Health Connect"
       }
     },
     "settingsPage": {
@@ -1570,19 +1661,18 @@
         "accentSaved": "Đã lưu màu nhấn",
         "accentSaveFailed": "Không thể lưu màu nhấn",
         "accentLowContrast": "Độ tương phản thấp trên nền sáng/tối — văn bản có thể khó đọc.",
-        "resetDefault": "Đặt lại mặc định"
+        "resetDefault": "Đặt lại mặc định",
+        "preview": "Xem trước",
+        "previewButton": "Nút bấm",
+        "previewLink": "Liên kết"
       },
       "notifications": {
-        "healthAlerts": "Cảnh báo sức khỏe",
-        "healthAlertsDesc": "Thông báo khi chỉ số bất thường",
-        "reminders": "Nhắc nhở",
-        "remindersDesc": "Thuốc, lịch khám và tập luyện",
-        "weeklyReports": "Báo cáo tuần",
-        "weeklyReportsDesc": "Tổng kết sức khỏe mỗi thứ Hai",
-        "chatMessages": "Tin nhắn",
-        "chatMessagesDesc": "Tin nhắn từ bác sĩ và bạn bè",
-        "promotions": "Khuyến mãi",
-        "promotionsDesc": "Ưu đãi và thông báo tính năng mới",
+        "med": "Nhắc uống thuốc",
+        "medDesc": "Giờ uống thuốc và lúc thuốc sắp hết",
+        "appt": "Nhắc lịch khám",
+        "apptDesc": "Các buổi khám sắp tới",
+        "activity": "Nhắc vận động",
+        "activityDesc": "Lịch tập bạn đã đặt",
         "saveFailed": "Không thể lưu tuỳ chọn thông báo. Vui lòng thử lại."
       },
       "privacy": {
@@ -1644,6 +1734,7 @@
       "profile": "Hồ sơ",
       "nutrition": "Dinh dưỡng",
       "vitalsDevices": "Chỉ số & Thiết bị",
+      "vitalsShort": "Chỉ số",
       "reminders": "Nhắc nhở",
       "medications": "Thuốc",
       "appointments": "Lịch sử khám",
@@ -1936,6 +2027,13 @@
         "severityNotSet": "Kéo để chọn mức độ",
         "severityHint": "Chỉ đặt mức độ khi bạn có thể đánh giá"
       },
+      "print": {
+        "triggers": "Yếu tố khởi phát",
+        "betterWith": "Dễ chịu hơn khi",
+        "worseWith": "Tệ hơn khi",
+        "medsTaken": "Thuốc đã dùng",
+        "priorCare": "Đã được chăm sóc"
+      },
       "durationUnits": {
         "hours": "giờ",
         "days": "ngày",
@@ -2045,7 +2143,7 @@
         "createAppointment": "Tạo cuộc hẹn",
         "attachAction": "Đính kèm",
         "detach": "Bỏ đính kèm",
-        "attached": "Đã đính kèm vào {label}",
+        "attached": "Đã đính kèm vào cuộc hẹn.",
         "replacedActive": "Thay cho bản chuẩn bị đã đính kèm trước đó."
       },
       "disclaimer": "Công cụ này giúp bạn chuẩn bị cho buổi khám — không thay thế việc chẩn đoán. Nếu triệu chứng có vẻ nặng hoặc đang xấu đi, hãy liên hệ bác sĩ hoặc dịch vụ cấp cứu địa phương.",
@@ -2279,7 +2377,9 @@
       "statTotal": "Tổng (30 ngày)",
       "metricBreakdown": "Theo chỉ số",
       "critical": "Nghiêm trọng",
-      "warning": "Cảnh báo"
+      "warning": "Cảnh báo",
+      "aboveThreshold": "ngưỡng > {value}",
+      "belowThreshold": "ngưỡng < {value}"
     },
     "aiAdvice": {
       "eyebrow": "Gợi ý AI",
@@ -2408,6 +2508,29 @@
         "exercise-balanced-rest": {
           "title": "Ngày Phục hồi Chủ động",
           "message": "Cuối tuần là lúc cơ thể tái tạo. 20 phút đi bộ thư giãn hoặc giãn cơ nhẹ — không cần tập nặng — giúp cơ bắp phục hồi tối ưu cho tuần mới."
+        }
+      }
+    },
+    "upgrade": {
+      "tagline": "Mở khóa đầy đủ tính năng",
+      "cta": "Nâng cấp ngay",
+      "price": "Từ 99.000đ / tháng",
+      "features": {
+        "analysis": {
+          "title": "Phân tích AI sâu",
+          "body": "Dự báo xu hướng 60 ngày"
+        },
+        "export": {
+          "title": "Xuất lịch sử",
+          "body": "PDF, Excel, CSV"
+        },
+        "charts": {
+          "title": "Biểu đồ nâng cao",
+          "body": "So sánh, overlay, heatmap"
+        },
+        "coaching": {
+          "title": "Huấn luyện cá nhân",
+          "body": "Lịch tập AI theo sức khỏe"
         }
       }
     }
@@ -2713,6 +2836,10 @@
       "member": "Thành viên",
       "queuedHint": "{count} tin chờ — sẽ gửi khi có mạng",
       "systemMessage": "Hệ thống"
+    },
+    "themePreview": {
+      "incoming": "Xin chào! 👋 Tôi có thể giúp gì?",
+      "outgoing": "Hỏi về sức khỏe"
     }
   },
   "reports": {
@@ -2773,7 +2900,7 @@
       "value": "Giá trị",
       "status": "Trạng thái",
       "alerts": "Cảnh báo trong kỳ",
-      "noAlerts": "Không có cảnh báo nào trong kỳ này",
+      "noAlerts": "Số liệu mới nhất không có cảnh báo",
       "alertsSection": "Cảnh báo trong kỳ",
       "alertValue": "Giá trị",
       "alertThreshold": "Ngưỡng",
@@ -2781,7 +2908,10 @@
         "critical": "Nghiêm trọng",
         "warning": "Cảnh báo",
         "info": "Thông tin"
-      }
+      },
+      "pageOf": "Trang {page} / {total}",
+      "previousPage": "Trang trước",
+      "nextPage": "Trang sau"
     },
     "export": {
       "createdAt": "Tạo lúc:",
@@ -2837,7 +2967,12 @@
     "aiSummary": "Nhận xét AI",
     "aiDisclaimer": "Nhận xét do AI tạo tự động từ dữ liệu gần nhất. Không thay thế lời khuyên y khoa.",
     "compare": "So sánh chỉ số",
-    "export": "Xuất phân tích"
+    "export": "Xuất phân tích",
+    "share": "Chia sẻ",
+    "shareTitle": "Phân tích xu hướng: {metric}",
+    "csvDownloaded": "Đã tải xuống tệp CSV",
+    "summaryCopied": "Đã sao chép tóm tắt",
+    "versusAverage": "{change}% so với trung bình"
   },
   "share": {
     "title": "Chia sẻ báo cáo",
@@ -2870,7 +3005,11 @@
       "customize": "Tùy chỉnh người nhận",
       "normalTitle": "Kết quả sức khỏe bình thường",
       "normalSubtitle": "Bạn có muốn chia sẻ báo cáo này với người thân không?",
-      "shareOptional": "Chia sẻ (tuỳ chọn)"
+      "shareOptional": "Chia sẻ (tuỳ chọn)",
+      "share": "Chia sẻ",
+      "abnormal": "Phát hiện chỉ số bất thường. Bạn có thể gửi báo cáo cho người thân.",
+      "sentTo": "Đã tự động gửi báo cáo đến {count} người thân.",
+      "sendingTo": "Gửi đến: {names}"
     },
     "settings": {
       "title": "Cài đặt chia sẻ tự động",
@@ -2885,7 +3024,19 @@
     },
     "noEmergencyContacts": "Chưa có người liên hệ khẩn cấp. Thêm trong phần hồ sơ.",
     "alertsWord": "cảnh báo",
-    "goToProfile": "Đến hồ sơ"
+    "goToProfile": "Đến hồ sơ",
+    "reportFor": "Báo cáo sức khỏe: {period}",
+    "newRecipient": "Người nhận mới",
+    "removeRecipient": "Xóa người nhận",
+    "sendAria": "Gửi báo cáo cho {count} người nhận",
+    "toast": {
+      "selectRecipient": "Vui lòng chọn ít nhất một người nhận.",
+      "failed": "Gửi báo cáo thất bại. Vui lòng thử lại.",
+      "sentAll": "Đã gửi báo cáo đến {count} người nhận.",
+      "sentSome": "Gửi thành công {sent}/{total} lượt.",
+      "skipped": "Chưa gửi được: kênh email chưa được cấu hình hoặc người nhận chưa dùng HealthOS.",
+      "autoCancelled": "Đã hủy gửi tự động."
+    }
   },
   "progress": {
     "setGoal": "Đặt mục tiêu BMI",
@@ -2923,7 +3074,6 @@
     "pageTitle": "Tiến độ BMI",
     "pageSubtitle": "Theo dõi chỉ số BMI và cân nặng của bạn",
     "rangeLabel": "Đang xem xu hướng",
-    "customRangeUnavailable": "Khoảng thời gian tuỳ chỉnh sắp ra mắt. Hãy chọn 7, 30 hoặc 90 ngày.",
     "bmiCategory": {
       "underweight": "Gầy",
       "normal": "Bình thường",
@@ -2946,7 +3096,7 @@
   "comingSoon": {
     "title": "Tính năng đang được phát triển",
     "description": "Chúng tôi đang nỗ lực xây dựng tính năng này. Cảm ơn bạn đã kiên nhẫn!",
-    "estimatedTime": "Dự kiến hoàn thành: Tháng 4/2026"
+    "estimatedTime": "Sẽ có trong bản cập nhật sau"
   },
   "primitives": {
     "source": {

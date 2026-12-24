@@ -15,6 +15,7 @@ import { SidebarNavGrouped } from "./SidebarNavGrouped";
 import { TopNavV2 } from "./TopNavV2";
 import { MobileNav } from "./MobileNav";
 import { useChatWs, type WsFrame } from "@/hooks/useChatWs";
+import { useSyncLocale } from "@/hooks/useSyncLocale";
 import { CHAT_REALTIME_EVENT, dispatchChatUnreadRefresh } from "@/hooks/useChat";
 import {
   VITALS_REALTIME_EVENT,
@@ -93,6 +94,7 @@ function DashboardRealtimeBridge() {
 export function AppShell({ children, userName, userAvatar }: AppShellProps) {
   const pathname = usePathname();
   const tShell = useTranslations("dashboard.shell");
+  useSyncLocale();
 
   const [collapsed, setCollapsed] = React.useState<boolean>(false);
   const [hydrated, setHydrated] = React.useState(false);

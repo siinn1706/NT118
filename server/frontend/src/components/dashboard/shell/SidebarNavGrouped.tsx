@@ -33,6 +33,7 @@ interface SidebarLinkProps {
 function SidebarLink({ link, isActive, collapsed, unreadCount, onClick }: SidebarLinkProps) {
   const t = useTranslations("dashboard.nav");
   const tCommon = useTranslations("comingSoon");
+  const tShell = useTranslations("dashboard.shell");
   const Icon = link.icon;
   const showBadge = !!link.hasUnreadBadge && unreadCount > 0;
   const label = t(link.key as Parameters<typeof t>[0]);
@@ -58,7 +59,7 @@ function SidebarLink({ link, isActive, collapsed, unreadCount, onClick }: Sideba
           <Icon className="size-5" aria-hidden="true" />
           {showBadge && collapsed && (
             <span
-              aria-label={`${unreadCount} unread`}
+              aria-label={tShell("notificationsUnreadAria", { n: unreadCount })}
               className="absolute -right-1 -top-1 size-2 rounded-full bg-primary"
             />
           )}
@@ -68,10 +69,10 @@ function SidebarLink({ link, isActive, collapsed, unreadCount, onClick }: Sideba
             <span className="truncate">{label}</span>
             {link.comingSoon && (
               <span
-                className="ml-auto rounded-full border border-sidebar-border px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-muted-foreground"
+                className="ml-auto flex-shrink-0 whitespace-nowrap rounded-full border border-sidebar-border px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-muted-foreground"
                 title={tCommon("title")}
               >
-                {tCommon("title")}
+                {tShell("commandPaletteComingSoon")}
               </span>
             )}
             {showBadge && !link.comingSoon && (

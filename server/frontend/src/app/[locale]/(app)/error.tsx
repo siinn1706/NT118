@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { startTransition, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { ErrorStateView } from "@/components/shared/state";
 import { Button } from "@/components/ui/button";
@@ -21,11 +22,19 @@ interface AppErrorProps {
  */
 export default function AppError({ error, reset }: AppErrorProps) {
   const t = useTranslations("state.errors");
+  const router = useRouter();
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     console.error("[AppError] unhandled error:", error);
   }, [error]);
+
+  // `reset` alone draws the failed answer again; the page has to be asked for anew.
+  const handleRetry = () =>
+    startTransition(() => {
+      router.refresh();
+      reset();
+    });
 
   const handleCopyDigest = async () => {
     if (!error.digest) return;
@@ -57,7 +66,7 @@ export default function AppError({ error, reset }: AppErrorProps) {
             ) : null}
           </span>
         }
-        onRetry={reset}
+        onRetry={handleRetry}
         retryLabel={t("retry")}
         density="route"
       />

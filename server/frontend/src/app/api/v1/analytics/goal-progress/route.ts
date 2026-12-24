@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getBffAuthContext } from "@/lib/bff-auth-context";
 
 import { CORE_API_URL } from "@/lib/env";
+import { dayOf, lastDays } from "@/lib/local-day";
 
 export async function GET(req: NextRequest) {
   const ctx = await getBffAuthContext(req);
@@ -20,9 +21,9 @@ export async function GET(req: NextRequest) {
 
   const daysMap: Record<string, number> = { "7d": 7, "30d": 30, "90d": 90 };
   const days = daysMap[period] ?? 30;
-  const now = new Date();
-  const dateTo = now.toISOString().slice(0, 10);
-  const dateFrom = new Date(now.getTime() - (days - 1) * 86400000).toISOString().slice(0, 10);
+  const dates = lastDays(days);
+  const dateTo = dates[dates.length - 1];
+  const dateFrom = dates[0];
 
   // Try BE endpoint first — fallback only on 404
   try {
@@ -56,7 +57,7 @@ export async function GET(req: NextRequest) {
   // Sum per day
   const dailySum = new Map<string, number>();
   for (const m of valid) {
-    const day = m.recorded_at.slice(0, 10);
+    const day = dayOf(m.recorded_at);
     dailySum.set(day, (dailySum.get(day) ?? 0) + m.value);
   }
 

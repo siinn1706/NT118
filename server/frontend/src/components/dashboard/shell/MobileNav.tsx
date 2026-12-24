@@ -53,7 +53,7 @@ export function MobileNav({ onOpenDrawer, className }: MobileNavProps) {
             href={link.href as never}
             aria-current={active ? "page" : undefined}
             className={cn(
-              "relative flex flex-1 flex-col items-center justify-center gap-0.5 p-2 min-h-[44px] min-w-0 overflow-hidden text-xs font-medium",
+              "relative flex flex-1 flex-col items-center justify-center gap-0.5 py-2 min-h-[44px] min-w-0 overflow-hidden text-[10px] font-medium",
               active ? "text-primary" : "text-muted-foreground hover:text-foreground",
             )}
           >
@@ -68,18 +68,18 @@ export function MobileNav({ onOpenDrawer, className }: MobileNavProps) {
                 </span>
               )}
             </span>
-            <span className="truncate">{label}</span>
+            <span className="max-w-full truncate">{label}</span>
           </Link>
         );
       })}
       <button
         type="button"
         onClick={onOpenDrawer}
-        className="relative flex flex-1 flex-col items-center justify-center gap-0.5 p-2 min-h-[44px] min-w-0 overflow-hidden text-xs font-medium text-muted-foreground hover:text-foreground"
+        className="relative flex flex-1 flex-col items-center justify-center gap-0.5 py-2 min-h-[44px] min-w-0 overflow-hidden text-[10px] font-medium text-muted-foreground hover:text-foreground"
         aria-label={tShell("openDrawer")}
       >
         <Menu className="size-5" aria-hidden="true" />
-        <span className="truncate">{tShell("more")}</span>
+        <span className="max-w-full truncate">{tShell("more")}</span>
       </button>
     </nav>
   );

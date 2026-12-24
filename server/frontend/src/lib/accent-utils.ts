@@ -98,6 +98,17 @@ export function deriveAccentTokens(accentHex: string, isDark: boolean): Record<s
   };
 }
 
+/**
+ * Whether the accent stays hard to read once adapted to either theme. The raw color cannot
+ * be judged: none reaches 4.5:1 on both a white and a near-black page.
+ */
+export function hasLowAccentContrast(accentHex: string): boolean {
+  return (
+    getContrastRatio(deriveAccentTokens(accentHex, false)["--primary"], LIGHT_FG) < 4.5 ||
+    getContrastRatio(deriveAccentTokens(accentHex, true)["--primary"], DARK_FG) < 4.5
+  );
+}
+
 export function applyTokensToRoot(tokens: Record<string, string>): void {
   if (typeof document === "undefined") return;
   Object.entries(tokens).forEach(([key, value]) => {

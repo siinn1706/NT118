@@ -1,6 +1,5 @@
 import { ClipboardCheck, Plus } from "lucide-react";
-import { headers } from "next/headers";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import type { Metadata } from "next";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -10,29 +9,19 @@ export async function generateMetadata(): Promise<Metadata> {
 import { Link } from "@/navigation";
 import { PageHeader } from "@/components/shared/page";
 import { BriefStatusBadge } from "@/components/dashboard/visit-prep/BriefStatusBadge";
+import { formatDate } from "@/lib/format-utils";
+import { serverGet } from "@/lib/server-get";
 import type { VisitBrief } from "@/types/api";
 
 async function fetchBriefs(): Promise<VisitBrief[]> {
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
-  try {
-    const reqHeaders = await headers();
-    const res = await fetch(`${appUrl}/api/v1/visit-briefs?page=1&per_page=50`, {
-      cache: "no-store",
-      headers: { cookie: reqHeaders.get("cookie") ?? "" },
-    });
-    if (!res.ok) return [];
-    const json = (await res.json().catch(() => null)) as
-      | { data?: VisitBrief[] }
-      | null;
-    return Array.isArray(json?.data) ? (json!.data as VisitBrief[]) : [];
-  } catch {
-    return [];
-  }
+  const json = await serverGet<{ data?: VisitBrief[] }>("/api/v1/visit-briefs?page=1&per_page=50");
+  return json?.data ?? [];
 }
 
 export default async function VisitPrepListPage() {
-  const [t, briefs] = await Promise.all([
+  const [t, locale, briefs] = await Promise.all([
     getTranslations("dashboard.visitPrep"),
+    getLocale(),
     fetchBriefs(),
   ]);
 
@@ -87,7 +76,7 @@ export default async function VisitPrepListPage() {
                       </p>
                       <p className="text-xs text-muted-foreground">
                         {t("list.updatedAt", {
-                          when: new Date(brief.updated_at).toLocaleDateString(),
+                          when: formatDate(brief.updated_at, locale),
                         })}
                       </p>
                     </div>

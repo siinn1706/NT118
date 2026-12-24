@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import {
   parseApiError,
@@ -44,12 +45,14 @@ interface NotificationOptions {
 /**
  * Notification hook for showing toast messages.
  *
- * @param t - Optional translator. When provided, network and generic
- *   fallbacks come from `errors.network` / `errors.generic` (and per-code
- *   keys under `errors.codes.*`) instead of hardcoded Vietnamese copy.
- *   Existing call-sites continue to work without a translator.
+ * Error text comes from the `errors` namespace, in the language of the page:
+ * `errors.codes.<CODE>` for a known API code, `errors.network` and
+ * `errors.genericTryAgain` otherwise.
  */
-export function useNotification(t?: ErrorTranslator) {
+export function useNotification() {
+  const translate = useTranslations();
+  const t: ErrorTranslator = (key) => (translate.has(key) ? translate(key) : key);
+
   /**
    * Show success notification
    */
@@ -135,10 +138,7 @@ export function useNotification(t?: ErrorTranslator) {
    */
   const handleError = (err: unknown, fallbackMessage?: string) => {
     if (isNetworkError(err)) {
-      const networkMsg = t
-        ? t("errors.network")
-        : "Không thể kết nối máy chủ. Vui lòng kiểm tra kết nối mạng.";
-      error(networkMsg, { duration: 8000 });
+      error(t("errors.network"), { duration: 8000 });
       return {};
     }
 
@@ -149,8 +149,7 @@ export function useNotification(t?: ErrorTranslator) {
       }
     }
 
-    const genericMsg = t ? t("errors.generic") : "Đã xảy ra lỗi. Vui lòng thử lại.";
-    error(fallbackMessage || genericMsg, { duration: 6000 });
+    error(fallbackMessage || t("errors.genericTryAgain"), { duration: 6000 });
     return {};
   };
 
@@ -222,26 +221,3 @@ export function mapFieldErrors(
 
   return result;
 }
-
-/**
- * Validation error messages (Vietnamese)
- */
-export const ValidationMessages = {
-  required: (fieldName: string) => `${fieldName} là bắt buộc`,
-  email: "Email không hợp lệ",
-  phone: "Số điện thoại không hợp lệ",
-  minLength: (fieldName: string, min: number) =>
-    `${fieldName} phải có ít nhất ${min} ký tự`,
-  maxLength: (fieldName: string, max: number) =>
-    `${fieldName} không được quá ${max} ký tự`,
-  pattern: (fieldName: string) => `${fieldName} không đúng định dạng`,
-  min: (fieldName: string, min: number) =>
-    `${fieldName} phải lớn hơn hoặc bằng ${min}`,
-  max: (fieldName: string, max: number) =>
-    `${fieldName} phải nhỏ hơn hoặc bằng ${max}`,
-  username: "Username phải có 3-20 ký tự, chỉ chứa chữ cái, số và dấu gạch dưới",
-  password: "Mật khẩu phải có ít nhất 8 ký tự",
-  passwordMismatch: "Mật khẩu không khớp",
-  date: "Ngày không hợp lệ",
-  url: "URL không hợp lệ",
-} as const;

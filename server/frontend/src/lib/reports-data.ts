@@ -1,4 +1,4 @@
-import { headers } from "next/headers";
+import { serverGet } from "@/lib/server-get";
 import type {
   HealthReport,
   HealthStatus,
@@ -12,8 +12,6 @@ import type {
   TrendAnalysis,
   TrendAnalysisBatch,
 } from "@/types/api";
-
-const APP_URL = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
 
 function emptyReport(period: ReportPeriod): HealthReport {
   return {
@@ -79,6 +77,10 @@ function normalizeAlert(a: unknown): ReportAlert {
     severity: al.severity === "critical" ? "critical" : "warning",
     metric: typeof al.metric === "string" ? al.metric : "",
     message: typeof al.message === "string" ? al.message : "",
+    ...(typeof al.alert_code === "string" ? { alert_code: al.alert_code } : {}),
+    ...(al.alert_params && typeof al.alert_params === "object"
+      ? { alert_params: al.alert_params as Record<string, unknown> }
+      : {}),
     value: typeof al.value === "number" ? al.value : 0,
     threshold: typeof al.threshold === "number" ? al.threshold : 0,
     unit: typeof al.unit === "string" ? al.unit : "",
@@ -118,47 +120,18 @@ function normalizeReport(raw: unknown, period: ReportPeriod): HealthReport {
 
 // ─── Fetch helpers ───────────────────────────────────────────────────────────
 
-async function fetchJson(path: string): Promise<unknown> {
-  const reqHeaders = await headers();
-  const res = await fetch(`${APP_URL}${path}`, {
-    cache: "no-store",
-    headers: { cookie: reqHeaders.get("cookie") ?? "" },
-  });
-  if (!res.ok) return null;
-  return res.json().catch(() => null);
-}
-
 export async function getHealthReport(period: ReportPeriod = "7d"): Promise<HealthReport> {
-  try {
-    const json = await fetchJson(`/api/v1/reports?period=${period}`);
-    const data = (json as { data?: unknown } | null)?.data;
-    if (!data) return emptyReport(period);
-    return normalizeReport(data, period);
-  } catch {
-    return emptyReport(period);
-  }
-}
-
-export async function getReportSection(
-  period: ReportPeriod,
-  category: string
-): Promise<ReportSection | null> {
-  const report = await getHealthReport(period);
-  return report.sections.find((section) => section.category === category) ?? null;
+  const json = await serverGet<{ data?: unknown }>(`/api/v1/reports?period=${period}`);
+  return json?.data ? normalizeReport(json.data, period) : emptyReport(period);
 }
 
 export async function getTrendAnalysis(
   metric: string,
   period: ReportPeriod = "30d"
 ): Promise<TrendAnalysis> {
-  try {
-    const json = await fetchJson(`/api/v1/reports/trends?metric=${metric}&period=${period}`);
-    const data = (json as { data?: TrendAnalysis } | null)?.data;
-    if (!data) return emptyTrend(metric, period);
-    return data;
-  } catch {
-    return emptyTrend(metric, period);
-  }
+  const params = new URLSearchParams({ metric, period });
+  const json = await serverGet<{ data?: TrendAnalysis }>(`/api/v1/reports/trends?${params}`);
+  return json?.data ?? emptyTrend(metric, period);
 }
 
 export async function getTrendAnalysisBatch(
@@ -173,18 +146,9 @@ export async function getTrendAnalysisBatch(
   );
   if (requested.length === 0) return {};
 
-  try {
-    const params = new URLSearchParams({
-      metrics: requested.join(","),
-      period,
-    });
-    const json = await fetchJson(`/api/v1/reports/trends/batch?${params.toString()}`);
-    const data = (json as { data?: TrendAnalysisBatch } | null)?.data;
-    if (!data || typeof data !== "object") return {};
-    return data;
-  } catch {
-    return {};
-  }
+  const params = new URLSearchParams({ metrics: requested.join(","), period });
+  const json = await serverGet<{ data?: TrendAnalysisBatch }>(`/api/v1/reports/trends/batch?${params}`);
+  return json?.data ?? {};
 }
 
 export async function listRecentReports(): Promise<

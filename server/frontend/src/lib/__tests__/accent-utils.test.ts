@@ -5,10 +5,22 @@ import {
   getContrastColor,
   getContrastRatio,
   getRelativeLuminance,
+  hasLowAccentContrast,
   hexToHsl,
   hslToHex,
   removeAccentOverrides,
 } from "@/lib/accent-utils";
+
+describe("hasLowAccentContrast", () => {
+  it("does not warn about the default accent", () => {
+    expect(hasLowAccentContrast("#1965B3")).toBe(false);
+  });
+
+  it("warns about a color that is lost on one of the two themes", () => {
+    expect(hasLowAccentContrast("#FFE066")).toBe(true); // pale yellow on white
+    expect(hasLowAccentContrast("#1A0033")).toBe(true); // near-black violet on the dark page
+  });
+});
 
 describe("hexToHsl / hslToHex", () => {
   it("round-trips #1965B3 within HSL integer rounding", () => {

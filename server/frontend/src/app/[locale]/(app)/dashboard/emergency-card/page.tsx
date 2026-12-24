@@ -11,7 +11,6 @@
  * Auth is enforced by the `(app)` layout group + middleware — no extra
  * gating needed here.
  */
-import { headers } from "next/headers";
 import { getTranslations } from "next-intl/server";
 import type { Metadata } from "next";
 
@@ -26,35 +25,22 @@ import { EmergencyCardManager } from "@/components/dashboard/emergency-card/Emer
 import { PageHeader } from "@/components/shared/page";
 import { getEmergencyOwnerView } from "@/lib/emergency-card-data";
 import type { EmergencyAccessLog } from "@/lib/emergency-card-types";
-
-const APP_URL = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
+import { serverGet } from "@/lib/server-get";
 
 async function getInitialAccessLogs(): Promise<EmergencyAccessLog[]> {
-  try {
-    const reqHeaders = await headers();
-    const res = await fetch(
-      `${APP_URL}/api/v1/users/me/emergency-profile/access-logs?limit=50`,
-      {
-        cache: "no-store",
-        headers: { cookie: reqHeaders.get("cookie") ?? "" },
-      }
-    );
-    if (!res.ok) return [];
-    const json = await res.json().catch(() => null);
-    return (json?.data as EmergencyAccessLog[] | undefined) ?? [];
-  } catch {
-    return [];
-  }
+  const json = await serverGet<{ data?: EmergencyAccessLog[] }>(
+    "/api/v1/users/me/emergency-profile/access-logs?limit=50"
+  );
+  return json?.data ?? [];
 }
 
 export default async function EmergencyCardPage() {
-  const [t, owner, logs] = await Promise.all([
+  const [t, view, logs] = await Promise.all([
     getTranslations("dashboard.emergencyCard"),
     getEmergencyOwnerView(),
     getInitialAccessLogs(),
   ]);
 
-  const view = owner.view;
   const showConsent =
     !view.is_published && view.tokens.length === 0 && !view.last_published_at;
   const hasMinimumProfile = Boolean(view.card.full_name);
