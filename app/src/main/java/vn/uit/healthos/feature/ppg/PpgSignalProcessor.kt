@@ -14,6 +14,8 @@ data class PpgSample(
     val meanY: Double? = null,
     val meanU: Double? = null,
     val meanV: Double? = null,
+    /** True while camera exposure is still being tuned: brightness steps in this frame are not pulse. */
+    val adjustingExposure: Boolean = false,
 )
 
 /**
@@ -54,6 +56,8 @@ data class PpgAnalysisSnapshot(
     /** Length of the current contiguous finger-covered segment. */
     val elapsedSeconds: Float,
     val waveform: List<Float>,
+    /** Length of the analysed window ending at this frame; at most [PpgConfig.windowSeconds]. */
+    val windowSeconds: Float = 0f,
     val ibiCv: Double? = null,
     /** Why no BPM was produced for this frame; null when [quality] is [PpgQuality.GOOD]. For diagnostics. */
     val rejectReason: PpgRejectReason? = null,
@@ -62,11 +66,25 @@ data class PpgAnalysisSnapshot(
 )
 
 /** The check that kept a frame from producing a BPM, so on-device logs show where the pipeline stops. */
-enum class PpgRejectReason { NO_FINGER, COLLECTING, LOW_AMPLITUDE, SPIKY, TOO_FEW_PEAKS, TOO_FEW_BEATS, IRREGULAR, OUT_OF_RANGE }
+enum class PpgRejectReason {
+    NO_FINGER,
+    ADJUSTING_EXPOSURE,
+    COLLECTING,
+    LOW_AMPLITUDE,
+    SPIKY,
+
+    /** No beat repeats strongly enough across the window. */
+    NOT_PERIODIC,
+    TOO_FEW_PEAKS,
+    TOO_FEW_BEATS,
+    IRREGULAR,
+    OUT_OF_RANGE,
+}
 
 data class PpgConfig(
     val sampleRateHz: Double = 30.0,
-    val windowSeconds: Double = 20.0,
+    /** Short enough that one twitch leaves the window well before the session gives up. */
+    val windowSeconds: Double = 10.0,
     val minAnalysisSeconds: Double = 6.0,
     val highPassHz: Double = 0.7,
     val lowPassHz: Double = 3.5,
@@ -76,6 +94,12 @@ data class PpgConfig(
     val maxFingerSpatialStd: Double = 32.0,
     val minSignalRms: Double = 0.08,
     val maxIbiCv: Double = 0.15,
+    /** Lowest normalized autocorrelation at the beat period that still counts as a pulse. */
+    val minPeriodicity: Double = 0.5,
+    /** Beat intervals further than this from the median (missed or extra beats) are left out of the BPM. */
+    val ibiOutlierTolerance: Double = 0.25,
+    /** Share of all intervals that must survive the outlier check. */
+    val minInlierShare: Double = 0.7,
     val maxCrestFactor: Double = 4.2,
     /**
      * A longer pause between stored frames breaks the contiguous segment (dropped frames, camera hiccup). Sized so a
@@ -91,8 +115,9 @@ data class PpgConfig(
 /**
  * Pure Kotlin photoplethysmography (PPG) signal processor:
  * resamples irregular camera frames to 30 Hz → 1 s moving-average detrend →
- * 2nd-order Butterworth band-pass (0.7–3.5 Hz) → refractory peak detection (0.33 s) →
- * median inter-beat interval BPM + signal quality index (SQI).
+ * 2nd-order Butterworth band-pass (0.7–3.5 Hz) → beat period by autocorrelation → peak detection with a refractory
+ * time tied to that period, so the dicrotic wave is not counted as a beat → BPM from the intervals that agree with
+ * the median + signal quality index (SQI).
  *
  * Only a contiguous finger-covered segment is analysed: a sustained loss of the finger, a frame gap or a timestamp
  * going backwards discards the window, so [PpgAnalysisSnapshot.elapsedSeconds] is the length of the current good
@@ -120,7 +145,18 @@ class PpgSignalProcessor(
     }
 
     fun addSample(sample: PpgSample): PpgAnalysisSnapshot {
-        if (!isFingerPresent(sample)) {
+        if (sample.adjustingExposure) {
+            reset()
+            return PpgAnalysisSnapshot(
+                quality = PpgQuality.COLLECTING,
+                bpm = null,
+                confidence = 0f,
+                elapsedSeconds = 0f,
+                waveform = emptyList(),
+                rejectReason = PpgRejectReason.ADJUSTING_EXPOSURE,
+            )
+        }
+        if (!isFingerCovering(sample, config)) {
             val held = lastValidSnapshot
             // Bridging only applies to a segment already in progress; an empty buffer must report NO_FINGER at once so
             // auto-exposure is never locked onto an uncovered scene.
@@ -226,73 +262,43 @@ class PpgSignalProcessor(
             )
         }
 
-        val refractorySamples = (config.refractorySeconds * config.sampleRateHz).roundToInt().coerceAtLeast(1)
-        val peaks = detectPeaks(usable, minHeight = rms * 0.35, refractorySamples = refractorySamples)
-        if (peaks.size < 5) {
-            return PpgAnalysisSnapshot(
-                quality = PpgQuality.LOW_QUALITY,
-                bpm = null,
-                confidence = 0f,
-                elapsedSeconds = elapsedSec,
-                waveform = waveform,
-                rejectReason = PpgRejectReason.TOO_FEW_PEAKS,
-                signalRms = rms,
-            )
-        }
+        fun rejected(reason: PpgRejectReason, ibiCv: Double? = null) = PpgAnalysisSnapshot(
+            quality = PpgQuality.LOW_QUALITY,
+            bpm = null,
+            confidence = 0f,
+            elapsedSeconds = elapsedSec,
+            waveform = waveform,
+            ibiCv = ibiCv,
+            rejectReason = reason,
+            signalRms = rms,
+        )
 
-        val ibis = buildList {
-            for (i in 1 until peaks.size) {
-                val sec = (peaks[i] - peaks[i - 1]) / config.sampleRateHz
-                if (sec in 0.30..1.50) add(sec)
-            }
-        }
-        if (ibis.size < 4) {
-            return PpgAnalysisSnapshot(
-                quality = PpgQuality.LOW_QUALITY,
-                bpm = null,
-                confidence = 0f,
-                elapsedSeconds = elapsedSec,
-                waveform = waveform,
-                rejectReason = PpgRejectReason.TOO_FEW_BEATS,
-                signalRms = rms,
-            )
-        }
+        val periodSamples = beatPeriodSamples(usable) ?: return rejected(PpgRejectReason.NOT_PERIODIC)
+        val refractorySamples = maxOf(
+            (config.refractorySeconds * config.sampleRateHz).roundToInt(),
+            (periodSamples * REFRACTORY_PERIOD_SHARE).roundToInt(),
+        )
+        val peaks = detectPeaks(usable, minHeight = rms * 0.35, refractorySamples = refractorySamples)
+        if (peaks.size < 5) return rejected(PpgRejectReason.TOO_FEW_PEAKS)
+
+        val allIbis = peaks.zipWithNext { a, b -> (b - a) / config.sampleRateHz }
+        val medianIbi = median(allIbis)
+        val ibis = allIbis.filter { abs(it - medianIbi) <= medianIbi * config.ibiOutlierTolerance }
+        if (ibis.size < 4) return rejected(PpgRejectReason.TOO_FEW_BEATS)
 
         val meanIbi = ibis.average()
         val stdIbi = sqrt(ibis.sumOf { (it - meanIbi) * (it - meanIbi) } / ibis.size)
         val cv = if (meanIbi > 0.0) stdIbi / meanIbi else 1.0
-        if (cv >= config.maxIbiCv) {
-            return PpgAnalysisSnapshot(
-                quality = PpgQuality.LOW_QUALITY,
-                bpm = null,
-                confidence = 0f,
-                elapsedSeconds = elapsedSec,
-                waveform = waveform,
-                ibiCv = cv,
-                rejectReason = PpgRejectReason.IRREGULAR,
-                signalRms = rms,
-            )
+        val periodSec = periodSamples / config.sampleRateHz
+        if (cv >= config.maxIbiCv ||
+            ibis.size < allIbis.size * config.minInlierShare ||
+            abs(meanIbi - periodSec) > periodSec * config.ibiOutlierTolerance
+        ) {
+            return rejected(PpgRejectReason.IRREGULAR, cv)
         }
 
-        val sorted = ibis.sorted()
-        val medianIbi = if (sorted.size % 2 == 1) {
-            sorted[sorted.size / 2]
-        } else {
-            (sorted[sorted.size / 2 - 1] + sorted[sorted.size / 2]) / 2.0
-        }
-        val bpm = (60.0 / medianIbi).roundToInt()
-        if (bpm !in 40..200) {
-            return PpgAnalysisSnapshot(
-                quality = PpgQuality.LOW_QUALITY,
-                bpm = null,
-                confidence = 0f,
-                elapsedSeconds = elapsedSec,
-                waveform = waveform,
-                ibiCv = cv,
-                rejectReason = PpgRejectReason.OUT_OF_RANGE,
-                signalRms = rms,
-            )
-        }
+        val bpm = (60.0 / meanIbi).roundToInt()
+        if (bpm !in 40..200) return rejected(PpgRejectReason.OUT_OF_RANGE, cv)
 
         val confidence = (1.0 - (cv / config.maxIbiCv)).toFloat().coerceIn(0.1f, 1.0f)
         return PpgAnalysisSnapshot(
@@ -301,50 +307,10 @@ class PpgSignalProcessor(
             confidence = confidence,
             elapsedSeconds = elapsedSec,
             waveform = waveform,
+            windowSeconds = spanSec.toFloat(),
             ibiCv = cv,
             signalRms = rms,
         )
-    }
-
-    /**
-     * Decides whether a fingertip covers the lens. With YUV means available the gate works on the reconstructed
-     * BT.601 red and green channels, because raw Y/V thresholds have algebraic dead zones at both extremes:
-     * - normal light: red-dominant, strongly positive V and low U, which rejects warm tabletops (V around 150);
-     * - dim edge-lit finger: a lens bar whose torch sits far from the main lens (e.g. Pixel 8) lights the finger
-     *   only from the side, so Y drops below the normal range while the color stays deep red;
-     * - saturated torch: a strong torch clips red, which caps V for bright Y; accept a clipped red with clear
-     *   red dominance so the green fallback channel can carry the pulse, while rejecting neutral white glare.
-     * Every branch also requires low spatial V spread so textured scenes never pass.
-     */
-    private fun isFingerPresent(sample: PpgSample): Boolean {
-        val y = sample.meanY
-        val u = sample.meanU
-        val v = sample.meanV
-        if (y == null || u == null || v == null) {
-            return sample.spatialStdDev <= config.maxFingerSpatialStd && sample.value >= config.minFingerMean
-        }
-        val vStdDev = sample.spatialStdDev
-        val r = PpgChannels.red(y, v)
-        val redDominance = r - PpgChannels.green(y, u, v)
-
-        val normalLight = y in 45.0..235.0 &&
-            v >= 155.0 &&
-            u <= 122.0 &&
-            redDominance >= 50.0 &&
-            vStdDev <= 26.0
-        val dimEdgeLit = y >= 18.0 && y < 45.0 &&
-            r >= 55.0 &&
-            redDominance >= 45.0 &&
-            v >= 156.0 &&
-            u <= 118.0 &&
-            vStdDev <= 24.0
-        val saturatedTorch = y in 180.0..242.0 &&
-            r >= 245.0 &&
-            redDominance >= 28.0 &&
-            u <= 118.0 &&
-            v >= 142.0 &&
-            vStdDev <= 26.0
-        return normalLight || dimEdgeLit || saturatedTorch
     }
 
     /**
@@ -410,6 +376,44 @@ class PpgSignalProcessor(
         }
     }
 
+    /**
+     * Beat period as the shortest lag whose autocorrelation is close to the best one. The dicrotic wave repeats at a
+     * weaker lag and multiples of the period come later, so neither is picked. Null when nothing repeats clearly.
+     */
+    private fun beatPeriodSamples(signal: List<Double>): Int? {
+        val minLag = (MIN_PERIOD_SECONDS * config.sampleRateHz).roundToInt()
+        val maxLag = (MAX_PERIOD_SECONDS * config.sampleRateHz).roundToInt().coerceAtMost(signal.size / 2)
+        if (maxLag <= minLag) return null
+        val correlation = DoubleArray(maxLag + 2) { lag -> if (lag < minLag - 1) 0.0 else autocorrelation(signal, lag) }
+        val localMaxima = (minLag..maxLag).filter {
+            correlation[it] > correlation[it - 1] && correlation[it] >= correlation[it + 1]
+        }
+        val best = localMaxima.maxOfOrNull { correlation[it] } ?: return null
+        if (best < config.minPeriodicity) return null
+        return localMaxima.first { correlation[it] >= best * NEAR_BEST_CORRELATION }
+    }
+
+    private fun autocorrelation(signal: List<Double>, lag: Int): Double {
+        var cross = 0.0
+        var head = 0.0
+        var tail = 0.0
+        for (i in 0 until signal.size - lag) {
+            val a = signal[i]
+            val b = signal[i + lag]
+            cross += a * b
+            head += a * a
+            tail += b * b
+        }
+        val energy = sqrt(head * tail)
+        return if (energy > 0.0) cross / energy else 0.0
+    }
+
+    private fun median(values: List<Double>): Double {
+        val sorted = values.sorted()
+        val mid = sorted.size / 2
+        return if (sorted.size % 2 == 1) sorted[mid] else (sorted[mid - 1] + sorted[mid]) / 2.0
+    }
+
     private fun detectPeaks(signal: List<Double>, minHeight: Double, refractorySamples: Int): List<Int> {
         val peaks = mutableListOf<Int>()
         for (i in 1 until signal.lastIndex) {
@@ -431,6 +435,54 @@ class PpgSignalProcessor(
         val maxAbs = segment.maxOf { abs(it) }.coerceAtLeast(1e-6)
         return segment.map { (it / maxAbs).toFloat().coerceIn(-1f, 1f) }
     }
+
+    private companion object {
+        const val MIN_PERIOD_SECONDS = 0.30
+        const val MAX_PERIOD_SECONDS = 1.50
+        const val NEAR_BEST_CORRELATION = 0.85
+        const val REFRACTORY_PERIOD_SHARE = 0.6
+    }
+}
+
+/**
+ * Decides whether a fingertip covers the lens. With YUV means available the gate works on the reconstructed
+ * BT.601 red and green channels, because raw Y/V thresholds have algebraic dead zones at both extremes:
+ * - normal light: red-dominant, strongly positive V and low U, which rejects warm tabletops (V around 150);
+ * - dim edge-lit finger: a lens bar whose torch sits far from the main lens (e.g. Pixel 8) lights the finger
+ *   only from the side, so Y drops below the normal range while the color stays deep red;
+ * - saturated torch: a strong torch clips red, which caps V for bright Y; accept a clipped red with clear
+ *   red dominance so the green fallback channel can carry the pulse, while rejecting neutral white glare.
+ * Every branch also requires low spatial V spread so textured scenes never pass.
+ */
+internal fun isFingerCovering(sample: PpgSample, config: PpgConfig = PpgConfig()): Boolean {
+    val y = sample.meanY
+    val u = sample.meanU
+    val v = sample.meanV
+    if (y == null || u == null || v == null) {
+        return sample.spatialStdDev <= config.maxFingerSpatialStd && sample.value >= config.minFingerMean
+    }
+    val vStdDev = sample.spatialStdDev
+    val r = PpgChannels.red(y, v)
+    val redDominance = r - PpgChannels.green(y, u, v)
+
+    val normalLight = y in 45.0..235.0 &&
+        v >= 155.0 &&
+        u <= 122.0 &&
+        redDominance >= 50.0 &&
+        vStdDev <= 26.0
+    val dimEdgeLit = y >= 18.0 && y < 45.0 &&
+        r >= 55.0 &&
+        redDominance >= 45.0 &&
+        v >= 156.0 &&
+        u <= 118.0 &&
+        vStdDev <= 24.0
+    val saturatedTorch = y in 180.0..242.0 &&
+        r >= 245.0 &&
+        redDominance >= 28.0 &&
+        u <= 118.0 &&
+        v >= 142.0 &&
+        vStdDev <= 26.0
+    return normalLight || dimEdgeLit || saturatedTorch
 }
 
 /** 2nd-order Butterworth IIR biquad filter (Audio EQ Cookbook bilinear transform). */

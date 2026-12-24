@@ -75,9 +75,9 @@ internal class PpgDiagnostics {
         rejectCounts.clear()
     }
 
-    private companion object {
+    companion object {
         const val TAG = "PpgDiag"
-        const val FRAME_TAG = "PpgFrame"
-        const val SUMMARY_INTERVAL_MS = 1_000L
+        private const val FRAME_TAG = "PpgFrame"
+        private const val SUMMARY_INTERVAL_MS = 1_000L
     }
 }

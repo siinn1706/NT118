@@ -12,16 +12,17 @@ Verify the HealthOS Android rear-camera photoplethysmography (PPG) heart-rate pi
 
 The Phase 3 PPG upgrades (`PpgAnalyzer.kt`, `PpgSignalProcessor.kt`, `PpgScreen.kt`) implement:
 
-1. **Camera Capture & Stability:** Rear main camera + LED torch (`hasFlashUnit()` checked), `keepScreenOn = true` throughout measurement (`ON_STOP` resets cleanly), target 30 FPS range `(30, 30)` when advertised by the camera device, and simultaneous `CONTROL_AE_LOCK` + `CONTROL_AWB_LOCK` engaged after the initial auto-exposure settle window.
+1. **Camera Capture & Stability:** Rear main camera + LED torch (`hasFlashUnit()` checked), `keepScreenOn = true` throughout measurement (`ON_STOP` resets cleanly), target 30 FPS range `(30, 30)` when advertised by the camera device. Auto-exposure meters luminance and overexposes a pure red picture until red clips, so once the finger has covered the lens for 0.5 s `PpgExposureController` locks AE and AWB and steps exposure compensation until mean red is within `80–200`; if compensation runs out it switches to manual sensor exposure (when the camera supports it). Frames taken while exposure moves are excluded from the pulse window.
 2. **`YUV_420_888` (`Y+U+V`) Red-Channel Reconstruction (`PpgChannels`):**
    - Reads all three planes (`Y`, `U`, `V`) in the center 50% ROI.
    - **Finger-presence gating:** requires simultaneous luminance, red-chroma, and spatial-uniformity checks (`meanY ∈ [45, 235]`, `meanV ≥ 155`, `meanU < 120`, `spatialStdDev(V) ≤ 32`) so warm tables or ambient light cannot trigger false readings.
    - **Channel extraction:** reconstructs true BT.601 Red $R = Y + 1.402\,(V - 128)$, eliminating phase cancellation between red and green hemoglobin absorption present in raw `V` (`Cr`). If any frame in the analysis window clips ($R > 248.0$), the entire window switches consistently to inverted Green $-G = -(Y - 0.344136\,(U - 128) - 0.714136\,(V - 128))$ (when $G \in [5, 248]$), or luminance $Y$ if green is clipped, preventing step discontinuities at the saturation threshold.
-3. **DSP & SQI Gating (`PpgSignalProcessor`):** Contiguous finger-covered segment tracking (resets on lift or frame gap `> 500 ms`), 20 s sliding window (`minAnalysisSeconds = 6 s`), uniform resampling to `30 Hz`, 1 s moving-average detrending, 2nd-order Butterworth band-pass (`0.7–3.5 Hz`), 1.2 s transient trim, SQI rejection (`minSignalRms = 0.08`, `maxCrestFactor = 4.2`, refractory peak detection `0.33 s`, `IBI ∈ [0.30, 1.50] s`, `IBI CV < 0.15`), and median inter-beat interval BPM (`40–200 BPM`).
+3. **DSP & SQI Gating (`PpgSignalProcessor`):** Contiguous finger-covered segment tracking (resets on lift or frame gap `> 750 ms`), 10 s sliding window (`minAnalysisSeconds = 6 s`), uniform resampling to `30 Hz`, 1 s moving-average detrending, 2nd-order Butterworth band-pass (`0.7–3.5 Hz`), 1.2 s transient trim, SQI rejection (`minSignalRms = 0.08`, `maxCrestFactor = 4.2`, autocorrelation `≥ 0.5` at the beat period, `IBI CV < 0.15`), and BPM (`40–200`) from the inter-beat intervals within 25% of the median. The peak refractory time is 60% of the autocorrelation period (at least `0.33 s`), so the dicrotic wave is not counted as a beat.
+4. **Session (`PpgMeasurementSession`):** Good windows add up. The result is the median BPM after 20 s of good signal, or after at least 10 s when the 35 s measurement clock runs out, so a twitch costs only the seconds around it.
 
 ## Deterministic DSP Verification (`PpgSignalProcessorTest`)
 
-Per the **2026-12-18 defense scope decision**, the manual 20-pair physical fingertip SpO2 pulse-oximeter session is descoped for the defense. Instead, the Phase 3 signal-processing pipeline is verified deterministically via the 10 JUnit tests in [PpgSignalProcessorTest.kt](../app/src/test/java/vn/uit/healthos/feature/ppg/PpgSignalProcessorTest.kt):
+Per the **2026-12-18 defense scope decision**, the manual 20-pair physical fingertip SpO2 pulse-oximeter session is descoped for the defense. Instead, the Phase 3 signal-processing pipeline is verified deterministically via the JUnit tests in [PpgSignalProcessorTest.kt](../app/src/test/java/vn/uit/healthos/feature/ppg/PpgSignalProcessorTest.kt), [PpgViewModelTest.kt](../app/src/test/java/vn/uit/healthos/feature/ppg/PpgViewModelTest.kt) (session timing and twitches) and [PpgExposureControllerTest.kt](../app/src/test/java/vn/uit/healthos/feature/ppg/PpgExposureControllerTest.kt) (exposure control against a simulated camera). They do not replace a check on a real phone:
 
 - **BT.601 `Y+U+V` Red-channel reconstruction:** `yuvReconstructedRedChannelExtractsAccurateBpm` verifies synthetic 75 BPM finger YUV frames (`R = Y + 1.402*(V - 128) <= 248`) yield `PpgQuality.GOOD` within `75 ± 2 BPM`.
 - **`-G`/`Y` saturation fallback (`R > 248.0`):** `saturatedRedChannelFallsBackToGreenWithoutLosingPulse` verifies that clipped Red frames fall back consistently across the analysis window to inverted Green `-G` (or `Y` if Green clips) and recover `69 ± 2 BPM` with `PpgQuality.GOOD`.
@@ -72,13 +73,13 @@ and regenerates `docs/ppg-bland-altman.png` (150 DPI scatter of `(PPG - Oximeter
 
 **Status (2026-12-18): DSP pipeline verified deterministically via `PpgSignalProcessorTest`; 20-pair physical SpO2 pulse-oximeter comparison descoped for defense (optional future clinical benchmark).**
 
-- **Deterministic DSP unit verification:** Verified in [PpgSignalProcessorTest.kt](../app/src/test/java/vn/uit/healthos/feature/ppg/PpgSignalProcessorTest.kt) (10 tests covering `Y+U+V` BT.601 Red-channel reconstruction, `-G`/`Y` saturation fallback, 0.7–3.5 Hz Butterworth bandpass, chroma/luminance finger gating, motion-spike/flat-signal SQI rejection, and segment resets).
+- **Deterministic DSP unit verification:** Verified in [PpgSignalProcessorTest.kt](../app/src/test/java/vn/uit/healthos/feature/ppg/PpgSignalProcessorTest.kt) (covering `Y+U+V` BT.601 Red-channel reconstruction, `-G`/`Y` saturation fallback, 0.7–3.5 Hz Butterworth bandpass, chroma/luminance finger gating, motion-spike/flat-signal SQI rejection, and segment resets).
 - **Header-only CSV preserved:** [ppg-validation.csv](./ppg-validation.csv) intentionally remains header-only (`subject,trial,ppg_bpm,oximeter_bpm,notes`) with zero fabricated readings.
 - **No Bland–Altman plot or clinical claims:** `docs/ppg-bland-altman.png` is intentionally not generated. Do **not** quote any clinical MAE, RMSE, MAPE, bias, or Bland–Altman figure in slides or on stage unless a real 20-pair physical pulse-oximeter session is collected and processed via `python tools/ppg_validation.py`.
 
 | Metric | Optional Clinical Target | Defense Status (2026-12-18) |
 |---|---|---|
-| Deterministic DSP suite (`PpgSignalProcessorTest`) | 10/10 unit tests (`Y+U+V`, `-G`/`Y`, 0.7–3.5 Hz, SQI/chroma) | **Verified via unit tests** |
+| Deterministic DSP suite (`PpgSignalProcessorTest`) | All unit tests pass (`Y+U+V`, `-G`/`Y`, 0.7–3.5 Hz, SQI/chroma) | **Verified via unit tests** |
 | Paired oximeter readings (`n`) | 20 (2 subjects × 10) | *Descoped for defense (optional future benchmark)* |
 | MAE | ≤ 5.00 BPM | *Not claimed (header-only CSV)* |
 | RMSE | — | *Not claimed* |
