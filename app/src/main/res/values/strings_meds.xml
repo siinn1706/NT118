@@ -8,7 +8,16 @@
     <string name="meds_error_time_format">Giờ uống cần theo định dạng HH:mm (ví dụ 08:30).</string>
     <string name="meds_error_name_required">Vui lòng nhập tên thuốc.</string>
     <string name="meds_error_dose_time_required">Cần ít nhất 1 khung giờ uống thuốc.</string>
+    <string name="meds_error_too_many_dose_times">Mỗi lịch thuốc có tối đa 8 khung giờ uống.</string>
+    <string name="meds_error_name_too_long">Tên thuốc dài tối đa 255 ký tự.</string>
+    <string name="meds_error_strength_too_long">Hàm lượng dài tối đa 64 ký tự.</string>
+    <string name="meds_error_instructions_too_long">Hướng dẫn sử dụng dài tối đa 2000 ký tự.</string>
+    <string name="meds_error_start_date_format">Ngày bắt đầu cần theo định dạng năm-tháng-ngày (ví dụ 2026-08-15).</string>
+    <string name="meds_error_end_date_format">Ngày kết thúc cần theo định dạng năm-tháng-ngày (ví dụ 2026-08-15).</string>
+    <string name="meds_error_end_before_start">Ngày kết thúc phải từ ngày bắt đầu trở đi.</string>
+    <string name="meds_error_supply_too_large">Số lượng thuốc hiện có tối đa 100000.</string>
     <string name="meds_notifications_disabled">Thông báo đang tắt nên bạn sẽ không nhận được nhắc uống thuốc.</string>
+    <string name="meds_adherence_none">Chưa có liều nào đến giờ uống.</string>
     <string name="meds_adherence_taken">Đã uống: %1$d</string>
     <string name="meds_adherence_skipped">Bỏ qua: %1$d</string>
     <string name="meds_adherence_missed">Lỡ: %1$d</string>
@@ -35,5 +44,17 @@
     <string name="meds_ocr_image_unreadable">Không đọc được ảnh này. Vui lòng chọn ảnh khác hoặc chụp lại.</string>
     <string name="meds_ocr_capture_failed">Không chụp được ảnh. Hãy thử lại hoặc chọn ảnh từ thư viện.</string>
     <string name="meds_ocr_failed">Quét nhãn thuốc thất bại. Bạn có thể thử lại hoặc nhập thủ công.</string>
+    <string name="reminder_others_section">Nhắc nhở khác</string>
+    <string name="reminder_repeat_once">Một lần</string>
+    <string name="reminder_repeat_daily">Hằng ngày</string>
+    <string name="reminder_repeat_weekly">Hằng tuần</string>
+    <string name="reminder_repeat_monthly">Hằng tháng</string>
+    <string name="reminder_alarm_title_exercise">Đến giờ tập luyện</string>
+    <string name="reminder_alarm_title_appointment">Nhắc lịch khám</string>
+    <string name="reminder_alarm_private_body">Mở HealthOS để xem chi tiết.</string>
+    <string name="reminder_action_done">Xong</string>
+    <string name="reminder_delete_cd">Xóa nhắc nhở %1$s</string>
+    <string name="reminder_delete_confirm_title">Xóa nhắc nhở?</string>
+    <string name="reminder_delete_confirm_message">“%1$s” lúc %2$s sẽ không nhắc nữa.</string>
     <string name="meds_form_drops">Thuốc nhỏ</string>
 </resources>

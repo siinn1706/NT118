@@ -201,6 +201,12 @@ interface MedsApi {
         @Query("period") period: String,
     ): DataEnvelope<AdherenceDto>
 
+    @GET("v1/reminders")
+    suspend fun listReminders(): DataEnvelope<List<ReminderDto>>
+
+    @DELETE("v1/reminders/{reminderId}")
+    suspend fun deleteReminder(@Path("reminderId") reminderId: String)
+
     @GET("v1/reminders/occurrences")
     suspend fun listOccurrences(
         @Query("from") fromIso: String,

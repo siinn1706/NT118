@@ -18,6 +18,7 @@ import vn.uit.healthos.R
 import vn.uit.healthos.core.data.session.AppPreferencesRepository
 import vn.uit.healthos.core.data.session.TokenStore
 import vn.uit.healthos.feature.meds.DoseCacheDao
+import vn.uit.healthos.feature.meds.ReminderType
 import vn.uit.healthos.feature.widget.NextDoseSelector
 import vn.uit.healthos.feature.widget.WidgetIntents
 import java.time.ZoneId
@@ -82,6 +83,7 @@ class CoachNotifier @Inject constructor(
 
     private suspend fun nextDoseAtMs(nowMs: Long): Long? {
         val doses = doseCacheDao.getInWindow(nowMs - NextDoseSelector.LOOKBACK_MS, nowMs + NextDoseSelector.LOOKAHEAD_MS)
+            .filter { it.type == ReminderType.MEDICINE.wire }
         val next = NextDoseSelector.select(doses, nowMs, ZoneId.systemDefault()).next ?: return null
         return NextDoseSelector.dueAtMs(next)
     }

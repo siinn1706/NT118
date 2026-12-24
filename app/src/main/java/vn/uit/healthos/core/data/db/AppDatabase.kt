@@ -35,7 +35,7 @@ import vn.uit.healthos.feature.steps.DailyStepEntity
         LeaderboardCacheEntity::class,
         SnapshotCacheEntity::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 4, to = 5),
@@ -44,6 +44,8 @@ import vn.uit.healthos.feature.steps.DailyStepEntity
         AutoMigration(from = 5, to = 6),
         // Adds the snapshot_cache table behind the cache-first tabs; no existing table changes.
         AutoMigration(from = 6, to = 7),
+        // Adds dose_cache.type; rows cached before it existed are all medicine doses.
+        AutoMigration(from = 7, to = 8),
     ],
 )
 abstract class AppDatabase : RoomDatabase() {

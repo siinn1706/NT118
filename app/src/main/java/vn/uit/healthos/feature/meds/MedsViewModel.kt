@@ -69,6 +69,11 @@ data class PlanRowUi(val plan: MedicationPlanDto, val adherencePercent: Int?, va
 data class MedsUiState(
     val todayDoses: List<DoseRowUi> = emptyList(),
     val plans: List<PlanRowUi> = emptyList(),
+    /** Reminders that belong to no plan. */
+    val reminders: List<ReminderDto> = emptyList(),
+    val deletingReminder: Boolean = false,
+    /** Why a reminder could not be deleted. */
+    val reminderError: UiText? = null,
     val selectedPlan: MedicationPlanDetailDto? = null,
     /** [selectedPlan] is only the list's summary, shown until its detail arrives; its dose times are not known yet. */
     val selectedPlanIsSummary: Boolean = false,
@@ -139,6 +144,7 @@ class MedsViewModel @Inject constructor(
                         it.copy(
                             todayDoses = lists.doses,
                             plans = lists.plans,
+                            reminders = lists.reminders,
                             showSkeleton = lists.showSkeleton,
                             refreshing = lists.refreshing,
                             loadError = lists.loadError,
@@ -181,6 +187,7 @@ class MedsViewModel @Inject constructor(
         return MedsLists(
             doses = doseRows,
             plans = planRows,
+            reminders = cache?.reminders.orEmpty(),
             showSkeleton = load.showSkeleton,
             refreshing = load.refreshing,
             loadError = load.error?.takeIf { cache == null && doses.isEmpty() }?.toUiText(),
@@ -190,6 +197,7 @@ class MedsViewModel @Inject constructor(
     private data class MedsLists(
         val doses: List<DoseRowUi>,
         val plans: List<PlanRowUi>,
+        val reminders: List<ReminderDto>,
         val showSkeleton: Boolean,
         val refreshing: Boolean,
         val loadError: UiText?,
@@ -205,6 +213,17 @@ class MedsViewModel @Inject constructor(
 
     fun snoozeDose(dose: DoseCacheEntity) {
         viewModelScope.launch { repository.recordDoseAction(dose, DoseActionReceiver.ACTION_SNOOZE) }
+    }
+
+    fun deleteReminder(reminderId: String) {
+        if (_state.value.deletingReminder) return
+        _state.update { it.copy(deletingReminder = true, reminderError = null) }
+        viewModelScope.launch {
+            val res = repository.deleteReminder(reminderId)
+            _state.update {
+                it.copy(deletingReminder = false, reminderError = (res as? ApiResult.Failure)?.error?.toUiText())
+            }
+        }
     }
 
     fun loadPlanDetail(planId: String) {
@@ -443,10 +462,14 @@ class MedsViewModel @Inject constructor(
             return
         }
         _state.update { s ->
-            if (s.form.doseTimes.size >= 8 || raw in s.form.doseTimes) {
-                s
-            } else {
-                s.copy(form = s.form.copy(doseTimes = (s.form.doseTimes + raw).sorted()))
+            when {
+                raw in s.form.doseTimes -> s.copy(errorMessage = null)
+                s.form.doseTimes.size >= MAX_DOSE_TIMES ->
+                    s.copy(errorMessage = UiText.Res(R.string.meds_error_too_many_dose_times))
+                else -> s.copy(
+                    form = s.form.copy(doseTimes = (s.form.doseTimes + raw).sorted()),
+                    errorMessage = null,
+                )
             }
         }
     }
@@ -463,12 +486,8 @@ class MedsViewModel @Inject constructor(
 
     fun submitPlan() {
         val f = _state.value.form
-        if (f.name.isBlank()) {
-            _state.update { it.copy(errorMessage = UiText.Res(R.string.meds_error_name_required)) }
-            return
-        }
-        if (f.doseTimes.isEmpty()) {
-            _state.update { it.copy(errorMessage = UiText.Res(R.string.meds_error_dose_time_required)) }
+        f.inputError()?.let { message ->
+            _state.update { it.copy(errorMessage = UiText.Res(message)) }
             return
         }
         val editingId = f.editingPlanId

@@ -44,6 +44,7 @@ fun NavGraphBuilder.medsGraph(navController: NavController) {
             onMarkDone = viewModel::markDoseDone,
             onSkipDose = viewModel::skipDose,
             onSnoozeDose = viewModel::snoozeDose,
+            onDeleteReminder = viewModel::deleteReminder,
         )
     }
 

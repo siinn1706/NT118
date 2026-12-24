@@ -36,12 +36,24 @@ import java.time.ZoneId
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/**
+ * [known] percents updated with the [fetched] ones: a plan whose adherence failed to load (null) keeps its value, and a
+ * plan with no dose due yet has none, since the server's 0% would read as "every dose missed".
+ */
+internal fun mergeAdherence(known: Map<String, Int>, fetched: List<Pair<String, AdherenceDto?>>): Map<String, Int> {
+    val loaded = fetched.mapNotNull { (id, adherence) -> adherence?.let { id to it } }
+    return known - loaded.map { it.first }.toSet() +
+        loaded.filter { (_, adherence) -> adherence.scheduled > 0 }.associate { (id, adherence) -> id to adherence.percent }
+}
+
 /** The medication plans and their adherence as the server last returned them. */
 @Serializable
 data class MedsPlansCache(
     val plans: List<MedicationPlanDto>,
     /** Adherence percent over the last month, by plan id. */
     val adherence: Map<String, Int> = emptyMap(),
+    /** Reminders that belong to no plan, such as those made from an AI chat answer. */
+    val reminders: List<ReminderDto> = emptyList(),
 )
 
 @Singleton
@@ -134,24 +146,33 @@ class MedsRepository internal constructor(
         apiCall(json) { api.listPlans().data }
 
     /**
-     * Refreshes today's doses (and their alarms), the plan list and each plan's adherence. Plans and adherence land in
-     * the plan cache; an adherence that fails to load keeps its last known value.
+     * Refreshes today's doses (and their alarms), the plan list, each plan's adherence and the reminders without a
+     * plan. All but the doses land in the plan cache; an adherence or reminder list that fails to load keeps its last
+     * known value.
      */
     suspend fun refreshPlans(): ApiResult<Unit> = coroutineScope {
         val ownerId = tokenStore.current()?.userId
             ?: return@coroutineScope ApiResult.Failure(ApiError(UNAUTHENTICATED_CODE, "Not signed in", 401))
         val doses = async { refreshAndReschedule() }
+        val reminders = async { (apiCall(json) { api.listReminders().data } as? ApiResult.Success)?.data }
         val result = when (val plansRes = listPlans()) {
             is ApiResult.Success -> {
                 val plans = plansRes.data.filter { it.status != "cancelled" }
                 val fetched = plans.take(ADHERENCE_PLAN_LIMIT)
-                    .map { plan -> async { plan.id to (getAdherence(plan.id) as? ApiResult.Success)?.data?.percent } }
+                    .map { plan -> async { plan.id to (getAdherence(plan.id) as? ApiResult.Success)?.data } }
                     .awaitAll()
+                val standalone = reminders.await()?.filter { it.isStandalone }
                 if (tokenStore.current()?.userId == ownerId) {
                     val ids = plans.mapTo(HashSet()) { it.id }
-                    val known = plansStore.current()?.value?.adherence.orEmpty().filterKeys { it in ids }
-                    val adherence = known + fetched.mapNotNull { (id, percent) -> percent?.let { id to it } }
-                    plansStore.put(MedsPlansCache(plans, adherence))
+                    val cached = plansStore.current()?.value
+                    val known = cached?.adherence.orEmpty().filterKeys { it in ids }
+                    plansStore.put(
+                        MedsPlansCache(
+                            plans = plans,
+                            adherence = mergeAdherence(known, fetched),
+                            reminders = standalone ?: cached?.reminders.orEmpty(),
+                        ),
+                    )
                 }
                 ApiResult.Success(Unit)
             }
@@ -252,6 +273,22 @@ class MedsRepository internal constructor(
         return res
     }
 
+    /** A reminder was created outside this tab: arms its alarm and makes the next visit list it. */
+    suspend fun onReminderCreated() {
+        plansStore.invalidate()
+        refreshAndReschedule()
+    }
+
+    /** Deletes a reminder that belongs to no plan. One the server no longer has counts as deleted. */
+    suspend fun deleteReminder(reminderId: String): ApiResult<Unit> {
+        val res = apiCall(json) { api.deleteReminder(reminderId) }
+        if (res is ApiResult.Failure && res.error.httpStatus != 404) return res
+        plansStore.edit { cache -> cache.copy(reminders = cache.reminders.filterNot { it.id == reminderId }) }
+        stopOpenDoses { doseCacheDao.getForReminder(reminderId) }
+        refreshAndReschedule()
+        return ApiResult.Success(Unit)
+    }
+
     /**
      * Updates Room immediately so offline actions reflect in the UI at once, cancels/snoozes the local alarm,
      * and enqueues the backend sync in the outbox. Doses that are no longer open (taken, skipped, cancelled…) are
@@ -348,7 +385,7 @@ class MedsRepository internal constructor(
         if (todayRes is ApiResult.Success || occRes is ApiResult.Success) {
             val fetched = LinkedHashMap<String, DoseCacheEntity>()
             (occRes as? ApiResult.Success)?.data?.forEach { occ ->
-                if (occ.type != MEDICINE_REMINDER_TYPE) return@forEach
+                val type = ReminderType.of(occ.type) ?: return@forEach
                 val ms = parseIsoMillis(occ.scheduledAt) ?: return@forEach
                 fetched[occ.id] = DoseCacheEntity(
                     occurrenceId = occ.id,
@@ -359,6 +396,7 @@ class MedsRepository internal constructor(
                     scheduledAtMs = ms,
                     status = occ.status,
                     snoozedUntilMs = occ.snoozedUntil?.let(::parseIsoMillis),
+                    type = type.wire,
                 )
             }
             (todayRes as? ApiResult.Success)?.data?.forEach { dose ->
@@ -395,9 +433,12 @@ class MedsRepository internal constructor(
     }
 
     /** Stops every open cached dose of a plan right away, so a paused/deleted plan goes quiet even offline. */
-    private suspend fun stopPlanDoses(planId: String, reminderIds: Collection<String>) {
+    private suspend fun stopPlanDoses(planId: String, reminderIds: Collection<String>) =
+        stopOpenDoses { doseCacheDao.getForPlan(planId, reminderIds.toList()) }
+
+    private suspend fun stopOpenDoses(select: suspend () -> List<DoseCacheEntity>) {
         cacheMutex.withLock {
-            doseCacheDao.getForPlan(planId, reminderIds.toList())
+            select()
                 .filter { DoseStatus.of(it.status).isOpen }
                 .forEach { dose ->
                     stopAlarm(dose.occurrenceId)
@@ -432,7 +473,6 @@ class MedsRepository internal constructor(
         const val UNAUTHENTICATED_CODE = "UNAUTHENTICATED"
         const val PLANS_CACHE_KEY = "meds_plans"
         const val ADHERENCE_PLAN_LIMIT = 10
-        const val MEDICINE_REMINDER_TYPE = "medicine"
         const val LOOKBACK_MS = 12 * 3600_000L
         const val LOOKAHEAD_MS = 48 * 3600_000L
         const val PRUNE_AGE_MS = 48 * 3600_000L

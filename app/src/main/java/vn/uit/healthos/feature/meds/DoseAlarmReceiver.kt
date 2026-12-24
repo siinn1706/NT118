@@ -54,7 +54,7 @@ internal object DoseNotificationPolicy {
 }
 
 /**
- * Fires a high-priority medication reminder notification with Taken / Skip / Snooze 10m actions, but only while the
+ * Fires a high-priority reminder notification with Taken (or Done) / Skip / Snooze 10m actions, but only while the
  * cached dose is still open. Doses that were taken, skipped, missed or cancelled (plan paused or deleted) stay silent,
  * as do alarms whose dose is no longer cached at all.
  */
@@ -102,7 +102,8 @@ class DoseAlarmReceiver : BroadcastReceiver() {
     private fun showNotification(context: Context, dose: DoseCacheEntity, spec: DoseNotificationSpec) {
         val occurrenceId = dose.occurrenceId
         val reminderId = dose.reminderId
-        val planName = dose.planName.ifBlank { context.getString(R.string.nav_meds) }
+        val type = ReminderType.of(dose.type) ?: ReminderType.MEDICINE
+        val planName = dose.planName.ifBlank { context.getString(type.label) }
         val strength = dose.strength
 
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
@@ -116,8 +117,8 @@ class DoseAlarmReceiver : BroadcastReceiver() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 
-        val genericTitle = context.getString(R.string.meds_alarm_title)
-        val genericBody = context.getString(R.string.meds_alarm_private_body)
+        val genericTitle = context.getString(type.alarmTitle)
+        val genericBody = context.getString(type.alarmPrivateBody)
         val publicVersion = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_healthos)
             .setContentTitle(genericTitle)
@@ -128,10 +129,10 @@ class DoseAlarmReceiver : BroadcastReceiver() {
             .build()
 
         val contentText = DoseNotificationPolicy.bodyText(spec, genericBody) {
-            if (!strength.isNullOrBlank()) {
-                context.getString(R.string.meds_alarm_body_with_strength, planName, strength)
-            } else {
-                context.getString(R.string.meds_alarm_body, planName)
+            when {
+                type != ReminderType.MEDICINE -> planName
+                !strength.isNullOrBlank() -> context.getString(R.string.meds_alarm_body_with_strength, planName, strength)
+                else -> context.getString(R.string.meds_alarm_body, planName)
             }
         }
 
@@ -147,7 +148,7 @@ class DoseAlarmReceiver : BroadcastReceiver() {
             .setContentIntent(openAppIntent)
             .addAction(
                 doseAction(
-                    label = context.getString(R.string.meds_action_taken),
+                    label = context.getString(type.doneAction),
                     intent = actionIntent(context, DoseActionReceiver.ACTION_DONE, occurrenceId, reminderId, planName, strength, notifId * 3 + 1),
                     requireAuth = spec.requireActionAuth,
                 ),
