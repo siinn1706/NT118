@@ -1,7 +1,10 @@
 "use client";
 
 import { useEffect } from "react";
+import { useTranslations } from "next-intl";
+import { formatDateTime } from "@/lib/format-utils";
 import type { ConcernCategory, VisitBriefDetail } from "@/types/api";
+import { signalKey } from "./RoutingOutcomeCard";
 
 interface Labels {
   title: string;
@@ -17,6 +20,8 @@ interface Labels {
 
 interface Props {
   brief: VisitBriefDetail;
+  /** When and with whom the attached appointment is; null when there is none. */
+  attachedTo: string | null;
   locale: string;
   labels: Labels;
   categoryLabels: Record<ConcernCategory, string>;
@@ -28,19 +33,22 @@ interface Props {
  * the user gets a native browser print dialog and can save to PDF from
  * there. No new BE work, no PDF pipeline cost in MVP.
  */
-export function PrintableBrief({ brief, locale, labels, categoryLabels }: Props) {
+export function PrintableBrief({ brief, attachedTo, locale, labels, categoryLabels }: Props) {
+  const t = useTranslations("dashboard.visitPrep.print");
+  const tRouting = useTranslations("dashboard.visitPrep.routing");
+  const tUnit = useTranslations("dashboard.visitPrep.durationUnits");
   useEffect(() => {
-    const t = setTimeout(() => {
+    const timer = setTimeout(() => {
       try {
         window.print();
       } catch {
         // Browser blocked auto-print. The "Print" link in the toolbar still works.
       }
     }, 400);
-    return () => clearTimeout(t);
+    return () => clearTimeout(timer);
   }, []);
 
-  const fmtDate = (iso: string) => new Date(iso).toLocaleString(locale);
+  const fmtDate = (iso: string) => formatDateTime(iso, locale);
   const triage = brief.latest_triage;
 
   return (
@@ -99,25 +107,25 @@ export function PrintableBrief({ brief, locale, labels, categoryLabels }: Props)
                     · {categoryLabels[s.concern_category]}
                     {s.severity_0_10 != null && ` · ${s.severity_0_10}/10`}
                     {s.duration_value != null && s.duration_unit
-                      ? ` · ${s.duration_value} ${s.duration_unit}`
+                      ? ` · ${s.duration_value} ${tUnit(s.duration_unit)}`
                       : ""}
                   </span>
                 </p>
                 {(s.triggers || s.better_with || s.worse_with) && (
                   <p className="mt-0.5 text-xs text-muted-foreground">
-                    {s.triggers && `Triggers: ${s.triggers}. `}
-                    {s.better_with && `Better with: ${s.better_with}. `}
-                    {s.worse_with && `Worse with: ${s.worse_with}.`}
+                    {s.triggers && `${t("triggers")}: ${s.triggers}. `}
+                    {s.better_with && `${t("betterWith")}: ${s.better_with}. `}
+                    {s.worse_with && `${t("worseWith")}: ${s.worse_with}.`}
                   </p>
                 )}
                 {s.meds_taken && (
                   <p className="mt-0.5 text-xs text-muted-foreground">
-                    Meds taken: {s.meds_taken}
+                    {t("medsTaken")}: {s.meds_taken}
                   </p>
                 )}
                 {s.prior_care && (
                   <p className="mt-0.5 text-xs text-muted-foreground">
-                    Prior care: {s.prior_care}
+                    {t("priorCare")}: {s.prior_care}
                   </p>
                 )}
               </li>
@@ -144,23 +152,24 @@ export function PrintableBrief({ brief, locale, labels, categoryLabels }: Props)
             <h2 className="mb-2 text-sm font-semibold uppercase tracking-wider">
               {labels.routingHeader}
             </h2>
-            <p className="text-sm font-medium">{triage.bucket.replace(/_/g, " ")}</p>
+            <p className="text-sm font-medium">{tRouting(`${triage.bucket}.title`)}</p>
             {triage.matched_signals.length > 0 && (
               <ul className="mt-1 ml-5 list-disc text-xs text-muted-foreground">
                 {triage.matched_signals.map((s, i) => (
-                  <li key={`${s.rule_id}-${i}`}>{s.signal}</li>
+                  <li key={`${s.rule_id}-${i}`}>{tRouting(signalKey(s) as never)}</li>
                 ))}
               </ul>
             )}
             <p className="mt-2 text-[10px] text-muted-foreground">
-              Ruleset {triage.ruleset_version} · Computed {fmtDate(triage.computed_at)}
+              {tRouting("rulesetVersion", { version: triage.ruleset_version })} ·{" "}
+              {tRouting("computedAt", { when: fmtDate(triage.computed_at) })}
             </p>
           </section>
         )}
 
         <section className="border-t border-border pt-3 text-xs text-muted-foreground">
           {labels.attachHeader}:{" "}
-          {brief.appointment_links.find((l) => l.is_active)?.appointment_id ?? labels.attachNone}
+          {attachedTo ?? labels.attachNone}
         </section>
       </article>
     </>
