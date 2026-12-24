@@ -83,7 +83,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import kotlinx.coroutines.delay
+import vn.uit.healthos.BuildConfig
 import vn.uit.healthos.R
 import vn.uit.healthos.core.designsystem.component.BentoCard
 import vn.uit.healthos.core.designsystem.component.DetailScaffold
@@ -172,7 +172,6 @@ fun PpgScreen(
     if (state.phase == PpgPhase.MEASURING && cameraGranted) {
         PpgCameraBinding(
             previewView = previewView,
-            fingerDetected = state.quality != PpgQuality.NO_FINGER,
             onSample = onSample,
             onError = onCameraError,
         )
@@ -493,17 +492,51 @@ private data class PpgLensControls(
     }
 }
 
+@OptIn(ExperimentalCamera2Interop::class)
+private fun ppgExposureCapabilities(cameraInfo: CameraInfo): PpgExposureCapabilities = runCatching {
+    val info = Camera2CameraInfo.from(cameraInfo)
+    val compensation = info.getCameraCharacteristic(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE)
+    val manualSensor = info.getCameraCharacteristic(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)
+        ?.contains(CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR) == true
+    PpgExposureCapabilities(
+        compensationIndexRange = compensation?.let { it.lower..it.upper } ?: 0..0,
+        compensationStep = info.getCameraCharacteristic(CameraCharacteristics.CONTROL_AE_COMPENSATION_STEP)
+            ?.toDouble() ?: 0.0,
+        exposureTimeRangeNs = info.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE)
+            ?.takeIf { manualSensor }?.let { it.lower..it.upper },
+        sensitivityRange = info.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE)
+            ?.takeIf { manualSensor }?.let { it.lower..it.upper },
+    )
+}.getOrDefault(PpgExposureCapabilities())
+
 /**
  * All Camera2 overrides for a PPG session in one request: [Camera2CameraControl.setCaptureRequestOptions] replaces
- * the previous option set, so the AE/AWB locks and the focus/scene locks must always travel together. Autofocus is
+ * the previous option set, so the exposure settings and the focus/scene locks must always travel together. Autofocus is
  * held still because lens hunting modulates brightness at 1–3 Hz, inside the heart-rate band, and automatic
  * scene/macro switching would move the image to another lens mid-measurement.
  */
 @OptIn(ExperimentalCamera2Interop::class)
-private fun ppgCaptureRequestOptions(exposureLocked: Boolean, lens: PpgLensControls): CaptureRequestOptions {
+private fun ppgCaptureRequestOptions(exposure: PpgExposure, lens: PpgLensControls): CaptureRequestOptions {
     val builder = CaptureRequestOptions.Builder()
-        .setCaptureRequestOption(CaptureRequest.CONTROL_AE_LOCK, exposureLocked)
-        .setCaptureRequestOption(CaptureRequest.CONTROL_AWB_LOCK, exposureLocked)
+        .setCaptureRequestOption(CaptureRequest.CONTROL_AWB_LOCK, exposure != PpgExposure.Auto)
+    when (exposure) {
+        PpgExposure.Auto -> builder.setCaptureRequestOption(CaptureRequest.CONTROL_AE_LOCK, false)
+        is PpgExposure.Locked -> {
+            builder.setCaptureRequestOption(CaptureRequest.CONTROL_AE_LOCK, true)
+            if (exposure.compensationIndex != 0) {
+                builder.setCaptureRequestOption(
+                    CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION,
+                    exposure.compensationIndex,
+                )
+            }
+        }
+        // The torch stays on: FLASH_MODE_TORCH, which CameraX sets, is allowed with auto-exposure off.
+        is PpgExposure.Manual -> builder
+            .setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE, CameraMetadata.CONTROL_AE_MODE_OFF)
+            .setCaptureRequestOption(CaptureRequest.SENSOR_EXPOSURE_TIME, exposure.exposureTimeNs)
+            .setCaptureRequestOption(CaptureRequest.SENSOR_SENSITIVITY, exposure.sensitivity)
+            .setCaptureRequestOption(CaptureRequest.SENSOR_FRAME_DURATION, FRAME_DURATION_30_FPS_NS)
+    }
     if (lens.afOff) {
         builder.setCaptureRequestOption(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_OFF)
     }
@@ -521,7 +554,7 @@ private fun ppgCaptureRequestOptions(exposureLocked: Boolean, lens: PpgLensContr
 
 /**
  * Binds the back camera that owns the torch, with the torch on while composed, at 1x zoom. Auto-exposure runs while
- * the finger is being placed and is locked shortly after the finger covers the lens, so exposure changes cannot
+ * the finger is being placed; [PpgExposureController] then takes over so red is not clipped and exposure changes cannot
  * masquerade as pulse; focus and automatic lens switching stay locked for the whole session. A low-resolution
  * preview feeds [previewView] for lens alignment; if the device cannot add it, analysis runs alone.
  */
@@ -529,7 +562,6 @@ private fun ppgCaptureRequestOptions(exposureLocked: Boolean, lens: PpgLensContr
 @Composable
 private fun PpgCameraBinding(
     previewView: PreviewView,
-    fingerDetected: Boolean,
     onSample: (PpgSample) -> Unit,
     onError: (String) -> Unit,
 ) {
@@ -541,6 +573,7 @@ private fun PpgCameraBinding(
     val noFlashErrorText = stringResource(R.string.ppg_no_flash_error)
     var camera by remember { mutableStateOf<Camera?>(null) }
     var lensControls by remember { mutableStateOf(PpgLensControls.NONE) }
+    var exposure by remember { mutableStateOf<PpgExposure>(PpgExposure.Auto) }
 
     DisposableEffect(lifecycleOwner) {
         val executor = Executors.newSingleThreadExecutor()
@@ -599,8 +632,12 @@ private fun PpgCameraBinding(
                     Camera2Interop.Extender(previewBuilder)
                         .setCaptureRequestOption(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, Range(30, 30))
                 }
+                val exposureController = PpgExposureController(
+                    capabilities = torchCamera?.let(::ppgExposureCapabilities) ?: PpgExposureCapabilities(),
+                    onExposureChange = { exposure = it },
+                )
                 val analysisUseCase = analysisBuilder.build().apply {
-                    setAnalyzer(executor, PpgAnalyzer { sample -> currentOnSample(sample) })
+                    setAnalyzer(executor, PpgAnalyzer { sample -> currentOnSample(exposureController.onSample(sample)) })
                 }
                 val previewUseCase = previewBuilder.build().apply {
                     setSurfaceProvider(previewView.surfaceProvider)
@@ -645,18 +682,18 @@ private fun PpgCameraBinding(
         }
     }
 
-    LaunchedEffect(camera, lensControls, fingerDetected) {
+    LaunchedEffect(camera, lensControls, exposure) {
         val bound = camera ?: return@LaunchedEffect
-        if (fingerDetected) delay(AE_SETTLE_MS)
+        if (BuildConfig.DEBUG) Log.d(PpgDiagnostics.TAG, "exposure=$exposure")
         runCatching {
             Camera2CameraControl.from(bound.cameraControl)
-                .setCaptureRequestOptions(ppgCaptureRequestOptions(exposureLocked = fingerDetected, lens = lensControls))
-        }
+                .setCaptureRequestOptions(ppgCaptureRequestOptions(exposure, lensControls))
+        }.onFailure { Log.w(TAG, "PPG exposure request failed", it) }
     }
 }
 
 private const val TAG = "PpgScreen"
-private const val AE_SETTLE_MS = 1_000L
+private const val FRAME_DURATION_30_FPS_NS = 33_333_333L
 private const val PREVIEW_SIZE_DP = 60
 private val PREVIEW_RESOLUTION = Size(320, 240)
 private const val HIGH_HR_BREATHING_THRESHOLD_BPM = 90
