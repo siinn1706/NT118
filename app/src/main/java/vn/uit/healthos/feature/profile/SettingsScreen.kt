@@ -4,7 +4,11 @@ import vn.uit.healthos.core.designsystem.motion.glassMorphAnchor
 import vn.uit.healthos.core.designsystem.motion.rememberGlassMorphAnchor
 import vn.uit.healthos.core.designsystem.motion.GlassMorphAnchor
 import android.appwidget.AppWidgetManager
+import android.content.ComponentName
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -53,7 +58,9 @@ import androidx.compose.ui.unit.dp
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import com.kyant.shapes.RoundedRectangle
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import vn.uit.healthos.BuildConfig
 import vn.uit.healthos.R
 import vn.uit.healthos.core.designsystem.component.AccentPicker
@@ -63,6 +70,7 @@ import vn.uit.healthos.core.designsystem.component.GlassDialog
 import vn.uit.healthos.core.designsystem.component.GlassListRow
 import vn.uit.healthos.core.designsystem.component.GlassSegmentedControl
 import vn.uit.healthos.core.designsystem.component.GlassSwitch
+import vn.uit.healthos.core.designsystem.component.PlainButton
 import vn.uit.healthos.core.designsystem.component.SectionHeader
 import vn.uit.healthos.core.designsystem.glass.GlassRoot
 import vn.uit.healthos.core.designsystem.glass.LocalInsideGlass
@@ -342,41 +350,81 @@ private val PinnableWidgets = listOf(
     PinnableWidget(R.string.widget_calories_name, Icons.Rounded.LocalFireDepartment, CaloriesWidgetReceiver::class.java),
 )
 
+private const val PIN_ANSWER_TIMEOUT_MS = 2_500L
+private const val PIN_ANSWER_POLL_MS = 100L
+
 /** Lists the home-screen widgets; tapping one asks the launcher to pin it (the launcher shows its own confirmation). */
 @Composable
 private fun AddWidgetDialog(onDismiss: () -> Unit, origin: GlassMorphAnchor) {
     val context = LocalContext.current
+    val view = LocalView.current
     val scope = rememberCoroutineScope()
-    val supported = remember(context) { AppWidgetManager.getInstance(context).isRequestPinAppWidgetSupported }
+    val widgetManager = remember(context) { AppWidgetManager.getInstance(context) }
+    val supported = remember(widgetManager) { widgetManager.isRequestPinAppWidgetSupported }
     var failed by remember { mutableStateOf(false) }
+    var ignored by remember { mutableStateOf(false) }
+
+    fun pin(widget: PinnableWidget) = scope.launch {
+        failed = false
+        ignored = false
+        fun placed() = widgetManager.getAppWidgetIds(ComponentName(context, widget.receiver)).size
+        val before = placed()
+        val requested = runCatching {
+            GlanceAppWidgetManager(context).requestPinGlanceAppWidget(widget.receiver)
+        }.getOrDefault(false)
+        if (!requested) {
+            failed = true
+            return@launch
+        }
+        // "Requested" only means the launcher got it. Some launchers drop it without showing anything, so look for
+        // the confirmation taking the focus or the widget appearing.
+        val answered = withTimeoutOrNull(PIN_ANSWER_TIMEOUT_MS) {
+            while (view.hasWindowFocus() && placed() <= before) delay(PIN_ANSWER_POLL_MS)
+        } != null
+        if (answered) onDismiss() else ignored = true
+    }
 
     GlassDialog(
         onDismissRequest = onDismiss,
         title = stringResource(R.string.settings_add_widget_title),
         message = stringResource(
-            if (supported) R.string.settings_add_widget_hint else R.string.settings_add_widget_unsupported,
+            when {
+                !supported -> R.string.settings_add_widget_unsupported
+                ignored -> R.string.settings_add_widget_ignored
+                else -> R.string.settings_add_widget_hint
+            },
         ),
         confirmLabel = stringResource(R.string.action_close),
         onConfirm = onDismiss,
         icon = Icons.Rounded.Widgets,
         origin = origin,
     ) {
-        if (supported) {
+        if (supported && ignored) {
+            // Replaces the list: below it, the advice and the close button would not fit on the screen.
+            PlainButton(
+                text = stringResource(R.string.settings_add_widget_open_app_settings),
+                onClick = {
+                    val intent = Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:${context.packageName}"),
+                    )
+                    runCatching { context.startActivity(intent) }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            PlainButton(
+                text = stringResource(R.string.action_retry),
+                onClick = { ignored = false },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        } else if (supported) {
             PinnableWidgets.forEachIndexed { index, widget ->
                 GlassListRow(
                     title = stringResource(widget.name),
                     leadingIcon = widget.icon,
                     iconBackground = MaterialTheme.colorScheme.primary,
                     divider = index < PinnableWidgets.lastIndex,
-                    onClick = {
-                        scope.launch {
-                            val requested = runCatching {
-                                GlanceAppWidgetManager(context).requestPinGlanceAppWidget(widget.receiver)
-                            }.getOrDefault(false)
-                            failed = !requested
-                            if (requested) onDismiss()
-                        }
-                    },
+                    onClick = { pin(widget) },
                 )
             }
             if (failed) {
