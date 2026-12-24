@@ -82,7 +82,7 @@ fun ClimateCard(
             )
             ClimateStat(
                 label = stringResource(R.string.climate_uv_label),
-                value = conditions.uvIndex?.let { String.format(Locale.US, "%.1f", it) } ?: NO_READING,
+                value = conditions.uvIndex?.let { String.format(VI, "%.1f", it) } ?: NO_READING,
                 sub = null,
             )
             ClimateStat(
@@ -99,7 +99,16 @@ fun ClimateCard(
                 tone = GlassBannerTone.Warning,
                 modifier = Modifier.fillMaxWidth(),
             )
-        } else {
+        }
+        if (advice.sensitiveAir) {
+            Spacer(Modifier.height(12.dp))
+            GlassBanner(
+                message = stringResource(R.string.climate_warn_aqi_sensitive),
+                tone = GlassBannerTone.Warning,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        if (advice.outdoorWarning == OutdoorWarning.NONE && !advice.sensitiveAir) {
             Spacer(Modifier.height(10.dp))
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -149,3 +158,5 @@ private fun outdoorWarningText(warning: OutdoorWarning): String = when (warning)
 }
 
 private const val NO_READING = "—"
+
+private val VI: Locale = Locale.forLanguageTag("vi")

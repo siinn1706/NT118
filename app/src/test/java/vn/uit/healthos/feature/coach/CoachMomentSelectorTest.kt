@@ -87,6 +87,15 @@ class CoachMomentSelectorTest {
     @Test fun heatHydration_hit() =
         assertEquals(CoachMoment.HEAT_HYDRATION, moment(ctx(at(14, 0), water = 200, temp = 33.0)))
 
+    @Test fun heatHydration_waitsAWhileAfterADrink() {
+        val justDrank = ctx(at(14, 0), water = 200, temp = 33.0, lastWaterAt = at(13, 50))
+        assertTrue(moment(justDrank) != CoachMoment.HEAT_HYDRATION)
+        assertTrue(CoachMomentSelector.select(justDrank).validUntilMs <= at(14, 35).toInstant().toEpochMilli())
+
+        val later = ctx(at(14, 35), water = 200, temp = 33.0, lastWaterAt = at(13, 50))
+        assertEquals(CoachMoment.HEAT_HYDRATION, moment(later))
+    }
+
     @Test fun heatHydration_miss_whenCool() =
         assertEquals(CoachMoment.HYDRATION_GAP, moment(ctx(at(14, 0), water = 200, temp = 25.0)))
 

@@ -26,6 +26,8 @@ data class ClimateAdvice(
     val outdoorWarning: OutdoorWarning,
     /** The base is the user's own water goal rather than the weight estimate. */
     val baseFromUserGoal: Boolean = false,
+    /** US AQI 101..150: fine for most people, but not for children, the elderly or people with heart or lung disease. */
+    val sensitiveAir: Boolean = false,
 )
 
 /**
@@ -38,6 +40,7 @@ object ClimateCoach {
     const val DEFAULT_WEIGHT_KG = 65.0
     const val HEAT_THRESHOLD_C = 32.0
     const val HEAT_BONUS_ML = 500
+    const val AQI_SENSITIVE_THRESHOLD = 100
     const val AQI_WARNING_THRESHOLD = 150
     const val UV_WARNING_THRESHOLD = 8.0
 
@@ -71,6 +74,8 @@ object ClimateCoach {
             totalHydrationTargetMl = baseMl + heatBonus,
             outdoorWarning = warning,
             baseFromUserGoal = fromUser,
+            sensitiveAir = conditions.usAqi != null &&
+                conditions.usAqi in (AQI_SENSITIVE_THRESHOLD + 1)..AQI_WARNING_THRESHOLD,
         )
     }
 }
