@@ -8,7 +8,7 @@ export const testimonials: Testimonial[] = [
       en: "HealthOS reminds me to take my blood pressure medication on time every day, something I used to forget. My blood pressure readings have improved significantly over 3 months. It's truly an amazing health companion!",
     },
     author: "Nguy\u1ec5n Th\u1ecb Lan",
-    role: "52 tu\u1ed5i \u00b7 H\u00e0 N\u1ed9i",
+    role: { vi: "52 tu\u1ed5i \u00b7 H\u00e0 N\u1ed9i", en: "Age 52 · Hanoi" },
     image: "https://randomuser.me/api/portraits/women/52.jpg",
   },
   {
@@ -18,7 +18,7 @@ export const testimonials: Testimonial[] = [
       en: "The Meal Scan feature is incredibly convenient! I just take a photo of my meal and instantly know the calories and nutrition. By tracking daily, I lost 6kg in 2 months without strict dieting.",
     },
     author: "Tr\u1ea7n Minh Khoa",
-    role: "28 tu\u1ed5i \u00b7 TP. H\u1ed3 Ch\u00ed Minh",
+    role: { vi: "28 tu\u1ed5i \u00b7 TP. H\u1ed3 Ch\u00ed Minh", en: "Age 28 · Ho Chi Minh City" },
     image: "https://randomuser.me/api/portraits/men/28.jpg",
   },
   {
@@ -28,7 +28,7 @@ export const testimonials: Testimonial[] = [
       en: "When my smartwatch detected an irregular heart rate, HealthOS immediately alerted me and recommended I visit the hospital. It turned out I had mild arrhythmia. Timely detection helped me get effective treatment.",
     },
     author: "Ph\u1ea1m Thu H\u00e0",
-    role: "45 tu\u1ed5i \u00b7 \u0110\u00e0 N\u1eb5ng",
+    role: { vi: "45 tu\u1ed5i \u00b7 \u0110\u00e0 N\u1eb5ng", en: "Age 45 · Da Nang" },
     image: "https://randomuser.me/api/portraits/women/45.jpg",
   },
 ];

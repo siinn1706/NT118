@@ -32,7 +32,7 @@ export function TestimonialCard({ testimonial }: TestimonialCardProps) {
           />
           <div>
             <p className="text-sm font-semibold text-foreground">{testimonial.author}</p>
-            <p className="text-xs text-muted-foreground">{testimonial.role}</p>
+            <p className="text-xs text-muted-foreground">{pickLocale(testimonial.role, locale)}</p>
           </div>
         </div>
       </CardContent>

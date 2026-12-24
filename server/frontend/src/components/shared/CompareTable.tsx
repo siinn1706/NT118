@@ -37,7 +37,9 @@ interface CompareTableProps {
  * Side-by-side comparison table for plans.
  * - Pure server component; no client interactivity beyond CSS hover.
  * - Mobile: horizontally scrolls inside an `overflow-x-auto` wrapper so cell
- *   widths don't collapse and labels stay readable.
+ *   widths don't collapse and labels stay readable. The wrapper is `relative`
+ *   so that it also clips the `sr-only` labels, which are positioned; without
+ *   it they widened the whole page.
  * - Recommended column gets a subtle ring + slight bg tint to echo PlanCard.
  */
 export function CompareTable({
@@ -52,7 +54,7 @@ export function CompareTable({
   return (
     <div
       className={cn(
-        "overflow-x-auto rounded-2xl border border-border bg-card shadow-sm",
+        "relative overflow-x-auto rounded-2xl border border-border bg-card shadow-sm",
         className
       )}
     >

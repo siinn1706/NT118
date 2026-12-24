@@ -14,10 +14,6 @@ interface ArticlePageParams {
   params: Promise<{ locale: string; articleId: string }>;
 }
 
-export function generateStaticParams() {
-  return articles.map((a) => ({ articleId: a.id }));
-}
-
 export async function generateMetadata({
   params,
 }: ArticlePageParams): Promise<Metadata> {
@@ -78,7 +74,7 @@ export default async function ArticlePage({ params }: ArticlePageParams) {
         // oxlint-disable-next-line react-doctor/no-danger -- JSON-LD serialized via jsonLdScript() XSS-safe helper.
         dangerouslySetInnerHTML={{ __html: jsonLdScript(articleJsonLd) }}
       />
-      <main className="mx-auto max-w-2xl px-6 py-16">
+      <article className="mx-auto max-w-2xl px-6 py-16">
         <header className="mb-8 space-y-4">
           <div className="relative aspect-[16/9] overflow-hidden rounded-xl">
             <Image
@@ -120,7 +116,7 @@ export default async function ArticlePage({ params }: ArticlePageParams) {
             </p>
           ))}
         </div>
-      </main>
+      </article>
     </>
   );
 }
