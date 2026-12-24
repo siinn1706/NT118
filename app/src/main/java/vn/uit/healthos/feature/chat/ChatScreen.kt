@@ -35,7 +35,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AttachFile
@@ -105,6 +104,7 @@ import vn.uit.healthos.core.designsystem.component.GlassSpinner
 import vn.uit.healthos.core.designsystem.component.GlassTextField
 import vn.uit.healthos.core.designsystem.component.LargeTitleHeader
 import vn.uit.healthos.core.designsystem.component.SecondaryButton
+import vn.uit.healthos.core.designsystem.component.SyncedBasicTextField
 import vn.uit.healthos.core.designsystem.glass.GlassStyle
 import vn.uit.healthos.core.designsystem.glass.GlassTokens
 import vn.uit.healthos.core.designsystem.glass.LocalBottomChromeInset
@@ -798,7 +798,7 @@ private fun ComposerField(value: String, onValueChange: (String) -> Unit, modifi
     val scheme = MaterialTheme.colorScheme
     val label = stringResource(R.string.chat_input_label)
     val placeholder = stringResource(R.string.chat_input_placeholder)
-    BasicTextField(
+    SyncedBasicTextField(
         value = value,
         onValueChange = onValueChange,
         maxLines = 4,
@@ -807,12 +807,12 @@ private fun ComposerField(value: String, onValueChange: (String) -> Unit, modifi
         modifier = modifier
             .heightIn(min = GlassTokens.MinTouchTarget)
             .semantics { contentDescription = label },
-        decorationBox = { inner ->
+        decorationBox = { text, inner ->
             Box(
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
-                if (value.isEmpty()) {
+                if (text.isEmpty()) {
                     // One line: a hint that wraps makes the empty field look taller than what it holds. The full
                     // text stays available to TalkBack through the field label.
                     Text(
