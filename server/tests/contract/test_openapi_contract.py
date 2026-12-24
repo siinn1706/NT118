@@ -10,6 +10,7 @@ Or with pytest:
 """
 import pytest
 import schemathesis
+from schemathesis.specs.openapi.checks import positive_data_acceptance
 
 if hasattr(schemathesis.openapi, "from_path"):
     schema = schemathesis.openapi.from_path("contracts/openapi/core-api.yaml")
@@ -47,5 +48,10 @@ def test_api_matches_spec(case):
     if op_key in volatile_anonymous_ops:
         pytest.skip(f"Volatile anonymous contract endpoint skipped: {op_key[0]} {op_key[1]}")
 
+    # A made-up share token is well-formed yet belongs to no card, so the documented 404/410 is the right answer.
+    excluded_checks = []
+    if op_key == ("GET", "/v1/public/emergency/{token}"):
+        excluded_checks.append(positive_data_acceptance)
+
     response = case.call(base_url="http://localhost:8000")
-    case.validate_response(response)
+    case.validate_response(response, excluded_checks=excluded_checks)
