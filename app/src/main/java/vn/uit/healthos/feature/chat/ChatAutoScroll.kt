@@ -13,7 +13,7 @@ object ChatAutoScroll {
     data class Snapshot(
         val count: Int,
         val lastId: String?,
-        val lastIsUser: Boolean,
+        val lastUserId: String?,
         val lastContentLength: Int,
     )
 
@@ -22,7 +22,7 @@ object ChatAutoScroll {
         return Snapshot(
             count = messages.size,
             lastId = last?.id,
-            lastIsUser = last?.isUser == true,
+            lastUserId = messages.lastOrNull { it.isUser }?.id,
             lastContentLength = last?.content?.length ?: 0,
         )
     }
@@ -32,8 +32,11 @@ object ChatAutoScroll {
         if (next.count == 0) return false
         if (previous == null || previous.count == 0) return true
         val lastChanged = previous.lastId != next.lastId
+        // The reply's placeholder is added right behind the sent message, usually in the same frame, so the sent message
+        // is rarely the last one. The count tells a send from a sent message that got its server id.
+        val sent = lastChanged && next.count > previous.count && next.lastUserId != previous.lastUserId
         return when {
-            lastChanged && next.lastIsUser -> true
+            sent -> true
             lastChanged -> followingBottom
             next.lastContentLength != previous.lastContentLength -> followingBottom
             else -> false
