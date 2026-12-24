@@ -33,6 +33,7 @@ def test_analyze_endpoint_success(monkeypatch: Any) -> None:
     def fake_detect_food_nutrition(image: object) -> StubRaw:
         return StubRaw()
 
+    monkeypatch.setattr("app.main.settings.ai_food_analysis_enabled", True)
     monkeypatch.setattr("app.main.load_image_from_url", fake_load_image_from_url)
     monkeypatch.setattr("app.main.detect_food_nutrition", fake_detect_food_nutrition)
 
@@ -52,12 +53,28 @@ def test_analyze_endpoint_success(monkeypatch: Any) -> None:
     assert payload["nutrition"]["warnings"] == ["Confirm portion"]
 
 
+def test_analyze_endpoint_refuses_when_analysis_is_turned_off(monkeypatch: Any) -> None:
+    def fail_load_image_from_url(image_url: str, timeout_seconds: float) -> object:
+        raise AssertionError("must not download the photo when analysis is off")
+
+    monkeypatch.setattr("app.main.settings.ai_food_analysis_enabled", False)
+    monkeypatch.setattr("app.main.load_image_from_url", fail_load_image_from_url)
+
+    response = client.post(
+        "/analyze",
+        json={"meal_id": "meal-1", "image_url": "https://example.com/image.jpg"},
+    )
+    assert response.status_code == 503
+    assert response.json()["detail"]["code"] == "ANALYSIS_DISABLED"
+
+
 def test_analyze_endpoint_bad_image(monkeypatch: Any) -> None:
     from app.services.image_loader import ImageLoadError
 
     def fake_load_image_from_url(image_url: str, timeout_seconds: float) -> object:
         raise ImageLoadError("bad image")
 
+    monkeypatch.setattr("app.main.settings.ai_food_analysis_enabled", True)
     monkeypatch.setattr("app.main.load_image_from_url", fake_load_image_from_url)
 
     response = client.post(

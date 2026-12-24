@@ -85,6 +85,12 @@ async def health_ready() -> dict:
 @app.post("/analyze")
 async def analyze_meal(body: AnalyzeMealRequest) -> AnalyzeMealResponse:
     """Analyze a meal image and return normalized nutrition result."""
+    if not settings.ai_food_analysis_enabled:
+        raise HTTPException(
+            status_code=503,
+            detail={"code": "ANALYSIS_DISABLED", "message": "Meal photo analysis is turned off."},
+        )
+
     try:
         image = load_image_from_url(
             image_url=body.image_url,

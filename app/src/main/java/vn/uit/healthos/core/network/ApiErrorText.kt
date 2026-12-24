@@ -57,5 +57,6 @@ private val codeMessages: Map<String, Int> = mapOf(
     "VALIDATION_FAILED" to R.string.error_validation,
     "NOT_FOUND" to R.string.error_not_found,
     "SERVICE_UNAVAILABLE" to R.string.error_server,
+    "MEAL_ANALYSIS_UNAVAILABLE" to R.string.error_meal_analysis_unavailable,
     "UPSTREAM_ERROR" to R.string.error_server,
 )
