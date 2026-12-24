@@ -83,6 +83,8 @@ class AuditEventTypeEnum(str, Enum):
     MEDICATION_REFILL_LOGGED = "medication_refill_logged"
     MEDICATION_IMPORTED_FROM_APPOINTMENT = "medication_imported_from_appointment"
     MEDICATION_SUMMARY_EXPORTED = "medication_summary_exported"
+    # Pre-visit brief — a symptom that calls for care today or sooner; see migration 024.
+    VISIT_BRIEF_TRIAGE_COMPUTED = "visit_brief_triage_computed"
     # Emergency Health Card — token lifecycle + first-from-IP public reads.
     EMERGENCY_TOKEN_CREATED = "emergency_token_created"
     EMERGENCY_TOKEN_REVOKED = "emergency_token_revoked"
