@@ -58,7 +58,7 @@
     <string name="breathing_unmute_haptics_cd">Bật rung dẫn nhịp</string>
     <string name="breathing_repeat_action">Tập thêm 1 phút</string>
     <string name="breathing_remeasure_hr">Đo lại nhịp tim</string>
-    <string name="coach_why_temp">%1$d °C</string>
+    <string name="coach_why_temp">Cảm nhận %1$d °C</string>
     <string name="coach_why_gap">%1$s giờ chưa uống</string>
     <string name="coach_why_event">%1$s lúc %2$s</string>
     <string name="coach_why_kcal">Còn %1$s kcal</string>

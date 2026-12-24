@@ -15,6 +15,9 @@ object CoachMomentSelector {
 
     const val BEDTIME_LEAD_MIN = 45L
     const val HYDRATION_GAP_MIN = 120L
+
+    /** In the heat the reminder comes sooner than [HYDRATION_GAP_MIN], but not right after a drink. */
+    const val HEAT_HYDRATION_GAP_MIN = 45L
     const val PRE_EVENT_MIN_START = 30
     const val PRE_EVENT_MAX_START = 90
     const val MORNING_BRIEF_MIN = 60L
@@ -78,7 +81,11 @@ object CoachMomentSelector {
 
         val behindOnWater = ctx.waterTargetMl > 0 && ctx.waterMl < expectedWaterMl(ctx, span)
         val heat = ctx.apparentTempC
-        if (heat != null && heat >= ClimateCoach.HEAT_THRESHOLD_C && behindOnWater) return CoachMoment.HEAT_HYDRATION
+        if (heat != null && heat >= ClimateCoach.HEAT_THRESHOLD_C && behindOnWater &&
+            minutesSinceWater(ctx, span) >= HEAT_HYDRATION_GAP_MIN
+        ) {
+            return CoachMoment.HEAT_HYDRATION
+        }
         if (behindOnWater && !ctx.serverWaterAhead && minutesSinceWater(ctx, span) >= HYDRATION_GAP_MIN) {
             return CoachMoment.HYDRATION_GAP
         }
@@ -133,7 +140,7 @@ object CoachMomentSelector {
 
     /**
      * The next instant at which the pick can change on its own as time passes (a window opening or closing, the
-     * two-hour water gap, an event getting close). Data changes are handled separately by recomputing. Capped at an
+     * water gaps, an event getting close). Data changes are handled separately by recomputing. Capped at an
      * hour so a missed alarm cannot leave a stale pick for long.
      */
     internal fun nextBoundary(ctx: CoachContext, span: Span): ZonedDateTime {
@@ -143,6 +150,7 @@ object CoachMomentSelector {
         candidates += span.wakeAt.plusMinutes(MORNING_BRIEF_MIN)
         candidates += span.wakeAt.plusMinutes(BREAKFAST_WINDOW_MIN)
         candidates += span.wakeAt.plusMinutes(HYDRATION_GAP_MIN)
+        candidates += span.wakeAt.plusMinutes(HEAT_HYDRATION_GAP_MIN)
         candidates += span.bedtimeAt.minusMinutes(BEDTIME_LEAD_MIN)
         candidates += span.bedtimeAt
         // The next waking span starts at the next wake time.
@@ -159,7 +167,9 @@ object CoachMomentSelector {
             candidates += atTime(date, DINNER_SLOT_FROM, now)
         }
         ctx.lastWaterAtMs?.let {
-            candidates += ZonedDateTime.ofInstant(java.time.Instant.ofEpochMilli(it), now.zone).plusMinutes(HYDRATION_GAP_MIN)
+            val lastWater = ZonedDateTime.ofInstant(java.time.Instant.ofEpochMilli(it), now.zone)
+            candidates += lastWater.plusMinutes(HYDRATION_GAP_MIN)
+            candidates += lastWater.plusMinutes(HEAT_HYDRATION_GAP_MIN)
         }
         if (ctx.waterTargetMl > 0 && ctx.waterMl in 0 until ctx.waterTargetMl) {
             // The even-pace water line rises with time, so "behind on water" can start later without any new data.
