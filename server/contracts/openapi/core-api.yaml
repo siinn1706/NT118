@@ -4712,6 +4712,16 @@ components:
           - system
           title: Sender Kind
           type: string
+        status:
+          default: completed
+          enum:
+          - pending
+          - streaming
+          - completed
+          - stopped
+          - failed
+          title: Status
+          type: string
       required:
       - id
       - conversation_id
@@ -7179,16 +7189,6 @@ components:
           type: integer
       title: SosAlertResult
       type: object
-    SubscriptionPlanCreateBody:
-      properties:
-        billing_period:
-          enum:
-          - free
-          - monthly
-          - yearly
-          title: Billing Period
-          type: string
-        code:
     SosDeliveryReport:
       description: 'What became of the emails of one accepted SOS.
 
@@ -7232,6 +7232,16 @@ components:
       - data
       title: SosDeliveryReportResponse
       type: object
+    SubscriptionPlanCreateBody:
+      properties:
+        billing_period:
+          enum:
+          - free
+          - monthly
+          - yearly
+          title: Billing Period
+          type: string
+        code:
           maxLength: 64
           minLength: 1
           pattern: ^[a-z0-9][a-z0-9_-]*$
@@ -15755,16 +15765,6 @@ paths:
       summary: Email the caller's emergency contacts about an SOS raised on the phone.
       tags:
       - Emergency SOS
-  /v1/friends:
-    get:
-      operationId: list_friends_v1_friends_get
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/FriendListResponse'
-          description: Successful Response
   /v1/emergency/sos/{client_event_id}:
     get:
       operationId: get_sos_delivery_v1_emergency_sos__client_event_id__get
@@ -15808,6 +15808,16 @@ paths:
       summary: Whether the emails of an SOS the caller raised really went out.
       tags:
       - Emergency SOS
+  /v1/friends:
+    get:
+      operationId: list_friends_v1_friends_get
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FriendListResponse'
+          description: Successful Response
         '401':
           content:
             application/json:

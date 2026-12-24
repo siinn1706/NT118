@@ -360,6 +360,7 @@ fun ChatScreen(
                     val speaking = speakingMessageId == msg.id
                     MessageBubble(
                         message = msg,
+                        canRetry = state.retryAvailable && msg.id == state.messages.last().id,
                         isSpeaking = speaking,
                         onToggleSpeak = {
                             if (speaking) {
