@@ -48,7 +48,7 @@ Unit tests cover the logic below; these behaviours still need one pass on the ph
 - [ ] **SOS dispatch:** on a dual-SIM phone with *Ask every time* plus a data-only eSIM, the SMS leaves on the voice SIM; with the data-only eSIM as SMS SIM, a `NO_SERVICE` report triggers one resend on the physical SIM (`SosController` "retrying once" in Logcat). Back or *Thu nhỏ* while sending lands on `MainActivity` with the banner and SMS + email still complete; with App Lock on, the read-only banner shows above the lock overlay.
 - [ ] **Emergency card + shortcut:** open the emergency card, then launch an app shortcut — the card survives (`adb shell dumpsys activity activities`).
 - [ ] **NFC writer:** a student or bank card shows *"không hỗ trợ NDEF"* (`techs=` in Logcat); pulling an NTAG215 away mid-write reports TagLost; the dialog cannot be dismissed while writing.
-- [ ] **Camera PPG:** covering only the main lens turns the round preview evenly red with the torch lighting the finger from its edge; the finger-gate thresholds hold on real sensor data; the lens stops hunting (`CONTROL_AF_MODE_OFF` + `LENS_FOCUS_DISTANCE`); the analyzer stays near 30 fps with Preview bound.
+- [ ] **Camera PPG:** covering only the main lens turns the round preview evenly red with the torch lighting the finger from its edge; the finger-gate thresholds hold on real sensor data; the lens stops hunting (`CONTROL_AF_MODE_OFF` + `LENS_FOCUS_DISTANCE`); in a debug build `adb logcat -s PpgDiag:D` shows red settling at 80–200 with `redSaturated=false`, and the torch stays on if exposure turns `Manual`; the analyzer stays near 30 fps with Preview bound.
 - [ ] **Pill OCR:** real eye-drop boxes and printed prescriptions give `MedLabelParser` usable line structure.
 
 ---
