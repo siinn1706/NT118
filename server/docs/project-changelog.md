@@ -8,6 +8,12 @@
 
 ### Fixed
 
+#### Device Test Fixes (2026-12-24)
+- **SOS email status**: new `GET /v1/emergency/sos/{client_event_id}` reports what happened to the alert emails of the caller's own event; an unknown or foreign event is `404`. `POST /v1/emergency/sos` only means the emails were queued, so the app shows "sending" until this answers, and shows a failure when the mail server refuses them.
+- **Failed AI replies**: `MessageDTO` carries `status` (`pending`, `streaming`, `completed`, `stopped`, `failed`), so clients can hide answer actions on an apology.
+- **Meal photo analysis turned off**: when the AI worker runs without its food models, `/analyze` answers `503 ANALYSIS_DISABLED` and Core answers `503 MEAL_ANALYSIS_UNAVAILABLE` instead of returning an invented dish and calorie count.
+- **OpenAPI schema**: `/openapi.json` is served only with `DEBUG=true`, like `/docs`.
+
 #### Round-3 Tester Fixes (2026-12-20)
 - **Health Connect ingest**: `health_metrics.external_version` is mapped as `BigInteger`, so epoch-millisecond versions from the app are saved instead of failing every step and hydration row with `UPSERT_FAILED`. An ingest response that lists row errors is no longer cached under its Idempotency-Key, so the client's retry is processed again.
 - **Report PDF download**: `GET /v1/reports/export-pdf/{id}/download` now answers `307` to the authenticated `/file` stream for the same export instead of returning a presigned internal MinIO URL. The web BFF route of the same path now redirects to its own `/file` stream instead of proxying the redirect as an empty JSON body.
