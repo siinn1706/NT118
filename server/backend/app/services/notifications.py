@@ -21,6 +21,7 @@ from typing import Optional
 
 from sqlalchemy import and_, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Session
 
 from app.models.core import Notification, NotificationKindEnum, UserPreference
 from app.ws.handlers import manager as ws_manager
@@ -312,6 +313,15 @@ async def get_preferences(
     return _normalized_preferences(appearance.get("notification_preferences"))
 
 
+def wants_category_sync(db: Session, user_id: uuid.UUID, category: str) -> bool:
+    """Whether the user left this kind of notification on. For Celery tasks."""
+    stored = db.execute(
+        select(UserPreference.appearance).where(UserPreference.user_id == user_id)
+    ).scalar_one_or_none()
+    prefs = _normalized_preferences(stored.get("notification_preferences") if isinstance(stored, dict) else None)
+    return prefs["enabled"] and prefs["categories"][category]
+
+
 async def update_preferences(
     db: AsyncSession,
     user_id: uuid.UUID,
@@ -325,7 +335,8 @@ async def update_preferences(
         db.add(row)
         await db.flush()
 
-    appearance = row.appearance if isinstance(row.appearance, dict) else {}
+    # A new dict: SQLAlchemy does not see a change made inside the stored one.
+    appearance = dict(row.appearance) if isinstance(row.appearance, dict) else {}
     current = _normalized_preferences(appearance.get("notification_preferences"))
 
     next_data = dict(current)

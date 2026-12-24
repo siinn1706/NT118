@@ -44,6 +44,7 @@ from app.models.core import (
     User,
     UserProfile,
 )
+from app.services.notification_text import notification_text, recipient_locale_sync
 from app.tasks import celery_app
 
 logger = logging.getLogger(__name__)
@@ -297,9 +298,10 @@ def build_user_export(self, user_id: str, request_id: str) -> dict:
             # Emit an in-app notification — the user clicks it to download.
             notif = Notification(
                 user_id=user_uuid,
-                title="Your data export is ready",
-                body=(
-                    f"Your archive ({len(payload) // 1024} KB) is available for the next 24 hours."
+                **notification_text(
+                    "data_export_ready",
+                    recipient_locale_sync(db, user_uuid),
+                    size_kb=len(payload) // 1024,
                 ),
                 kind=NotificationKindEnum.DATA_EXPORT.value,
                 reference_id=request_uuid,
@@ -310,11 +312,14 @@ def build_user_export(self, user_id: str, request_id: str) -> dict:
             return {"status": "completed", "bytes": len(payload), "request_id": str(request_uuid)}
         except Exception as exc:  # noqa: BLE001
             logger.exception("Data export %s failed", request_uuid)
-            req.status = DataExportStatusEnum.FAILED.value
-            req.error = str(exc)[:500]
-            db.flush()
-            try:
-                self.retry(exc=exc, countdown=60)
-            except self.MaxRetriesExceededError:
-                pass
+            if self.request.retries < self.max_retries:
+                # Leaving the context by exception rolls back, so the row reads
+                # `pending` until the next attempt.
+                raise self.retry(exc=exc, countdown=60)
+            # Out of attempts: return normally so the context commits `failed`.
+            db.rollback()
+            req = db.get(DataExportRequest, request_uuid)
+            if req is not None:
+                req.status = DataExportStatusEnum.FAILED.value
+                req.error = str(exc)[:500]
             return {"status": "failed", "error": str(exc)}

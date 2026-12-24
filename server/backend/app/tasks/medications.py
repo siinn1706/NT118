@@ -31,8 +31,7 @@ import datetime
 import logging
 import uuid
 
-from sqlalchemy import cast, func, select, update
-from sqlalchemy.types import Date
+from sqlalchemy import func, select, update
 
 from app.adapters.database import get_sync_db_context
 from app.models.audit import AuditEventTypeEnum, AuditLog
@@ -45,7 +44,14 @@ from app.models.core import (
     ReminderOccurrenceStatusEnum,
     ReminderRepeatEnum,
 )
-from app.services.notifications import _validate_link
+from app.services.local_day import day_end, day_start, local_today
+from app.services.notification_text import (
+    local_date_text,
+    notification_text,
+    notification_titles,
+    recipient_locale_sync,
+)
+from app.services.notifications import _validate_link, wants_category_sync
 from app.tasks import celery_app
 
 logger = logging.getLogger(__name__)
@@ -139,8 +145,9 @@ def _already_notified_review_today(
             Notification.user_id == user_id,
             Notification.kind == NotificationKindEnum.REMINDER.value,
             Notification.reference_id == plan_id,
-            cast(Notification.created_at, Date) == today_date,
-            Notification.title.like("Review%"),
+            Notification.created_at >= day_start(today_date),
+            Notification.created_at <= day_end(today_date),
+            Notification.title.in_(notification_titles("review_due")),
         )
     )
     return int(db.execute(stmt).scalar_one() or 0) > 0
@@ -161,8 +168,7 @@ def _enqueue_with_audit(
     *,
     user_id: uuid.UUID,
     plan_id: uuid.UUID,
-    title: str,
-    body: str,
+    text: dict[str, str],
     audit_event: AuditEventTypeEnum,
     audit_details: dict,
     audit_created_at: datetime.datetime,
@@ -175,8 +181,7 @@ def _enqueue_with_audit(
     db.add(
         Notification(
             user_id=user_id,
-            title=title,
-            body=body,
+            **text,
             kind=NotificationKindEnum.REMINDER.value,
             reference_id=plan_id,
             link=_safe_link(plan_id),
@@ -198,7 +203,7 @@ def compute_medication_signals() -> dict:
 
     Returns counts for log inspection.
     """
-    today = datetime.date.today()
+    today = local_today()
     fired_refill = 0
     fired_review = 0
     plans_seen = 0
@@ -235,21 +240,17 @@ def compute_medication_signals() -> dict:
                     fire_at = _crossed_threshold(
                         days_remaining, plan.last_refill_alert_threshold
                     )
-                    if fire_at is not None:
-                        title = (
-                            "Refill due soon" if fire_at > 0 else "Refill overdue"
-                        )
-                        body = (
-                            f"{plan.name}: about {days_remaining} day(s) of supply remaining."
-                            if fire_at > 0
-                            else f"{plan.name}: supply exhausted. Refill before your next dose."
-                        )
+                    if fire_at is not None and wants_category_sync(db, plan.user_id, "med"):
                         _enqueue_with_audit(
                             db,
                             user_id=plan.user_id,
                             plan_id=plan.id,
-                            title=title,
-                            body=body,
+                            text=notification_text(
+                                "refill_due" if fire_at > 0 else "refill_overdue",
+                                recipient_locale_sync(db, plan.user_id),
+                                plan=plan.name,
+                                days=days_remaining,
+                            ),
                             audit_event=AuditEventTypeEnum.MEDICATION_REFILL_LOGGED,
                             audit_details={
                                 "plan_id": str(plan.id),
@@ -266,17 +267,19 @@ def compute_medication_signals() -> dict:
             if plan.review_due_at:
                 lead = (plan.review_due_at - today).days
                 if 0 <= lead <= _REVIEW_LEAD_DAYS:
-                    if not _already_notified_review_today(
-                        db, plan.user_id, plan.id, today
-                    ):
+                    if wants_category_sync(
+                        db, plan.user_id, "med"
+                    ) and not _already_notified_review_today(db, plan.user_id, plan.id, today):
+                        locale = recipient_locale_sync(db, plan.user_id)
                         _enqueue_with_audit(
                             db,
                             user_id=plan.user_id,
                             plan_id=plan.id,
-                            title="Review due soon",
-                            body=(
-                                f"It's almost time to review {plan.name} with your doctor "
-                                f"(due {plan.review_due_at.isoformat()})."
+                            text=notification_text(
+                                "review_due",
+                                locale,
+                                plan=plan.name,
+                                date=local_date_text(plan.review_due_at, locale),
                             ),
                             audit_event=AuditEventTypeEnum.MEDICATION_PLAN_UPDATED,
                             audit_details={

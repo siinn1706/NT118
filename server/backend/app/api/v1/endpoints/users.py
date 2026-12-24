@@ -582,16 +582,13 @@ async def soft_delete_account(
 
     # In-app notification with the restore deep-link.
     from app.services import notifications as notif_svc
+    from app.services.notification_text import notification_text, recipient_locale
     from app.models.core import NotificationKindEnum
 
     deletion_notification = await notif_svc.enqueue(
         db=db,
         user_id=user.id,
-        title="Your account is scheduled for deletion",
-        body=(
-            "You can restore your account at any time within the next 30 days "
-            "by signing in and choosing 'Restore account'."
-        ),
+        **notification_text("account_deletion_scheduled", await recipient_locale(db, user.id)),
         kind=NotificationKindEnum.ACCOUNT,
         link="/dashboard/settings",
     )

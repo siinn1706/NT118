@@ -33,6 +33,7 @@ from app.schemas.emergency import (
 from app.services import emergency_profile as emergency_svc
 from app.services import notifications as notif_svc
 from app.services.emergency_profile import TOKEN_SANITY_CAP_READS
+from app.services.notification_text import notification_text, recipient_locale
 from app.services.security_logging import log_security_event
 
 logger = logging.getLogger(__name__)
@@ -60,6 +61,8 @@ async def _enforce_public_rate_limit(redis: Redis, ip_truncated: str) -> None:
             code="RATE_LIMITED",
             message="Too many requests. Please slow down.",
             details={"retry_after_s": retry_after},
+            # The public web proxy forwards this header to whoever scanned the code.
+            headers={"Retry-After": str(retry_after)},
         )
 
 
@@ -159,11 +162,11 @@ async def get_public_emergency_card(
         realtime_notification = await notif_svc.enqueue(
             db=db,
             user_id=token_row.user_id,
-            title="Emergency QR card scanned heavily",
-            body=(
-                f"Your emergency card '{token_row.label}' has been scanned "
-                f"{TOKEN_SANITY_CAP_READS:,}+ times. If this is unexpected, "
-                "review the access log and revoke the card."
+            **notification_text(
+                "emergency_card_scanned_heavily",
+                await recipient_locale(db, token_row.user_id),
+                label=token_row.label,
+                count=TOKEN_SANITY_CAP_READS,
             ),
             kind=NotificationKindEnum.ACCOUNT,
             link="/dashboard/emergency-card",
