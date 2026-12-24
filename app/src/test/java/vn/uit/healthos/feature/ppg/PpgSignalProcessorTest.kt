@@ -6,6 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.PI
+import kotlin.math.exp
 import kotlin.math.sin
 import kotlin.random.Random
 
@@ -386,5 +387,47 @@ class PpgSignalProcessorTest {
         for (i in 0 until 450) goodSnap = good.addSample(fingerSample(i / 30.0, freqHz = 1.2))
         assertEquals(PpgQuality.GOOD, goodSnap?.quality)
         assertEquals(null, goodSnap?.rejectReason)
+    }
+
+    /** Blood-volume wave with a dicrotic bump; [phase] runs 0..1 over one beat. */
+    private fun pulseWave(phase: Double, dicrotic: Double): Double {
+        fun bump(center: Double, width: Double) = (-1..1).sumOf { k ->
+            val d = (phase - center + k) / width
+            exp(-d * d / 2.0)
+        }
+        return bump(0.22, 0.085) + dicrotic * bump(0.52, 0.11)
+    }
+
+    @Test
+    fun slowPulseWithAStrongDicroticWaveIsCountedOncePerBeat() {
+        for (heartRate in listOf(45, 50, 55, 60, 70, 90, 120)) {
+            for (dicrotic in listOf(0.2, 0.35, 0.5)) {
+                val processor = PpgSignalProcessor()
+                var last: PpgAnalysisSnapshot? = null
+                for (i in 0 until 450) {
+                    val tSec = i / 30.0
+                    // More blood absorbs more light, so red falls with each beat.
+                    val value = 195.0 - 2.0 * pulseWave((tSec * heartRate / 60.0) % 1.0, dicrotic)
+                    last = processor.addSample(PpgSample((tSec * 1_000.0).toLong(), value, spatialStdDev = 6.0))
+                }
+                val label = "$heartRate BPM, dicrotic $dicrotic: ${last?.rejectReason}"
+                assertEquals(label, PpgQuality.GOOD, last?.quality)
+                assertTrue("$label got ${last?.bpm}", last!!.bpm!! in heartRate - 2..heartRate + 2)
+            }
+        }
+    }
+
+    @Test
+    fun noiseWithoutAPulseNeverCompletesAMeasurement() {
+        repeat(20) { seed ->
+            val rng = Random(seed)
+            val session = PpgMeasurementSession()
+            for (i in 0 until 1_100) {
+                val value = 195.0 + rng.nextDouble(-3.0, 3.0)
+                val outcome = session.onSample(PpgSample((i * 1_000L) / 30, value, spatialStdDev = 6.0))
+                assertTrue("seed $seed produced $outcome", outcome !is PpgFrameOutcome.Completed)
+                if (outcome is PpgFrameOutcome.TimedOut) break
+            }
+        }
     }
 }

@@ -108,4 +108,43 @@ class PpgViewModelTest {
 
         assertEquals(listOf(0L to PpgQuality.NO_FINGER, frameMs.toLong() to PpgQuality.COLLECTING), seen)
     }
+
+    /** Good 75 BPM signal with one sharp twitch at [twitchMs]. */
+    private fun twitchSample(tMs: Double, twitchMs: Double): PpgSample {
+        val twitch = if (tMs in twitchMs..twitchMs + 350.0) 40.0 * sin(PI * (tMs - twitchMs) / 350.0) else 0.0
+        return PpgSample(tMs.toLong(), 195.0 + 2.0 * sin(2.0 * PI * 1.25 * tMs / 1_000.0) + twitch, spatialStdDev = 6.0)
+    }
+
+    @Test
+    fun oneTwitchOnlyCostsTheSecondsAroundIt() {
+        for (twitchMs in listOf(3_000.0, 10_000.0, 16_000.0, 19_000.0)) {
+            val (outcome, atMs) = runUntilTerminal(PpgMeasurementSession(), 0.0, 60_000.0) { twitchSample(it, twitchMs) }
+                ?: error("never ended")
+            val completed = outcome as? PpgFrameOutcome.Completed ?: error("twitch at $twitchMs: $outcome")
+            assertTrue("bpm ${completed.bpm}", completed.bpm in 73..77)
+            assertTrue("twitch at $twitchMs finished at $atMs", atMs <= 32_000.0)
+        }
+    }
+
+    @Test
+    fun enoughGoodSignalIsAcceptedWhenTimeRunsOut() {
+        // 13 s of pulse, then a finger pressed so hard that the pulse is gone.
+        val (outcome, atMs) = runUntilTerminal(PpgMeasurementSession(), 0.0, 60_000.0) { tMs ->
+            if (tMs < 13_000.0) fingerSample(tMs) else PpgSample(tMs.toLong(), 195.0, spatialStdDev = 6.0)
+        } ?: error("never ended")
+        val completed = outcome as? PpgFrameOutcome.Completed ?: error("got $outcome")
+        assertTrue("finished at $atMs", atMs in 34_900.0..35_100.0)
+        assertTrue("bpm ${completed.bpm}", completed.bpm in 70..74)
+    }
+
+    @Test
+    fun framesWithMovingExposureNeverCountAsSignal() {
+        val session = PpgMeasurementSession()
+        for (i in 0 until 90) {
+            val outcome = session.onSample(fingerSample(i * frameMs).copy(adjustingExposure = true))
+            val progress = outcome as PpgFrameOutcome.Progress
+            assertEquals(PpgRejectReason.ADJUSTING_EXPOSURE, progress.snapshot.rejectReason)
+            assertEquals(0f, progress.measuredSeconds)
+        }
+    }
 }
