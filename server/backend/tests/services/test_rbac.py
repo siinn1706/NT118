@@ -49,6 +49,7 @@ async def pg_db():
     # Cleanup after session closes to avoid nested-session conflicts.
     if created_user_ids:
         async with AsyncSessionLocal() as cleanup:
+            await cleanup.execute(delete(UserRole).where(UserRole.user_id.in_(created_user_ids)))
             await cleanup.execute(delete(User).where(User.id.in_(created_user_ids)))
             await cleanup.commit()
     await engine.dispose()
