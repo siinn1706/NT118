@@ -31,6 +31,7 @@ import java.time.Period
 import javax.inject.Inject
 import vn.uit.healthos.core.network.toUiText
 import vn.uit.healthos.core.ui.UiText
+import vn.uit.healthos.core.ui.normalizeDecimalInput
 import vn.uit.healthos.feature.profile.EmergencyContactInput
 import vn.uit.healthos.feature.profile.toContactsOrNull
 
@@ -359,24 +360,6 @@ class OnboardingViewModel @Inject constructor(
 
 internal const val MIN_TARGET_WEIGHT_KG = 30.0
 internal const val MAX_TARGET_WEIGHT_KG = 200.0
-
-/**
- * Normalizes locale decimal input: converts `,` to `.`, drops non-digits, and keeps at most one decimal point.
- */
-internal fun normalizeDecimalInput(raw: String): String {
-    val sb = StringBuilder(raw.length)
-    var seenDot = false
-    for (c in raw) {
-        when {
-            c.isDigit() -> sb.append(c)
-            (c == '.' || c == ',') && !seenDot -> {
-                seenDot = true
-                sb.append('.')
-            }
-        }
-    }
-    return sb.toString()
-}
 
 /** Formats a weight/height value cleanly without a trailing `.0` when it is an exact integer. */
 internal fun formatDecimalWeight(value: Double): String =
