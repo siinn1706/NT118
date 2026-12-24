@@ -5,6 +5,11 @@
     <string name="meals_error_analysis_failed">Không nhận diện được món ăn trong ảnh. Bạn có thể chụp lại hoặc nhập thủ công.</string>
     <string name="meals_error_analysis_timeout">Hết thời gian phân tích (60 giây). Bạn có thể nhập thủ công.</string>
     <string name="meals_error_name_required">Vui lòng nhập tên món ăn.</string>
+    <string name="meals_error_name_too_long">Tên món ăn dài tối đa 100 ký tự.</string>
+    <string name="meals_error_calories_required">Vui lòng nhập năng lượng (kcal) của bữa ăn.</string>
+    <string name="meals_error_calories_too_high">Năng lượng của một bữa ăn tối đa 10000 kcal.</string>
+    <string name="meals_error_item_too_large">Mỗi nguyên liệu tối đa 5000 g và 10000 kcal.</string>
+    <string name="meals_error_notes_too_long">Ghi chú dài tối đa 500 ký tự.</string>
     <string name="meals_info_saved_offline">Đã lưu ngoại tuyến, sẽ tự đồng bộ khi có mạng.</string>
     <string name="meals_macro_protein">Đạm: %1$dg</string>
     <string name="meals_macro_carbs">Tinh bột: %1$dg</string>
