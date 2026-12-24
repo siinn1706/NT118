@@ -6,11 +6,20 @@
  *   2. Critical nudges present → red header + listed nudges.
  *   3. Recommended-only → amber header + listed nudges.
  */
+import type * as React from "react";
 import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 
 import { MissingDataBanner } from "@/components/dashboard/emergency-card/MissingDataBanner";
 import type { CompletenessNudge } from "@/lib/emergency-card-types";
+
+vi.mock("@/navigation", () => ({
+  Link: ({ children, href, ...props }: React.ComponentProps<"a">) => (
+    <a href={href} {...props}>
+      {children}
+    </a>
+  ),
+}));
 
 vi.mock("next-intl", () => ({
   useLocale: () => "en",
@@ -71,7 +80,7 @@ describe("MissingDataBanner", () => {
     ).toBeInTheDocument();
   });
 
-  it("renders nudge fix links with locale prefix", () => {
+  it("links each nudge to the screen that fixes it", () => {
     const nudges: CompletenessNudge[] = [
       {
         field: "blood_type",
@@ -83,7 +92,7 @@ describe("MissingDataBanner", () => {
     render(<MissingDataBanner nudges={nudges} completenessScore={50} />);
     const link = screen.getByRole("link");
     expect(link.getAttribute("href")).toBe(
-      "/en/dashboard/profile?focus=blood_type"
+      "/dashboard/profile?focus=blood_type"
     );
   });
 });

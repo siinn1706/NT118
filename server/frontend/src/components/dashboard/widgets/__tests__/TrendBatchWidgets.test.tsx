@@ -1,3 +1,4 @@
+import type * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
@@ -5,6 +6,14 @@ import { IntlWrapper } from "@/__tests__/test-utils";
 import { RealtimeAnomalyWidget } from "@/components/dashboard/widgets/RealtimeAnomalyWidget";
 import { TrendSummaryWidget } from "@/components/dashboard/widgets/TrendSummaryWidget";
 import { fetchTrendAnalysisBatch } from "@/lib/reports-trends-client";
+
+vi.mock("@/navigation", () => ({
+  Link: ({ children, href, ...props }: React.ComponentProps<"a">) => (
+    <a href={href} {...props}>
+      {children}
+    </a>
+  ),
+}));
 
 vi.mock("@/hooks/useHealthAlerts", () => ({
   useHealthAlerts: () => ({

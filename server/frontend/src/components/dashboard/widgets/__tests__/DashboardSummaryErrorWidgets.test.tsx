@@ -1,3 +1,4 @@
+import type * as React from "react";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -34,6 +35,14 @@ import { GoalProgressWidget } from "@/components/dashboard/widgets/GoalProgressW
 import { KpiRingWidget } from "@/components/dashboard/widgets/KpiRingWidget";
 import type { DashboardSummary } from "@/lib/dashboard-data";
 import type { DataSlice } from "@/types/data-slice";
+
+vi.mock("@/navigation", () => ({
+  Link: ({ children, href, ...props }: React.ComponentProps<"a">) => (
+    <a href={href} {...props}>
+      {children}
+    </a>
+  ),
+}));
 
 const failedSummary: DataSlice<DashboardSummary> = {
   status: "recoverable_error",

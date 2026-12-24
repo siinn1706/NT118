@@ -26,9 +26,8 @@ describe("DensityToggle", () => {
     expect(onChange).toHaveBeenCalledWith("comfortable");
   });
 
-  it("has role=group with aria-label", () => {
-    const { container } = render(<DensityToggle value="compact" onChange={vi.fn()} />);
-    const group = container.querySelector('[role="group"]');
-    expect(group?.getAttribute("aria-label")).toBe("Row density");
+  it("is a group with an accessible name", () => {
+    render(<DensityToggle value="compact" onChange={vi.fn()} />);
+    expect(screen.getByRole("group", { name: "Row density" })).toBeTruthy();
   });
 });

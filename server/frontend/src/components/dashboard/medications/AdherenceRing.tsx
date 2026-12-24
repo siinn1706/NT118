@@ -79,7 +79,7 @@ export function AdherenceRing({
         )}
       </svg>
       <span className="absolute text-xs font-semibold text-foreground" aria-hidden="true">
-        {empty ? "-" : `${percent}%`}
+        {empty ? "—" : `${percent}%`}
       </span>
     </div>
   );

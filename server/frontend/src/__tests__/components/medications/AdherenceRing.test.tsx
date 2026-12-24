@@ -3,7 +3,7 @@ import { render, screen } from "@testing-library/react";
 import { AdherenceRing } from "@/components/dashboard/medications/AdherenceRing";
 import { IntlWrapper } from "@/__tests__/test-utils";
 
-// Wrap every render in the IntlWrapper so the new `next-intl` aria-label keys
+// Wrap every render in the IntlWrapper so the new `next-intl` screen-reader label keys
 // resolve. `IntlWrapper` ships the `vi` locale by default — assertions match
 // the Vietnamese strings in `messages/vi.json::dashboard.medications.detail.adherence`.
 
@@ -11,9 +11,7 @@ describe("AdherenceRing", () => {
   it("renders an em-dash when there's no data", () => {
     render(<AdherenceRing adherence={null} />, { wrapper: IntlWrapper });
     expect(screen.getByText("—")).toBeInTheDocument();
-    expect(screen.getByRole("img").getAttribute("aria-label")).toMatch(
-      /chưa có dữ liệu/i,
-    );
+    expect(screen.getByText(/chưa có dữ liệu/i)).toBeInTheDocument();
   });
 
   it("renders an em-dash when scheduled is zero", () => {
@@ -53,9 +51,7 @@ describe("AdherenceRing", () => {
     );
     expect(screen.getByText("50%")).toBeInTheDocument();
     // Vietnamese template: "Tuân thủ: {percent}% — đã uống {taken} trong {scheduled}"
-    expect(screen.getByRole("img").getAttribute("aria-label")).toMatch(
-      /50%.*5.*10/,
-    );
+    expect(screen.getByText(/50%.*5.*10/)).toBeInTheDocument();
   });
 
   it("clamps percent into 0..100", () => {

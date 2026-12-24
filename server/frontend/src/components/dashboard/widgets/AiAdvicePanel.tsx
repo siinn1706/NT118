@@ -38,7 +38,6 @@ export function AiAdvicePanel({ compact = false }: { compact?: boolean }) {
   const [state, setState] = useState<AdviceState>({ status: "loading" });
 
   const loadAdvice = useCallback((signal?: AbortSignal) => {
-    setState({ status: "loading" });
     fetchDashboardAiAdvice({ locale, surface: "web", signal })
       .then((advice) => setState({ status: "ready", advice }))
       .catch((error) => {
@@ -98,7 +97,10 @@ export function AiAdvicePanel({ compact = false }: { compact?: boolean }) {
         </div>
         <button
           type="button"
-          onClick={() => loadAdvice()}
+          onClick={() => {
+            setState({ status: "loading" });
+            loadAdvice();
+          }}
           className="inline-flex items-center gap-1 text-[10px] font-semibold text-primary hover:underline"
         >
           <RefreshCw className="size-3" aria-hidden />

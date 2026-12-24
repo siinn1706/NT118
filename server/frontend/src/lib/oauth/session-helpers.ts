@@ -26,6 +26,7 @@ export async function getVerifiedUserIdFromSession(req: NextRequest): Promise<st
   if (!token) return null;
   try {
     const res = await fetchWithTimeout(
+      // no-direct-core-ok: server-only helper, reads the httpOnly session cookie from the request
       `${CORE_API_URL}/v1/auth/me`,
       {
         method: "GET",
