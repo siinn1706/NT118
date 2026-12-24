@@ -1,5 +1,6 @@
 package vn.uit.healthos.feature.home
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.ui.geometry.Offset
 import vn.uit.healthos.core.designsystem.component.GlassMorphPopover
 import vn.uit.healthos.core.designsystem.motion.GlassMorphAnchor
@@ -288,6 +289,8 @@ fun HomeScreen(
                 if (setupItems.isNotEmpty()) SetupCard(items = setupItems)
 
                 if (state.editingLayout) {
+                    // Home is the first screen, so an unhandled Back here would close the app mid-edit.
+                    BackHandler { actions.onEditLayout(false) }
                     LayoutEditor(
                         layout = state.layout,
                         onToggle = actions.onToggleTile,

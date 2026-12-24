@@ -483,7 +483,8 @@ class LocalClinicalPdfRenderer @Inject constructor(
         canvas.drawText("HEALTHOS · TÓM TẮT LÂM SÀNG", MARGIN_H, y + 10f, brandPaint)
         canvas.drawText("Ngày xuất: ${model.generatedDateLabel}", PAGE_WIDTH - MARGIN_H, y + 10f, metaRightPaint)
 
-        y += 28f
+        // Leaves room for stacked accents such as "Ắ", which rise above the capital letters.
+        y += 32f
         canvas.drawText("BÁO CÁO TÓM TẮT SỨC KHỎE", MARGIN_H, y, titlePaint)
 
         // Compact pill on the right indicating local offline synthesis
