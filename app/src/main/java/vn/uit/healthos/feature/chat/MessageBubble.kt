@@ -64,6 +64,7 @@ data class ChatMessageUi(
 @Composable
 fun MessageBubble(
     message: ChatMessageUi,
+    canRetry: Boolean,
     isSpeaking: Boolean,
     onToggleSpeak: () -> Unit,
     onCreateReminder: () -> Unit,
@@ -146,7 +147,9 @@ fun MessageBubble(
                 )
                 if (message.isError) {
                     Text(
-                        text = stringResource(R.string.chat_reply_failed_label),
+                        text = stringResource(
+                            if (canRetry) R.string.chat_reply_failed_label else R.string.chat_reply_failed_label_no_retry,
+                        ),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.error,
                         modifier = Modifier.padding(top = 4.dp),

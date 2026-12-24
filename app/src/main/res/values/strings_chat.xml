@@ -2,6 +2,7 @@
 <resources>
     <string name="chat_stream_failed">Phản hồi của Trợ lý AI bị gián đoạn.</string>
     <string name="chat_reply_failed">Không nhận được phản hồi từ Trợ lý AI.</string>
+    <string name="chat_reply_failed_label_no_retry">Chưa hoàn tất</string>
     <string name="chat_reply_failed_label">Chưa hoàn tất · Bấm Thử lại bên dưới</string>
     <string name="chat_attachment_unreadable">Không đọc được ảnh đính kèm.</string>
     <string name="chat_reminder_created">Đã tạo nhắc nhở lúc %1$s.</string>
