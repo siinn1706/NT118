@@ -1,9 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { EChartWrapper } from "@/components/charts/EChartWrapper";
+import { getUnitLabel } from "@/lib/format-utils";
+import { measured, metricName } from "@/lib/health-display";
 import type { TrendAnalysis } from "@/types/api";
 import type { EChartsOption } from "echarts-for-react";
 
@@ -21,13 +23,17 @@ interface MetricComparePanelProps {
 
 export function MetricComparePanel({ primary, comparisons }: MetricComparePanelProps) {
   const t = useTranslations("trends");
+  const tAll = useTranslations();
+  const locale = useLocale();
   const [compareId, setCompareId] = useState<string>(comparisons[0]?.metric ?? "");
 
-  const secondary = comparisons.find((c) => c.metric === compareId);
+  // The list changes with the page's main metric, so the earlier choice can be gone.
+  const secondary = comparisons.find((c) => c.metric === compareId) ?? comparisons[0];
+  const secondaryByDate = new Map(secondary?.data_points.map((p) => [p.date, p.value]));
 
   const dates = primary.data_points.map((p) => p.date);
-  const primaryVals  = primary.data_points.map((p) => p.value);
-  const secondaryVals = secondary?.data_points.map((p) => p.value) ?? [];
+  const primaryVals  = primary.data_points.map((p) => measured(p.value));
+  const secondaryVals = dates.map((date) => measured(secondaryByDate.get(date)));
 
   const option: EChartsOption = {
     backgroundColor: "transparent",
@@ -37,7 +43,7 @@ export function MetricComparePanel({ primary, comparisons }: MetricComparePanelP
       top: 0, right: 0, itemWidth: 12, itemHeight: 8,
       textStyle: { color: "#94a3b8", fontSize: 11 },
     },
-    grid: { top: 36, left: 52, right: 52, bottom: 28, containLabel: false },
+    grid: { top: 52, left: 52, right: 52, bottom: 28, containLabel: false },
     xAxis: {
       type: "category", data: dates,
       axisLine: { lineStyle: { color: COLORS.axis } },
@@ -45,13 +51,12 @@ export function MetricComparePanel({ primary, comparisons }: MetricComparePanelP
       axisLabel: {
         color: "#64748b", fontSize: 10,
         interval: Math.floor(dates.length / 6),
-        formatter: (val: string) => { const d = new Date(val); return `${d.getDate()}/${d.getMonth()+1}`; },
       },
       splitLine: { show: false },
     },
     yAxis: [
       {
-        type: "value", name: primary.unit,
+        type: "value", name: getUnitLabel(primary.unit, locale),
         nameTextStyle: { color: COLORS.left, fontSize: 10 },
         axisLine: { show: true, lineStyle: { color: COLORS.left } },
         axisTick: { show: false },
@@ -59,7 +64,7 @@ export function MetricComparePanel({ primary, comparisons }: MetricComparePanelP
         axisLabel: { color: "#64748b", fontSize: 10 },
       },
       {
-        type: "value", name: secondary?.unit ?? "",
+        type: "value", name: secondary ? getUnitLabel(secondary.unit, locale) : "",
         nameTextStyle: { color: COLORS.right, fontSize: 10 },
         axisLine: { show: true, lineStyle: { color: COLORS.right } },
         axisTick: { show: false },
@@ -69,12 +74,14 @@ export function MetricComparePanel({ primary, comparisons }: MetricComparePanelP
     ],
     series: [
       {
-        name: primary.metric_label,
+        name: metricName(tAll, primary.metric),
         type: "line",
         yAxisIndex: 0,
         data: primaryVals,
         smooth: true,
-        showSymbol: false,
+        connectNulls: true,
+        showSymbol: primaryVals.filter((v) => v !== null).length < 2,
+        itemStyle: { color: COLORS.left },
         lineStyle: { color: COLORS.left, width: 2.5 },
         areaStyle: {
           color: { type: "linear", x: 0, y: 0, x2: 0, y2: 1,
@@ -87,12 +94,14 @@ export function MetricComparePanel({ primary, comparisons }: MetricComparePanelP
       },
       ...(secondary
         ? [{
-            name: secondary.metric_label,
+            name: metricName(tAll, secondary.metric),
             type: "line" as const,
             yAxisIndex: 1,
             data: secondaryVals,
             smooth: true,
-            showSymbol: false,
+            connectNulls: true,
+            showSymbol: secondaryVals.filter((v) => v !== null).length < 2,
+            itemStyle: { color: COLORS.right },
             lineStyle: { color: COLORS.right, width: 2 },
             areaStyle: {
               color: { type: "linear" as const, x: 0, y: 0, x2: 0, y2: 1,
@@ -113,14 +122,14 @@ export function MetricComparePanel({ primary, comparisons }: MetricComparePanelP
     <div className="rounded-xl border border-border bg-card p-4 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-semibold text-foreground">{t("compare")}</h3>
-        <Select value={compareId} onValueChange={setCompareId}>
+        <Select value={secondary.metric} onValueChange={setCompareId}>
           <SelectTrigger className="h-7 w-44 text-xs">
             <SelectValue placeholder={t("compareMetric")} />
           </SelectTrigger>
           <SelectContent>
             {comparisons.map((c) => (
               <SelectItem key={c.metric} value={c.metric} className="text-xs">
-                {c.metric_label}
+                {metricName(tAll, c.metric)}
               </SelectItem>
             ))}
           </SelectContent>

@@ -1,13 +1,14 @@
 "use client";
 
-import { useState, useTransition, useEffect } from "react";
+import { useState, useTransition, useEffect, useRef } from "react";
 import { useTranslations, useLocale } from "next-intl";
 
-import { getUnitLabel } from "@/lib/format-utils";
+import { formatNumber, getUnitLabel } from "@/lib/format-utils";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TimeRangeSelector } from "@/components/charts/TimeRangeSelector";
 import { KpiDonutChart } from "@/components/charts/KpiDonutChart";
 import type { ReportPeriod } from "@/types/api";
+import { lastDays } from "@/lib/local-day";
 
 /**
  * Reports hub KPI strip.
@@ -25,23 +26,24 @@ interface KpiData {
   weight:    { avg: number | null; target: number };
 }
 
-async function fetchAggregatedKpi(metric: string, period: ReportPeriod) {
-  const days = period === "7d" ? 7 : period === "30d" ? 30 : 90;
+interface DayRange {
+  from: string;
+  to: string;
+}
+
+function rangeOf(period: ReportPeriod): DayRange {
+  const dates = lastDays(period === "7d" ? 7 : period === "30d" ? 30 : 90);
+  return { from: dates[0], to: dates[dates.length - 1] };
+}
+
+async function fetchAggregatedKpi(metric: string, range: DayRange) {
   const res = await fetch(
-    `/api/v1/analytics/aggregated?metric_type=${metric}&period=daily&date_from=${getDateFrom(days)}&date_to=${getDateTo()}`,
+    `/api/v1/analytics/aggregated?metric_type=${metric}&period=daily&date_from=${range.from}&date_to=${range.to}`,
     { credentials: "include" },
   );
   if (!res.ok) return null;
   const json = await res.json().catch(() => null);
   return json?.data ?? [];
-}
-
-function getDateFrom(days: number): string {
-  return new Date(Date.now() - (days - 1) * 86400000).toISOString().slice(0, 10);
-}
-
-function getDateTo(): string {
-  return new Date().toISOString().slice(0, 10);
 }
 
 function KpiCard({
@@ -51,6 +53,7 @@ function KpiCard({
   target,
   color,
   emptyLabel,
+  locale,
 }: {
   label: string;
   value: number | null;
@@ -58,6 +61,7 @@ function KpiCard({
   target: number;
   color: string;
   emptyLabel: string;
+  locale: string;
 }) {
   const hasValue = typeof value === "number" && Number.isFinite(value);
   return (
@@ -77,7 +81,7 @@ function KpiCard({
         <p className="text-sm font-semibold text-foreground">
           {hasValue ? (
             <>
-              {(value as number).toFixed(0)}{" "}
+              {formatNumber(value as number, locale, { maximumFractionDigits: 0 })}{" "}
               <span className="text-xs font-normal text-muted-foreground">{unit}</span>
             </>
           ) : (
@@ -97,7 +101,9 @@ interface KpiOverviewProps {
 export function KpiOverview({ initialPeriod = "7d" }: KpiOverviewProps) {
   const t = useTranslations("dashboard.reports");
   const locale = useLocale();
-  const [period, setPeriod] = useState<ReportPeriod>(initialPeriod);
+  const [period, setPeriod] = useState<ReportPeriod | "custom">(initialPeriod);
+  const [customRange, setCustomRange] = useState<DayRange | null>(null);
+  const latestRequest = useRef(0);
   const [kpiData, setKpiData] = useState<KpiData | null>(null);
   const [isPending, startTransition] = useTransition();
 
@@ -108,13 +114,14 @@ export function KpiOverview({ initialPeriod = "7d" }: KpiOverviewProps) {
     { key: "weight"    as const, label: t("weightAvg"),    unit: "kg",                           target: 70,   color: "#16A34A" },
   ] as const;
 
-  const loadKpis = (p: ReportPeriod) => {
+  const loadKpis = (range: DayRange) => {
+    const request = ++latestRequest.current;
     startTransition(async () => {
       const [hrData, stepsData, sleepData, weightData] = await Promise.all([
-        fetchAggregatedKpi("heart_rate", p),
-        fetchAggregatedKpi("steps", p),
-        fetchAggregatedKpi("sleep_minutes", p),
-        fetchAggregatedKpi("weight_kg", p),
+        fetchAggregatedKpi("heart_rate", range),
+        fetchAggregatedKpi("steps", range),
+        fetchAggregatedKpi("sleep_minutes", range),
+        fetchAggregatedKpi("weight_kg", range),
       ]);
 
       // Returns `null` when the upstream window has no readings — this keeps
@@ -133,6 +140,8 @@ export function KpiOverview({ initialPeriod = "7d" }: KpiOverviewProps) {
       const sleepAvg = sleepRaw === null ? null : sleepRaw / 60;
       const weightAvg = avg(Array.isArray(weightData) ? weightData : []);
 
+      // A slower answer for the period picked before must not replace this one.
+      if (request !== latestRequest.current) return;
       setKpiData({
         heartRate: { avg: hrAvg, target: 80 },
         steps:     { avg: stepsAvg, target: 8000 },
@@ -145,20 +154,31 @@ export function KpiOverview({ initialPeriod = "7d" }: KpiOverviewProps) {
   // Initial load — must run inside `useEffect` so we don't kick off the
   // transition during render (which would warn in React 19 strict mode).
   useEffect(() => {
-    loadKpis(initialPeriod);
+    loadKpis(rangeOf(initialPeriod));
   }, [initialPeriod]);
 
-  const handlePeriodChange = (newPeriod: ReportPeriod | "custom") => {
-    if (newPeriod === "custom") return;
+  const handlePeriodChange = (newPeriod: ReportPeriod) => {
     setPeriod(newPeriod);
-    loadKpis(newPeriod);
+    loadKpis(rangeOf(newPeriod));
+  };
+
+  const handleCustomRange = (from: string, to: string) => {
+    setPeriod("custom");
+    setCustomRange({ from, to });
+    loadKpis({ from, to });
   };
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
         <h2 className="text-sm font-semibold text-foreground">{t("kpiOverview")}</h2>
-        <TimeRangeSelector value={period} onChange={handlePeriodChange} />
+        <TimeRangeSelector
+          value={period}
+          dateFrom={customRange?.from}
+          dateTo={customRange?.to}
+          onChange={handlePeriodChange}
+          onCustomRange={handleCustomRange}
+        />
       </div>
       {isPending && !kpiData ? (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
@@ -177,6 +197,7 @@ export function KpiOverview({ initialPeriod = "7d" }: KpiOverviewProps) {
               target={cfg.target}
               color={cfg.color}
               emptyLabel={t("noData")}
+              locale={locale}
             />
           ))}
         </div>

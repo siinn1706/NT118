@@ -220,40 +220,28 @@ export function AddHealthMetricForm() {
           {t("bloodPressure")}
         </Label>
         <div className="grid grid-cols-2 gap-3">
-          <div className="relative">
-            <Input
-              id="metric-systolic"
-              type="number"
-              inputMode="decimal"
-              step="any"
-              value={values.systolic}
-              onChange={(e) => setField("systolic", e.target.value)}
-              placeholder={t("systolic")}
-              disabled={saving}
-              className="pr-14"
-              aria-label={t("systolic")}
-            />
-            <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground pointer-events-none">
-              mmHg
-            </span>
-          </div>
-          <div className="relative">
-            <Input
-              id="metric-diastolic"
-              type="number"
-              inputMode="decimal"
-              step="any"
-              value={values.diastolic}
-              onChange={(e) => setField("diastolic", e.target.value)}
-              placeholder={t("diastolic")}
-              disabled={saving}
-              className="pr-14"
-              aria-label={t("diastolic")}
-            />
-            <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground pointer-events-none">
-              mmHg
-            </span>
-          </div>
+          {(["systolic", "diastolic"] as const).map((side) => (
+            <div key={side} className="space-y-1">
+              <Label htmlFor={`metric-${side}`} className="text-xs font-normal text-muted-foreground">
+                {t(side)}
+              </Label>
+              <div className="relative">
+                <Input
+                  id={`metric-${side}`}
+                  type="number"
+                  inputMode="decimal"
+                  step="any"
+                  value={values[side]}
+                  onChange={(e) => setField(side, e.target.value)}
+                  disabled={saving}
+                  className="pr-14"
+                />
+                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground pointer-events-none">
+                  mmHg
+                </span>
+              </div>
+            </div>
+          ))}
         </div>
       </div>
 

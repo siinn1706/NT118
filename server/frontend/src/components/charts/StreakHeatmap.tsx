@@ -40,8 +40,9 @@ export function StreakHeatmap({ entries, height = 120 }: StreakHeatmapProps) {
       },
     },
     grid: { top: 0, left: 2, right: 2, bottom: 0, containLabel: true },
-    xAxis: { type: "category", data: ["T2", "T3", "T4", "T5", "T6", "T7", "CN"], show: false },
-    yAxis: { type: "category", data: Array.from({ length: 8 }, (_, i) => `Tuần ${8 - i}`), show: false },
+    // One column per week, oldest on the left, and one row per day of it.
+    xAxis: { type: "category", data: weeks.map((_, week) => String(week)), show: false },
+    yAxis: { type: "category", data: Array.from({ length: 7 }, (_, day) => String(day)), inverse: true, show: false },
     visualMap: {
       show: false,
       min: 0,

@@ -2,7 +2,7 @@ import { getTranslations, getLocale } from "next-intl/server";
 import { TrendingUp, TrendingDown, Minus } from "lucide-react";
 import type { SectionStats } from "@/types/api";
 import { trendColor } from "@/lib/report-utils";
-import { getLocaleTag } from "@/lib/format-utils";
+import { formatMeasure, getUnitLabel } from "@/lib/format-utils";
 
 interface KeyStatsRowProps {
   stats: SectionStats;
@@ -13,9 +13,11 @@ interface KeyStatsRowProps {
    * matches the change direction instead of the success/decline label.
    */
   higherIsBetter?: boolean;
+  /** False when the period holds no reading: the API then sends zeros. */
+  hasReadings?: boolean;
 }
 
-export async function KeyStatsRow({ stats, higherIsBetter = true }: KeyStatsRowProps) {
+export async function KeyStatsRow({ stats, higherIsBetter = true, hasReadings = true }: KeyStatsRowProps) {
   const [t, locale] = await Promise.all([
     getTranslations("reports.stats"),
     getLocale(),
@@ -52,7 +54,7 @@ export async function KeyStatsRow({ stats, higherIsBetter = true }: KeyStatsRowP
   return (
     <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
       {items.map(({ label, value, highlight }) => {
-        const hasValue = typeof value === "number" && Number.isFinite(value);
+        const hasValue = hasReadings && typeof value === "number" && Number.isFinite(value);
         return (
           <div
             key={label}
@@ -60,9 +62,9 @@ export async function KeyStatsRow({ stats, higherIsBetter = true }: KeyStatsRowP
           >
             <p className="text-[11px] text-muted-foreground font-medium">{label}</p>
             <p className={`text-2xl font-bold tabular-nums mt-1 ${highlight ? "text-foreground" : "text-muted-foreground"}`}>
-              {hasValue ? (value as number).toLocaleString(getLocaleTag(locale)) : "--"}
+              {hasValue ? formatMeasure(value as number, stats.unit, locale) : "--"}
               {hasValue && (
-                <span className="text-xs font-normal text-muted-foreground ml-1">{stats.unit}</span>
+                <span className="text-xs font-normal text-muted-foreground ml-1">{getUnitLabel(stats.unit, locale)}</span>
               )}
             </p>
           </div>
@@ -72,7 +74,7 @@ export async function KeyStatsRow({ stats, higherIsBetter = true }: KeyStatsRowP
       {/* Trend card — only render when we actually have a delta to report. */}
       <div className="rounded-xl border border-border bg-card p-4">
         <p className="text-[11px] text-muted-foreground font-medium">{t("trend")}</p>
-        {typeof stats.change_percent === "number" && Number.isFinite(stats.change_percent) ? (
+        {hasReadings && typeof stats.change_percent === "number" && Number.isFinite(stats.change_percent) ? (
           <div className={`flex items-center gap-1 mt-1 ${trendCls}`}>
             <TrendIcon className="size-5" aria-hidden />
             <span className="text-lg font-bold tabular-nums">

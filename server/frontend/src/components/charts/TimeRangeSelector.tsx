@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import {
   Popover,
@@ -9,25 +9,17 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { CalendarIcon } from "lucide-react";
+import { axisDay } from "@/lib/format-utils";
+import { deviceToday, isDayRange } from "@/lib/local-day";
 import type { ReportPeriod } from "@/types/api";
-
-function formatDate(d: Date): string {
-  const dd = String(d.getDate()).padStart(2, "0");
-  const mm = String(d.getMonth() + 1).padStart(2, "0");
-  const yyyy = d.getFullYear();
-  return `${yyyy}-${mm}-${dd}`;
-}
-
-function formatDisplay(dateStr: string): string {
-  const d = new Date(dateStr);
-  return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}`;
-}
 
 interface TimeRangeSelectorProps {
   value: ReportPeriod | "custom";
   dateFrom?: string;
   dateTo?: string;
-  onChange: (range: ReportPeriod | "custom", dateFrom?: string, dateTo?: string) => void;
+  onChange: (period: ReportPeriod) => void;
+  /** Adds the "custom" button. Leave it out where the data only comes in fixed periods. */
+  onCustomRange?: (dateFrom: string, dateTo: string) => void;
 }
 
 export function TimeRangeSelector({
@@ -35,6 +27,7 @@ export function TimeRangeSelector({
   dateFrom,
   dateTo,
   onChange,
+  onCustomRange,
 }: TimeRangeSelectorProps) {
   const t = useTranslations("common.timeRange");
   const PRESETS: { label: string; value: ReportPeriod }[] = [
@@ -42,13 +35,6 @@ export function TimeRangeSelector({
     { label: t("days30"), value: "30d" },
     { label: t("days90"), value: "90d" },
   ];
-  const [customOpen, setCustomOpen] = useState(false);
-  const [tempFrom, setTempFrom] = useState<string>(
-    dateFrom ?? ""
-  );
-  const [tempTo, setTempTo] = useState<string>(
-    dateTo ?? ""
-  );
 
   return (
     <div className="flex items-center gap-1 overflow-x-auto scrollbar-none min-w-0">
@@ -63,62 +49,83 @@ export function TimeRangeSelector({
           {preset.label}
         </Button>
       ))}
-      <Popover open={customOpen} onOpenChange={setCustomOpen}>
-        <PopoverTrigger asChild>
-          <Button
-            variant={value === "custom" ? "default" : "outline"}
-            size="sm"
-            className="gap-1 flex-shrink-0"
-          >
-            <CalendarIcon className="size-3" />
-            {value === "custom" && dateFrom && dateTo
-              ? `${formatDisplay(dateFrom)} - ${formatDisplay(dateTo)}`
-              : t("custom")}
-          </Button>
-        </PopoverTrigger>
-        <PopoverContent className="w-auto" align="end">
-          <div className="flex flex-col gap-3 p-3">
-            <div className="grid grid-cols-2 gap-3">
-              <div className="flex flex-col gap-1">
-                <span className="text-xs text-muted-foreground">{t("fromDate")}</span>
-                <input
-                  type="date"
-                  aria-label={t("fromDate")}
-                  value={tempFrom}
-                  onChange={(e) => setTempFrom(e.target.value)}
-                  className="rounded-md border border-input bg-background px-2 py-1 text-sm"
-                />
-              </div>
-              <div className="flex flex-col gap-1">
-                <span className="text-xs text-muted-foreground">{t("toDate")}</span>
-                <input
-                  type="date"
-                  aria-label={t("toDate")}
-                  value={tempTo}
-                  onChange={(e) => setTempTo(e.target.value)}
-                  className="rounded-md border border-input bg-background px-2 py-1 text-sm"
-                />
-              </div>
-            </div>
-            <Button
-              size="sm"
-              disabled={!tempFrom || !tempTo}
-              onClick={() => {
-                if (tempFrom && tempTo) {
-                  onChange(
-                    "custom",
-                    formatDate(new Date(tempFrom)),
-                    formatDate(new Date(tempTo))
-                  );
-                  setCustomOpen(false);
-                }
-              }}
-            >
-              {t("apply")}
-            </Button>
-          </div>
-        </PopoverContent>
-      </Popover>
+      {onCustomRange && (
+        <CustomRange active={value === "custom"} dateFrom={dateFrom} dateTo={dateTo} onApply={onCustomRange} />
+      )}
     </div>
+  );
+}
+
+function CustomRange({
+  active,
+  dateFrom = "",
+  dateTo = "",
+  onApply,
+}: {
+  active: boolean;
+  dateFrom?: string;
+  dateTo?: string;
+  onApply: (dateFrom: string, dateTo: string) => void;
+}) {
+  const t = useTranslations("common.timeRange");
+  const locale = useLocale();
+  const [open, setOpen] = useState(false);
+  const [from, setFrom] = useState(dateFrom);
+  const [to, setTo] = useState(dateTo);
+  const valid = isDayRange(from, to);
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button variant={active ? "default" : "outline"} size="sm" className="gap-1 flex-shrink-0">
+          <CalendarIcon className="size-3" />
+          {active && dateFrom && dateTo ? `${axisDay(dateFrom, locale)} - ${axisDay(dateTo, locale)}` : t("custom")}
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent className="w-auto" align="end">
+        <div className="flex flex-col gap-3 p-3">
+          <div className="grid grid-cols-2 gap-3">
+            <div className="flex flex-col gap-1">
+              <span className="text-xs text-muted-foreground">{t("fromDate")}</span>
+              <input
+                type="date"
+                aria-label={t("fromDate")}
+                value={from}
+                max={to || deviceToday()}
+                onChange={(e) => setFrom(e.target.value)}
+                className="rounded-md border border-input bg-background px-2 py-1 text-sm"
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <span className="text-xs text-muted-foreground">{t("toDate")}</span>
+              <input
+                type="date"
+                aria-label={t("toDate")}
+                value={to}
+                min={from || undefined}
+                max={deviceToday()}
+                onChange={(e) => setTo(e.target.value)}
+                className="rounded-md border border-input bg-background px-2 py-1 text-sm"
+              />
+            </div>
+          </div>
+          {from && to && !valid && (
+            <p role="alert" className="text-xs text-destructive">
+              {t("invalidRange")}
+            </p>
+          )}
+          <Button
+            size="sm"
+            disabled={!valid}
+            onClick={() => {
+              onApply(from, to);
+              setOpen(false);
+            }}
+          >
+            {t("apply")}
+          </Button>
+        </div>
+      </PopoverContent>
+    </Popover>
   );
 }

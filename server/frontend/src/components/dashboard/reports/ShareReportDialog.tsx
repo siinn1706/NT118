@@ -61,6 +61,7 @@ export function ShareReportDialog({
   locale,
 }: ShareReportDialogProps) {
   const t = useTranslations("share");
+  const tReports = useTranslations("reports");
   const router = useRouter();
 
   // Build initial recipients from emergency contacts
@@ -80,7 +81,11 @@ export function ShareReportDialog({
   const [recipients, setRecipients] = useState<RecipientForm[]>(initialRecipients);
   const [channels, setChannels] = useState<ShareChannel[]>(["email"]);
   const [message, setMessage] = useState("");
-  const statusLabel = { normal: "Bình thường", warning: "Cần chú ý", critical: "Cần can thiệp" }[report.status];
+  const statusLabel = {
+    normal: tReports("statusNormal"),
+    warning: tReports("statusWarning"),
+    critical: tReports("statusCritical"),
+  }[report.status];
 
   const { sharing, shareToContacts } = useReportShare();
 
@@ -141,7 +146,7 @@ export function ShareReportDialog({
             <div className="rounded-lg border border-border bg-muted/40 p-3 flex items-center justify-between gap-2">
               <div>
                 <p className="text-sm font-medium text-foreground">
-                  Báo cáo sức khoẻ: {report.period === "7d" ? "7 ngày" : report.period === "30d" ? "30 ngày" : "90 ngày"}
+                  {t("reportFor", { period: tReports(`period${report.period}`) })}
                 </p>
                 <p className="text-[11px] text-muted-foreground">
                   {report.alerts.length} {t("alertsWord")} • {formatDate(report.generated_at, locale)}
@@ -202,7 +207,7 @@ export function ShareReportDialog({
                           onCheckedChange={(c) => updateRecipient(r.id, "selected", !!c)}
                         />
                         <Label htmlFor={`sel-${r.id}`} className="text-xs font-medium text-foreground cursor-pointer">
-                          {r.name || "Người nhận mới"}
+                          {r.name || t("newRecipient")}
                         </Label>
                         {r.relationship && (
                           <span className="text-[10px] text-muted-foreground">({r.relationship})</span>
@@ -213,7 +218,7 @@ export function ShareReportDialog({
                         size="icon"
                         className="size-6 text-muted-foreground hover:text-destructive"
                         onClick={() => removeRecipient(r.id)}
-                        aria-label="Xoá người nhận"
+                        aria-label={t("removeRecipient")}
                       >
                         <Trash2 className="size-3" aria-hidden />
                       </Button>
@@ -320,7 +325,7 @@ export function ShareReportDialog({
             onClick={handleSend}
             disabled={sharing || selectedCount === 0}
             className="flex-1 gap-2"
-            aria-label={`${t("send")} (${selectedCount} người nhận)`}
+            aria-label={t("sendAria", { count: selectedCount })}
           >
             {sharing ? (
               <Loader2 className="size-3.5 animate-spin" aria-hidden />

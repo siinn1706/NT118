@@ -57,7 +57,7 @@ describe("dashboard summary widgets recoverable errors", () => {
     render(await KpiRingWidget({ summary: failedSummary }));
 
     expect(screen.getByText("Could not load KPI data")).toBeInTheDocument();
-    expect(screen.getByText("Could not load dashboard summary.")).toBeInTheDocument();
+    expect(screen.queryByText("Could not load dashboard summary.")).not.toBeInTheDocument();
     expect(screen.queryByRole("img", { name: "No data" })).not.toBeInTheDocument();
   });
 
@@ -65,7 +65,8 @@ describe("dashboard summary widgets recoverable errors", () => {
     render(await GoalProgressWidget({ summary: failedSummary }));
 
     expect(screen.getByText("Goal Progress")).toBeInTheDocument();
-    expect(screen.getByText("Could not load dashboard summary.")).toBeInTheDocument();
+    expect(screen.getByText("Could not load goals")).toBeInTheDocument();
+    expect(screen.queryByText("Could not load dashboard summary.")).not.toBeInTheDocument();
     expect(screen.queryByText("No information available")).not.toBeInTheDocument();
   });
 
@@ -73,7 +74,8 @@ describe("dashboard summary widgets recoverable errors", () => {
     render(await AiInsightWidget({ summary: failedSummary }));
 
     expect(screen.getByText("AI Insight")).toBeInTheDocument();
-    expect(screen.getByText("Could not load dashboard summary.")).toBeInTheDocument();
+    expect(screen.getByText("Could not load AI insight")).toBeInTheDocument();
+    expect(screen.queryByText("Could not load dashboard summary.")).not.toBeInTheDocument();
     expect(screen.queryByText("No information available")).not.toBeInTheDocument();
   });
 });

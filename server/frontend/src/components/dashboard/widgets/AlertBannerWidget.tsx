@@ -1,14 +1,17 @@
 "use client";
 
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { X, AlertTriangle, Info } from "lucide-react";
 import { useState } from "react";
+import { alertText } from "@/lib/health-display";
 import { cn } from "@/lib/utils";
 
 export interface DashboardAlert {
   id: string;
   type: "critical" | "warning" | "info";
   message: string;
+  alert_code?: string;
+  alert_params?: Record<string, unknown>;
 }
 
 interface AlertBannerWidgetProps {
@@ -35,6 +38,8 @@ const ALERT_STYLES = {
 
 export function AlertBannerWidget({ alerts }: AlertBannerWidgetProps) {
   const t = useTranslations("dashboard.alerts");
+  const tAll = useTranslations();
+  const locale = useLocale();
   const [dismissed, setDismissed] = useState<Set<string>>(new Set());
 
   const visible = alerts.filter((a) => !dismissed.has(a.id));
@@ -59,7 +64,7 @@ export function AlertBannerWidget({ alerts }: AlertBannerWidgetProps) {
             )}
           >
             <Icon className={cn("size-4 flex-shrink-0", style.iconClass)} />
-            <span className="flex-1">{alert.message}</span>
+            <span className="flex-1">{alertText(tAll, alert, locale)}</span>
             <button type="button"
               className="ml-auto flex-shrink-0 opacity-70 hover:opacity-100 transition-opacity cursor-pointer"
               onClick={() => dismiss(alert.id)}

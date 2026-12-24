@@ -4,12 +4,14 @@ import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { useTranslations, useLocale } from "next-intl";
 import { Heart, Activity, Droplets, Plus } from "lucide-react";
 import { Link } from "@/navigation";
-import { formatDateTime } from "@/lib/format-utils";
+import { formatDateTime, formatDay, formatMeasure } from "@/lib/format-utils";
+import { latestReading, measured, type DailyMetrics, type Reading } from "@/lib/health-display";
+import { isToday } from "@/lib/local-day";
 import { METRIC_COLORS } from "@/lib/metric-colors";
 import { useVitalsRealtimeRefresh } from "@/hooks/useVitalsRealtimeRefresh";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TimeRangeSelector } from "@/components/charts/TimeRangeSelector";
-import { PeriodComparisonChart } from "@/components/charts/PeriodComparisonChart";
+import { VitalsLineChart } from "@/components/charts/VitalsLineChart";
 import { PageHeader } from "@/components/shared/page";
 import type { ReportPeriod } from "@/types/api";
 
@@ -38,22 +40,15 @@ async function fetchDevices(noDeviceInfoLabel: string): Promise<DeviceItem[]> {
   );
 }
 
-async function fetchVitals(period: ReportPeriod) {
-  const days = period === "7d" ? 7 : period === "30d" ? 30 : 90;
-  const res = await fetch(`/api/v1/vitals/timeseries?days=${days}`, { credentials: "include" });
-  if (!res.ok) return null;
-  const json = await res.json();
-  return json?.data ?? [];
-}
-
-async function fetchComparison(period: ReportPeriod) {
+/** Daily averages of the period, or `null` when they could not be loaded. */
+async function fetchVitals(period: ReportPeriod): Promise<DailyMetrics[] | null> {
   const res = await fetch(
     `/api/v1/analytics/compare?metrics=heart_rate,blood_pressure_systolic,blood_pressure_diastolic&period=${period}`,
     { credentials: "include" }
-  );
-  if (!res.ok) return null;
-  const json = await res.json();
-  return json?.data ?? [];
+  ).catch(() => null);
+  if (!res?.ok) return null;
+  const json = await res.json().catch(() => null);
+  return Array.isArray(json?.data) ? json.data : null;
 }
 
 function formatLastSync(iso: string | null, noInfo: string, locale: string): string {
@@ -68,41 +63,32 @@ function formatLastSync(iso: string | null, noInfo: string, locale: string): str
  * placeholder when a metric has no reading yet (UX plan §B, P0 truth fix).
  *
  * - `loading=true` → skeleton.
- * - `value` is `null|undefined` → an explicit "no reading yet" prompt with a
- *   CTA back to the manual log surface (no fake number).
- * - otherwise → the formatted value + trend badge.
+ * - `failed=true` → says the readings could not be loaded, not that there are none.
+ * - no `reading` → an explicit "no reading yet" prompt with a CTA to the
+ *   manual log surface (no fake number).
+ * - otherwise → the latest value, its day when that is not today, and how it
+ *   compares with the reading before it.
  */
 function VitalTile({
   icon: Icon,
   label,
-  value,
+  reading,
   unit,
-  trend,
   color,
-  trendVsYesterday,
   loading,
-  emptyTitle,
-  emptyBody,
-  emptyCta,
-  emptyHref,
+  failed,
 }: {
   icon: React.ElementType;
   label: string;
-  value: number | null | undefined;
+  reading: Reading | null;
   unit: string;
-  trend?: "up" | "down" | "stable";
   color: string;
-  trendVsYesterday?: string;
   loading: boolean;
-  emptyTitle: string;
-  emptyBody: string;
-  emptyCta: string;
-  emptyHref: string;
+  failed: boolean;
 }) {
-  const trendColor =
-    trend === "up" ? "text-red-500" : trend === "down" ? "text-blue-500" : "text-green-500";
-  const trendLabel = trend === "up" ? "↑" : trend === "down" ? "↓" : "→";
-  const hasValue = typeof value === "number" && Number.isFinite(value);
+  const t = useTranslations("dashboard.health");
+  const locale = useLocale();
+  const change = reading?.previous == null ? null : Math.round(reading.value) - Math.round(reading.previous);
 
   return (
     <div className="rounded-xl border border-border bg-card p-4 flex items-start gap-4 min-h-[100px]">
@@ -117,33 +103,43 @@ function VitalTile({
         <p className="text-xs text-muted-foreground">{label}</p>
         {loading ? (
           <Skeleton className="h-7 w-20 mt-1" />
-        ) : hasValue ? (
+        ) : reading ? (
           <>
             <p className="text-2xl font-bold text-foreground mt-0.5">
-              {value}
+              {formatMeasure(reading.value, unit, locale)}
               <span className="text-sm font-normal text-muted-foreground ml-1">
                 {unit}
               </span>
             </p>
-            {trend && (
-              <p className={`text-xs mt-1 ${trendColor}`}>
-                {trendLabel} {trendVsYesterday}
+            {change !== null && (
+              <p className="text-xs mt-1 text-muted-foreground">
+                {change === 0 ? "=" : `${change > 0 ? "↑" : "↓"} ${formatMeasure(Math.abs(change), unit, locale)}`}{" "}
+                {t("trendVsPrevious")}
+              </p>
+            )}
+            {!isToday(reading.date) && (
+              <p className="text-xs mt-0.5 text-muted-foreground">
+                {t("measuredOn", { date: formatDay(reading.date, locale) })}
               </p>
             )}
           </>
+        ) : failed ? (
+          <p role="alert" className="mt-1 text-sm text-destructive">
+            {t("loadError")}
+          </p>
         ) : (
           <div className="mt-1 space-y-1">
             <p className="text-sm font-medium text-foreground leading-tight">
-              {emptyTitle}
+              {t("noReadingTitle")}
             </p>
             <p className="text-[11px] text-muted-foreground leading-snug">
-              {emptyBody}
+              {t("noReadingBody")}
             </p>
             <Link
-              href={emptyHref}
+              href="/dashboard/health/add"
               className="text-xs font-medium text-primary hover:underline inline-block mt-1"
             >
-              {emptyCta} →
+              {t("addReading")} →
             </Link>
           </div>
         )}
@@ -154,11 +150,13 @@ function VitalTile({
 
 export default function HealthPage() {
   const t = useTranslations("dashboard.health");
+  const tSource = useTranslations("primitives.source");
   const locale = useLocale();
   const [period, setPeriod] = useState<ReportPeriod>("7d");
-  const [comparisonData, setComparisonData] = useState<Array<{ date: string; values: Record<string, number | null> }>>([]);
-  const [latestVital, setLatestVital] = useState<{ heartRate?: number; systolic?: number; diastolic?: number } | null>(null);
-  const [isPending, startTransition] = useTransition();
+  /** `null` until the first answer. */
+  const [vitals, setVitals] = useState<DailyMetrics[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [, startTransition] = useTransition();
   const [devices, setDevices] = useState<DeviceItem[]>([]);
   const periodRef = useRef<ReportPeriod>("7d");
   const healthRequestSeqRef = useRef(0);
@@ -170,27 +168,14 @@ export default function HealthPage() {
       if (requestSeq !== healthRequestSeqRef.current || targetPeriod !== periodRef.current) {
         return;
       }
-      const [vitals, comparison] = await Promise.all([
-        fetchVitals(targetPeriod),
-        fetchComparison(targetPeriod),
-      ]);
+      const data = await fetchVitals(targetPeriod);
       const isStale = requestSeq !== healthRequestSeqRef.current || targetPeriod !== periodRef.current;
       if (isStale) {
         return;
       }
-      if (Array.isArray(vitals)) {
-        if (vitals.length > 0) {
-          const last = vitals[vitals.length - 1];
-          setLatestVital({
-            heartRate: last.heart_rate,
-            systolic: last.systolic,
-            diastolic: last.diastolic,
-          });
-        } else {
-          setLatestVital(null);
-        }
-      }
-      if (comparison) setComparisonData(comparison);
+      setFailed(data === null);
+      // A failed refresh keeps the readings already on screen.
+      if (data) setVitals(data);
     });
   }, [startTransition]);
 
@@ -222,16 +207,22 @@ export default function HealthPage() {
     onRefresh: refreshAllForCurrentPeriod,
   });
 
-  const handlePeriodChange = (newPeriod: ReportPeriod | "custom") => {
-    if (newPeriod === "custom") return;
+  const handlePeriodChange = (newPeriod: ReportPeriod) => {
     setPeriod(newPeriod);
+    setVitals(null);
+    setFailed(false);
     periodRef.current = newPeriod;
     refreshHealthData(newPeriod);
   };
 
-  const latest = latestVital;
-  const dates = comparisonData.map((d) => d.date);
-  const hrValues = comparisonData.map((d) => d.values["heart_rate"] ?? 0);
+  const loading = vitals === null && !failed;
+  const chartData = (vitals ?? []).map((day) => ({
+    date: day.date,
+    heartRate: measured(day.values.heart_rate) ?? undefined,
+    systolic: measured(day.values.blood_pressure_systolic) ?? undefined,
+    diastolic: measured(day.values.blood_pressure_diastolic) ?? undefined,
+  }));
+  const hasReadings = chartData.some((day) => day.heartRate || day.systolic || day.diastolic);
 
   return (
     <>
@@ -260,70 +251,51 @@ export default function HealthPage() {
         <VitalTile
           icon={Heart}
           label={t("heartRate")}
-          value={latest?.heartRate}
+          reading={latestReading(vitals ?? [], "heart_rate")}
           unit="bpm"
-          trend={latest?.heartRate != null ? "stable" : undefined}
           color={METRIC_COLORS.hr}
-          trendVsYesterday={t("trendVsYesterday")}
-          loading={isPending && latest === null}
-          emptyTitle={t("noReadingTitle")}
-          emptyBody={t("noReadingBody")}
-          emptyCta={t("addReading")}
-          emptyHref="/dashboard/settings/devices"
+          loading={loading}
+          failed={failed}
         />
         <VitalTile
           icon={Activity}
           label={t("systolic")}
-          value={latest?.systolic}
+          reading={latestReading(vitals ?? [], "blood_pressure_systolic")}
           unit="mmHg"
-          trend={latest?.systolic != null ? "stable" : undefined}
           color={METRIC_COLORS.systolic}
-          trendVsYesterday={t("trendVsYesterday")}
-          loading={isPending && latest === null}
-          emptyTitle={t("noReadingTitle")}
-          emptyBody={t("noReadingBody")}
-          emptyCta={t("addReading")}
-          emptyHref="/dashboard/settings/devices"
+          loading={loading}
+          failed={failed}
         />
         <VitalTile
           icon={Activity}
           label={t("diastolic")}
-          value={latest?.diastolic}
+          reading={latestReading(vitals ?? [], "blood_pressure_diastolic")}
           unit="mmHg"
-          trend={latest?.diastolic != null ? "stable" : undefined}
           color={METRIC_COLORS.diastolic}
-          trendVsYesterday={t("trendVsYesterday")}
-          loading={isPending && latest === null}
-          emptyTitle={t("noReadingTitle")}
-          emptyBody={t("noReadingBody")}
-          emptyCta={t("addReading")}
-          emptyHref="/dashboard/settings/devices"
+          loading={loading}
+          failed={failed}
         />
       </div>
 
-      {/* Vitals chart + Comparison chart */}
+      {/* Vitals chart + devices */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        {/* Comparison chart */}
         <div className="rounded-xl border border-border bg-card p-5">
           <div className="mb-4">
-            <h2 className="text-sm font-semibold text-foreground">{t("compareTitle")}</h2>
-            <p className="text-xs text-muted-foreground mt-0.5">{t("compareChartTitle")}</p>
+            <h2 className="text-sm font-semibold text-foreground">{t("chartTitle")}</h2>
+            <p className="text-xs text-muted-foreground mt-0.5">{t("chartSubtitle")}</p>
           </div>
-          {isPending ? (
+          {loading ? (
             <div className="h-[260px] flex items-center justify-center text-sm text-muted-foreground">
               {t("loading")}
             </div>
-          ) : comparisonData.length === 0 ? (
+          ) : !hasReadings ? (
             <div className="h-[260px] flex items-center justify-center text-sm text-muted-foreground">
-              {t("noData")}
+              {failed ? t("loadError") : t("noData")}
             </div>
           ) : (
-            <PeriodComparisonChart
-              currentLabel={period}
-              currentData={hrValues}
-              previousData={[]}
-              dates={dates}
-              unit=""
+            <VitalsLineChart
+              data={chartData}
+              labels={{ heartRate: t("heartRate"), systolic: t("systolic"), diastolic: t("diastolic") }}
               height={260}
             />
           )}
@@ -345,7 +317,7 @@ export default function HealthPage() {
                 <li key={device.id} className="px-5 py-4 flex items-center gap-3">
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-medium text-foreground truncate">{device.name}</p>
-                    <p className="text-xs text-muted-foreground">{device.provider || "--"}</p>
+                    <p className="text-xs text-muted-foreground">{tSource.has(device.provider) ? tSource(device.provider) : device.provider}</p>
                   </div>
                   <div className="flex flex-col items-end gap-0.5">
                     <span

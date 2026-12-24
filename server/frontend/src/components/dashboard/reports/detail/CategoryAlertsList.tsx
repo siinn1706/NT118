@@ -1,12 +1,16 @@
 import { getTranslations, getLocale } from "next-intl/server";
 import { AlertTriangle, AlertCircle, Info, CheckCircle2 } from "lucide-react";
-import { getLocaleTag } from "@/lib/format-utils";
+import { formatNumber, getLocaleTag, getUnitLabel } from "@/lib/format-utils";
+import { alertMetricName, alertText } from "@/lib/health-display";
+import { APP_TIME_ZONE } from "@/lib/local-day";
 import { Badge } from "@/components/ui/badge";
 import type { ReportAlert } from "@/types/api";
 import { cn } from "@/lib/utils";
 
 interface CategoryAlertsListProps {
   alerts: ReportAlert[];
+  /** False when nothing was measured, so that there is nothing to call normal. */
+  hasReadings: boolean;
 }
 
 function SeverityIcon({ severity }: { severity: ReportAlert["severity"] }) {
@@ -29,17 +33,20 @@ function severityBg(severity: ReportAlert["severity"]) {
   return "border-[#41BCE6]/30 bg-[#41BCE6]/5";
 }
 
-export async function CategoryAlertsList({ alerts }: CategoryAlertsListProps) {
-  const [t, locale] = await Promise.all([
+export async function CategoryAlertsList({ alerts, hasReadings }: CategoryAlertsListProps) {
+  const [t, tAll, locale] = await Promise.all([
     getTranslations("reports"),
+    getTranslations(),
     getLocale(),
   ]);
 
   if (alerts.length === 0) {
     return (
       <div className="rounded-xl border border-border bg-card p-6 flex items-center gap-3">
-        <CheckCircle2 className="size-5 text-emerald-500 shrink-0" aria-hidden />
-        <p className="text-sm text-muted-foreground">{t("detail.noAlerts")}</p>
+        {hasReadings && <CheckCircle2 className="size-5 text-emerald-500 shrink-0" aria-hidden />}
+        <p className="text-sm text-muted-foreground">
+          {hasReadings ? t("detail.noAlerts") : tAll("dashboard.reports.noData")}
+        </p>
       </div>
     );
   }
@@ -65,19 +72,19 @@ export async function CategoryAlertsList({ alerts }: CategoryAlertsListProps) {
                 <Badge variant={severityVariant(alert.severity)} className="text-[10px] px-1.5 py-0">
                   {t(`detail.severity.${alert.severity}`)}
                 </Badge>
-                <span className="text-xs font-medium text-foreground truncate">{alert.metric}</span>
+                <span className="text-xs font-medium text-foreground truncate">{alertMetricName(tAll, alert.metric)}</span>
               </div>
-              <p className="text-xs text-muted-foreground leading-relaxed">{alert.message}</p>
+              <p className="text-xs text-muted-foreground leading-relaxed">{alertText(tAll, alert, locale)}</p>
               <div className="mt-1 flex items-center gap-3 text-[11px] text-muted-foreground/70">
                 <span>
                   {t("detail.alertValue")}:{" "}
                   <strong className="text-foreground">
-                    {typeof alert.value === "number" ? alert.value : "—"} {alert.unit}
+                    {typeof alert.value === "number" ? formatNumber(alert.value, locale, { maximumFractionDigits: 1 }) : "—"} {getUnitLabel(alert.unit, locale)}
                   </strong>
                 </span>
                 {typeof alert.threshold === "number" && alert.threshold > 0 && (
                   <span>
-                    {t("detail.alertThreshold")}: {alert.threshold} {alert.unit}
+                    {t("detail.alertThreshold")}: {formatNumber(alert.threshold, locale)} {getUnitLabel(alert.unit, locale)}
                   </span>
                 )}
                 {alert.timestamp ? (
@@ -87,6 +94,7 @@ export async function CategoryAlertsList({ alerts }: CategoryAlertsListProps) {
                       month: "2-digit",
                       hour: "2-digit",
                       minute: "2-digit",
+                      timeZone: APP_TIME_ZONE,
                     })}
                   </time>
                 ) : null}

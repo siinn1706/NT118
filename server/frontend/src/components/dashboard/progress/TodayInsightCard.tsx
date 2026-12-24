@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import {
   Activity,
   TrendingDown,
@@ -14,6 +14,7 @@ import { FreshnessChip } from "@/components/ui/freshness-chip";
 import { cn } from "@/lib/utils";
 import { interpretBmiSeries, type InsightSeriesPoint } from "@/lib/progress/interpret";
 import { track } from "@/lib/analytics";
+import { formatNumber } from "@/lib/format-utils";
 
 interface TodayInsightCardProps {
   series: InsightSeriesPoint[];
@@ -88,6 +89,7 @@ export function TodayInsightCard({
 }: TodayInsightCardProps) {
   const t = useTranslations();
   const tCard = useTranslations("progress.insight");
+  const locale = useLocale();
   const [clientNowMs] = useState(() => Date.now());
 
   const result = useMemo(() => {
@@ -161,7 +163,7 @@ export function TodayInsightCard({
             */}
             {(t as (key: string, values?: Record<string, unknown>) => string)(
               result.messageKey,
-              normaliseInterpolations(result.values)
+              normaliseInterpolations(result.values, locale)
             )}
           </p>
 
@@ -184,14 +186,16 @@ export function TodayInsightCard({
 /**
  * `next-intl` won't accept `null` in interpolations — coerce missing values
  * to the string `"--"` so the template renders cleanly even when, e.g., the
- * `daysSince` value is unknown.
+ * `daysSince` value is unknown. Decimals follow the locale (`22,4` in Vietnamese).
  */
 function normaliseInterpolations(
-  values: Record<string, number | string | null>
+  values: Record<string, number | string | null>,
+  locale: string
 ): Record<string, number | string> {
   const out: Record<string, number | string> = {};
   for (const [k, v] of Object.entries(values)) {
-    out[k] = v == null ? "--" : v;
+    if (v == null) out[k] = "--";
+    else out[k] = typeof v === "number" && !Number.isInteger(v) ? formatNumber(v, locale) : v;
   }
   return out;
 }

@@ -14,7 +14,7 @@ import { TrendExportBar } from "@/components/dashboard/reports/trends/TrendExpor
 import type { ReportPeriod } from "@/types/api";
 import { PageHeader } from "@/components/shared/page";
 
-const COMPARE_METRICS = ["heart_rate", "steps", "sleep", "bmi", "calories", "weight", "blood_pressure"];
+const TREND_METRICS = ["heart_rate", "steps", "sleep", "bmi", "calories", "weight", "blood_pressure"];
 
 interface TrendsPageProps {
   params: Promise<{ locale: string }>;
@@ -25,14 +25,14 @@ export default async function TrendsPage(props: TrendsPageProps) {
   const searchParams = await props.searchParams;
   const { metric: rawMetric, period: rawPeriod } = searchParams;
 
-  const metric = rawMetric ?? "heart_rate";
+  const metric = rawMetric && TREND_METRICS.includes(rawMetric) ? rawMetric : "heart_rate";
   const period: ReportPeriod =
     rawPeriod === "30d" || rawPeriod === "90d" ? rawPeriod : "7d";
 
   const t = await getTranslations("trends");
 
   // Fetch primary analysis + comparison metrics in parallel
-  const compareList = COMPARE_METRICS.filter((m) => m !== metric).slice(0, 3);
+  const compareList = TREND_METRICS.filter((m) => m !== metric).slice(0, 3);
   const [analysis, ...comparisons] = await Promise.all([
     getTrendAnalysis(metric, period),
     ...compareList.map((m) => getTrendAnalysis(m, period)),
@@ -78,7 +78,11 @@ export default async function TrendsPage(props: TrendsPageProps) {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         {/* Anomaly timeline */}
         <Suspense fallback={<Skeleton className="h-48 rounded-xl" />}>
-          <AnomalyTimeline anomalies={analysis.anomalies} unit={analysis.unit} />
+          <AnomalyTimeline
+            anomalies={analysis.anomalies}
+            unit={analysis.unit}
+            hasReadings={analysis.data_points.some((point) => point.value > 0)}
+          />
         </Suspense>
 
         {/* Metric compare panel */}

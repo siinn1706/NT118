@@ -47,7 +47,7 @@ export async function GoalProgressWidget({ summary }: GoalProgressWidgetProps) {
       <div className="px-5 py-4 space-y-5">
         {summaryHasError(summary) ? (
           <p className="text-xs text-muted-foreground">
-            {summary.error?.message ?? t("loadError")}
+            {t("loadError")}
           </p>
         ) : goals.length === 0 && (
           <p className="text-xs text-muted-foreground">{t("noInfo")}</p>
@@ -64,7 +64,7 @@ export async function GoalProgressWidget({ summary }: GoalProgressWidgetProps) {
                   {t(goal.key as Parameters<typeof t>[0])}
                 </span>
                 <span className="text-xs text-muted-foreground">
-                  {goal.current == null ? "--" : goal.current.toLocaleString(getLocaleTag(locale))}{" / "}{goal.target == null ? "--" : goal.target.toLocaleString(getLocaleTag(locale))} {goal.unit ? getUnitLabel(goal.unit, locale) : "--"}
+                  {goal.current == null ? "--" : Math.round(goal.current).toLocaleString(getLocaleTag(locale))}{" / "}{goal.target == null ? "--" : goal.target.toLocaleString(getLocaleTag(locale))} {goal.unit ? getUnitLabel(goal.unit, locale) : "--"}
                 </span>
               </div>
               <div className="h-2 w-full rounded-full bg-muted overflow-hidden">

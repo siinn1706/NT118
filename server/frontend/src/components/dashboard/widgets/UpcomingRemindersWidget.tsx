@@ -11,6 +11,7 @@ import type { DataSlice } from "@/types/data-slice";
 
 export interface Reminder {
   id: string;
+  occurrence_id: string;
   type: "medicine" | "appointment" | "exercise";
   title: string;
   time: string;
@@ -53,21 +54,24 @@ export function UpcomingRemindersWidget({ reminders, fill = false }: UpcomingRem
   const [items, setItems] = useState<Reminder[]>(reminders.data ?? []);
 
   /**
-   * Mark a reminder done with an optimistic update. We flip the local copy
-   * first so the UI feels instant, then PATCH the server. If the server
+   * Mark today's slot done with an optimistic update; the schedule itself
+   * stays open for the following days. We flip the local copy first so the
+   * UI feels instant, then tell the server. If the server
    * rejects the change we roll back and surface a toast — earlier versions
    * silently lost the user's tap, leaving the reminder unmarked but visually
    * crossed-out (a credibility hit per UX plan §G).
    */
-  const ack = async (id: string) => {
+  const ack = async (reminder: Reminder) => {
     const previous = items;
-    setItems((prev) => prev.map((r) => (r.id === id ? { ...r, done: true } : r)));
+    setItems((prev) =>
+      prev.map((r) => (r.occurrence_id === reminder.occurrence_id ? { ...r, done: true } : r)),
+    );
 
     try {
-      const res = await fetch(`/api/v1/reminders/${id}`, {
-        method: "PATCH",
+      const res = await fetch(`/api/v1/reminders/${reminder.id}/done`, {
+        method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ done: true }),
+        body: JSON.stringify({ occurrence_id: reminder.occurrence_id }),
       });
       if (!res.ok) {
         throw new Error(`HTTP_${res.status}`);
@@ -117,7 +121,7 @@ export function UpcomingRemindersWidget({ reminders, fill = false }: UpcomingRem
                 {t("loadErrorTitle")}
               </p>
               <p className="text-xs text-muted-foreground max-w-[240px]">
-                {reminders.error?.message ?? t("loadErrorBody")}
+                {t("loadErrorBody")}
               </p>
             </div>
           }
@@ -130,7 +134,7 @@ export function UpcomingRemindersWidget({ reminders, fill = false }: UpcomingRem
                 const Icon = cfg.icon;
                 return (
                   <li
-                    key={r.id}
+                    key={r.occurrence_id}
                     className={cn(
                       "flex items-center gap-3 px-5 py-3.5",
                       r.done && "opacity-50",
@@ -159,7 +163,7 @@ export function UpcomingRemindersWidget({ reminders, fill = false }: UpcomingRem
                     </div>
                     {!r.done && (
                       <button type="button"
-                        onClick={() => ack(r.id)}
+                        onClick={() => ack(r)}
                         aria-label={t("ack")}
                         className={cn(
                           "flex-shrink-0 size-7 rounded-full border border-border",

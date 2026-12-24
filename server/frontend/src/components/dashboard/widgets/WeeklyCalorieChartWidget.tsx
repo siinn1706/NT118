@@ -1,12 +1,13 @@
 "use client";
 
-import { useState, useTransition } from "react";
-import { useTranslations } from "next-intl";
+import { useCallback, useEffect, useRef, useState, useTransition } from "react";
+import { useLocale, useTranslations } from "next-intl";
 import dynamic from "next/dynamic";
 import type { EChartsOption } from "echarts";
 import type { WeeklyCaloriePoint } from "@/types/api";
 import { TimeRangeSelector } from "@/components/charts/TimeRangeSelector";
 import type { ReportPeriod } from "@/types/api";
+import { formatDay, formatNumber } from "@/lib/format-utils";
 
 const EChartWrapper = dynamic(
   () => import("@/components/charts/EChartWrapper").then((m) => m.EChartWrapper),
@@ -19,6 +20,8 @@ const EChartWrapper = dynamic(
 // treats `0` (or missing) as "no goal set" and hides the target line.
 const DAILY_CALORIE_GOAL_HINT = 2000;
 
+const PERIOD_DAYS: Record<ReportPeriod, number> = { "7d": 7, "30d": 30, "90d": 90 };
+
 async function fetchMealCalories(days: number): Promise<WeeklyCaloriePoint[]> {
   const res = await fetch(`/api/v1/analytics/meal-calories?days=${days}&target=${DAILY_CALORIE_GOAL_HINT}`, {
     credentials: "include",
@@ -26,19 +29,18 @@ async function fetchMealCalories(days: number): Promise<WeeklyCaloriePoint[]> {
   if (!res.ok) return [];
   const json = await res.json();
   const data: Array<{ date: string; value: number; target: number; progress_percent?: number }> = json?.data ?? [];
-  return data.map((d) => {
-    const dateObj = new Date(d.date);
-    return {
-      date: `${String(dateObj.getMonth() + 1).padStart(2, "0")}-${String(dateObj.getDate()).padStart(2, "0")}`,
-      full_date: d.date,
-      calories: d.value,
-      protein_g: 0,
-      carbs_g: 0,
-      fat_g: 0,
-      target: d.target,
-    };
-  });
+  return data.map((d) => ({
+    date: d.date,
+    full_date: d.date,
+    calories: Math.round(d.value),
+    protein_g: 0,
+    carbs_g: 0,
+    fat_g: 0,
+    target: d.target,
+  }));
 }
+
+const NO_ROWS: WeeklyCaloriePoint[] = [];
 
 interface WeeklyCalorieChartWidgetProps {
   /** Pre-fetched data (used by meals page) */
@@ -50,24 +52,37 @@ interface WeeklyCalorieChartWidgetProps {
 
 export function WeeklyCalorieChartWidget({
   data: staticData,
-  initialData = [],
+  initialData = NO_ROWS,
   initialPeriod = "7d",
 }: WeeklyCalorieChartWidgetProps) {
   const t = useTranslations("dashboard.calorieChart");
+  const locale = useLocale();
   const [period, setPeriod] = useState<ReportPeriod>(initialPeriod);
   const [chartData, setChartData] = useState<WeeklyCaloriePoint[]>(staticData ?? initialData);
   const [isPending, startTransition] = useTransition();
 
-  const periodDays = period === "7d" ? 7 : period === "30d" ? 30 : 90;
+  const latestRequest = useRef(0);
+
+  const periodDays = PERIOD_DAYS[period];
+
+  const loadPeriod = useCallback((target: ReportPeriod) => {
+    const request = ++latestRequest.current;
+    startTransition(async () => {
+      const fresh = await fetchMealCalories(PERIOD_DAYS[target]);
+      if (request === latestRequest.current) setChartData(fresh);
+    });
+  }, [startTransition]);
+
+  // Without rows from the page the widget has to load its first period itself.
+  const needsFirstLoad = staticData === undefined && initialData.length === 0;
+  useEffect(() => {
+    if (needsFirstLoad) loadPeriod(initialPeriod);
+  }, [needsFirstLoad, initialPeriod, loadPeriod]);
 
   const handlePeriodChange = (newPeriod: ReportPeriod | "custom") => {
     if (newPeriod === "custom") return;
     setPeriod(newPeriod);
-    const d = newPeriod === "7d" ? 7 : newPeriod === "30d" ? 30 : 90;
-    startTransition(async () => {
-      const fresh = await fetchMealCalories(d);
-      setChartData(fresh);
-    });
+    loadPeriod(newPeriod);
   };
 
   const displayData = staticData ?? chartData;
@@ -94,13 +109,13 @@ export function WeeklyCalorieChartWidget({
         const calories = p.find((x) => x.seriesName === t("legend"))?.value ?? 0;
         const targetRow = userTarget
           ? `<div style="margin-top:4px;border-top:1px solid rgba(255,255,255,0.15);padding-top:4px">
-              ${t("tooltipTarget")} <b>${userTarget} kcal</b>
+              ${t("tooltipTarget")} <b>${formatNumber(userTarget, locale)} kcal</b>
             </div>`
           : "";
         return `
           <div style="padding:4px 6px">
-            <div style="font-weight:600;margin-bottom:4px">${p[0]?.name ?? ""}</div>
-            <div>${t("tooltipCalories")} <b>${calories} kcal</b></div>
+            <div style="font-weight:600;margin-bottom:4px">${formatDay(p[0]?.name ?? "", locale)}</div>
+            <div>${t("tooltipCalories")} <b>${formatNumber(calories, locale)} kcal</b></div>
             ${targetRow}
           </div>
         `;
@@ -178,7 +193,7 @@ export function WeeklyCalorieChartWidget({
           {userTarget && (
             <div className="flex items-center gap-1.5 text-[10px] text-warning">
               <span className="inline-block w-5 border-t-2 border-dashed border-warning" />
-              {t("target", { n: userTarget })}
+              {t("target", { n: formatNumber(userTarget, locale) })}
             </div>
           )}
         </div>

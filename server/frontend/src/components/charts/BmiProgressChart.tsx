@@ -3,8 +3,9 @@
 import { EChartWrapper } from "./EChartWrapper";
 import type { EChartsOption, SeriesOption } from "echarts";
 import type { UserBmiData } from "@/data/gamification";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { cssRgba } from "@/lib/chart-colors";
+import { formatNumber } from "@/lib/format-utils";
 
 interface BmiProgressChartProps {
   bmiData: UserBmiData;
@@ -24,6 +25,7 @@ export function BmiProgressChart({
   height = 220,
 }: BmiProgressChartProps) {
   const t = useTranslations("dashboard.progress");
+  const locale = useLocale();
   const dates = historyData.map((d) => d.date);
   const bmiValues = historyData.map((d) => d.bmi);
 
@@ -93,6 +95,7 @@ export function BmiProgressChart({
           },
         },
         markPoint: {
+          label: { formatter: ({ value }: { value: unknown }) => formatNumber(Number(value), locale) },
           data: [
             { type: "max", name: t("chartHighest"), itemStyle: { color: "var(--color-warning)" } },
             { type: "min", name: t("chartLowest"),  itemStyle: { color: "var(--color-info)" } },
@@ -106,7 +109,7 @@ export function BmiProgressChart({
               {
                 yAxis: bmiData.targetBmi,
                 label: {
-                  formatter: `${t("chartTarget")} ${bmiData.targetBmi}`,
+                  formatter: `${t("chartTarget")} ${formatNumber(bmiData.targetBmi, locale)}`,
                   position: "insideEndTop",
                   color: "var(--color-success)",
                   fontSize: 10,

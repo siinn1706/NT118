@@ -231,4 +231,48 @@ describe("dashboard trend batch widgets", () => {
     await waitFor(() => expect(screen.getByText("88")).toBeInTheDocument());
     await waitFor(() => expect(screen.queryByText("72")).not.toBeInTheDocument());
   });
+
+  it("shows sleep in hours and skips days without a reading", async () => {
+    const fetchMock = vi.fn((path: string) => {
+      if (path.startsWith("/api/v1/auth/session")) return Promise.resolve(sessionResponse());
+      return Promise.resolve(
+        jsonResponse({
+          data: {
+            sleep: {
+              ...trend("sleep"),
+              unit: "hours",
+              data_points: [
+                { date: "2026-05-28", value: 7.5 },
+                { date: "2026-05-29", value: 0 },
+              ],
+            },
+          },
+        }),
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<TrendSummaryWidget />, { wrapper: IntlWrapper });
+
+    await waitFor(() => expect(screen.getByText("7,5")).toBeInTheDocument());
+  });
+
+  it("counts every anomaly although only the latest four are listed", async () => {
+    const anomalies = [1, 2, 3, 4, 5, 6].map((day) => ({
+      date: `2026-05-0${day}`,
+      value: 120,
+      deviation_percent: 30,
+      severity: "warning",
+    }));
+    const fetchMock = vi.fn((path: string) => {
+      if (path.startsWith("/api/v1/auth/session")) return Promise.resolve(sessionResponse());
+      return Promise.resolve(jsonResponse({ data: { heart_rate: { ...trend("heart_rate"), anomalies } } }));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<RealtimeAnomalyWidget />, { wrapper: IntlWrapper });
+
+    await waitFor(() => expect(screen.getAllByText("120 bpm")).toHaveLength(4));
+    expect(document.body.textContent).toContain("6");
+  });
 });

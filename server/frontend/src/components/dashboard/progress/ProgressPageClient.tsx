@@ -2,7 +2,6 @@
 
 import { useCallback, useMemo, useState, useTransition } from "react";
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
-import { toast } from "sonner";
 import { TrendingUp, Scale, Ruler } from "lucide-react";
 import { BmiProgressChart } from "@/components/charts/BmiProgressChart";
 import type { UserBmiData } from "@/data/gamification";
@@ -12,17 +11,20 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { FreshnessChip } from "@/components/ui/freshness-chip";
 import { TimeRangeSelector } from "@/components/charts/TimeRangeSelector";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { PageHeader } from "@/components/shared/page";
 import type { AggregationPoint, ReportPeriod } from "@/types/api";
 import type { SavedGoal } from "./health-goal-action-contract";
 import { track } from "@/lib/analytics";
+import { formatNumber } from "@/lib/format-utils";
 
 interface ProgressPageClientProps {
   bmiData: UserBmiData;
   weightHistory: AggregationPoint[];
   /** Selected report window — propagated from server via `searchParams.period`. */
-  period: ReportPeriod;
+  period: ReportPeriod | "custom";
+  dateFrom: string;
+  dateTo: string;
   /** Server-rendered "now" — keeps insight interpretation hydration-stable. */
   nowIso: string;
 }
@@ -46,9 +48,14 @@ export function ProgressPageClient({
   bmiData: initialData,
   weightHistory,
   period,
+  dateFrom,
+  dateTo,
   nowIso,
 }: ProgressPageClientProps) {
   const t = useTranslations("progress");
+  const locale = useLocale();
+  const oneDecimal = (value: number) =>
+    formatNumber(value, locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -83,25 +90,22 @@ export function ProgressPageClient({
   const daysRemaining = getDaysRemaining(bmiData.deadline);
   const isOverdue = daysRemaining !== null && daysRemaining < 0;
 
-  const handlePeriodChange = useCallback(
-    (next: ReportPeriod | "custom") => {
-      // Custom ranges need server-side date_from/date_to plumbing through
-      // searchParams + getAggregatedMetrics, which lands with PR-7. Until
-      // then, surface an explicit "coming soon" toast instead of silently
-      // dropping the user's selection (which previously left the popover
-      // closed but the chart unchanged — pure UX trap).
-      if (next === "custom") {
-        toast.info(t("customRangeUnavailable"));
-        return;
-      }
+  const showPeriod = useCallback(
+    (next: ReportPeriod | "custom", range?: { from: string; to: string }) => {
       const params = new URLSearchParams(searchParams?.toString() ?? "");
       params.set("period", next);
+      params.delete("from");
+      params.delete("to");
+      if (range) {
+        params.set("from", range.from);
+        params.set("to", range.to);
+      }
       track("progress.period.changed", { period: next });
       startPeriodTransition(() => {
         router.push(`${pathname}?${params.toString()}`);
       });
     },
-    [pathname, router, searchParams, t]
+    [pathname, router, searchParams]
   );
 
   function handleGoalSaved(goal: SavedGoal) {
@@ -143,7 +147,13 @@ export function ProgressPageClient({
       {/* Time range selector — wires `?period=` URL state */}
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <p className="text-sm text-muted-foreground">{t("rangeLabel")}</p>
-        <TimeRangeSelector value={period} onChange={handlePeriodChange} />
+        <TimeRangeSelector
+          value={period}
+          dateFrom={dateFrom}
+          dateTo={dateTo}
+          onChange={(next) => showPeriod(next)}
+          onCustomRange={(from, to) => showPeriod("custom", { from, to })}
+        />
       </div>
 
       {/* Metric cards: BMI, Weight, Height — current + target */}
@@ -156,11 +166,11 @@ export function ProgressPageClient({
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-1 flex-wrap">
               <span className="text-2xl font-bold text-blue-600 dark:text-blue-400">
-                {bmiData.bmi != null ? bmiData.bmi.toFixed(1) : "--"}
+                {bmiData.bmi != null ? oneDecimal(bmiData.bmi) : "--"}
               </span>
               <span className="text-2xl font-bold text-muted-foreground">/</span>
               <span className="text-2xl font-bold text-green-600 dark:text-green-400">
-                {bmiData.targetBmi != null ? bmiData.targetBmi.toFixed(1) : "--"}
+                {bmiData.targetBmi != null ? oneDecimal(bmiData.targetBmi) : "--"}
               </span>
               {daysRemaining !== null && (
                 <Badge variant={isOverdue ? "destructive" : "secondary"} className="text-[10px] px-1.5 py-0.5 shrink-0">
@@ -183,11 +193,11 @@ export function ProgressPageClient({
           <div>
             <div className="flex items-center gap-1 flex-wrap">
               <span className="text-2xl font-bold text-blue-600 dark:text-blue-400">
-                {bmiData.weightKg != null ? bmiData.weightKg.toFixed(1) : "--"}
+                {bmiData.weightKg != null ? oneDecimal(bmiData.weightKg) : "--"}
               </span>
               <span className="text-2xl font-bold text-muted-foreground">/</span>
               <span className="text-2xl font-bold text-green-600 dark:text-green-400">
-                {bmiData.targetWeightKg != null ? bmiData.targetWeightKg.toFixed(1) : "--"}
+                {bmiData.targetWeightKg != null ? oneDecimal(bmiData.targetWeightKg) : "--"}
               </span>
               <span className="text-sm text-muted-foreground">kg</span>
             </div>
@@ -250,12 +260,14 @@ export function ProgressPageClient({
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm">
           <div className="space-y-1">
             <p className="text-muted-foreground">{t("classification")}</p>
-            <p className="font-medium text-foreground">{(t as (key: string) => string)(`bmiCategory.${bmiData.status}`)}</p>
+            <p className="font-medium text-foreground">
+              {bmiData.bmi != null ? (t as (key: string) => string)(`bmiCategory.${bmiData.status}`) : "--"}
+            </p>
           </div>
           <div className="space-y-1">
             <p className="text-muted-foreground">{t("targetWeight")}</p>
             <p className="font-medium text-foreground">
-              {bmiData.targetWeightKg != null ? `${bmiData.targetWeightKg.toFixed(1)} kg` : "--"}
+              {bmiData.targetWeightKg != null ? `${oneDecimal(bmiData.targetWeightKg)} kg` : "--"}
             </p>
           </div>
           {/*
