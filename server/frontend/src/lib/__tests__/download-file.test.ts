@@ -1,3 +1,5 @@
+// Node's Response reads Blob bodies through stream(), which the jsdom Blob does not have.
+import { Blob } from "node:buffer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   closePendingTab,

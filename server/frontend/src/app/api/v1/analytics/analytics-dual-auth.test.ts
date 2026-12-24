@@ -18,7 +18,7 @@ vi.mock("@/lib/redis-cache", () => ({
   cacheKey: (principal: string, name: string) => `${principal}:${name}`,
 }));
 
-global.fetch = fetchMock as any;
+global.fetch = fetchMock as unknown as typeof fetch;
 
 describe("GET /api/v1/analytics/gamification-summary — dual auth + cache", () => {
   beforeEach(() => {

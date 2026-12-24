@@ -138,7 +138,8 @@ describe("Property 8: BFF auth gating for admin routes", () => {
     vi.mocked(bffGuard.requireAdminSession).mockReset();
     mockCoreProxyFn.mockReset();
     // Default coreProxy response: shape satisfies the users route (needs data array + meta)
-    mockCoreProxyFn.mockResolvedValue(
+    // A new response per call: a body can be read only once.
+    mockCoreProxyFn.mockImplementation(async () =>
       NextResponse.json({ data: [], meta: { page: 1, per_page: 20, total: 0 } }, { status: 200 }),
     );
   });
