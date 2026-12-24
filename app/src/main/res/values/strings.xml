@@ -72,6 +72,7 @@
     <string name="auth_pw_rule_special">Có ít nhất 1 ký tự đặc biệt (!@#$…)</string>
     <string name="auth_error_required">Vui lòng không để trống</string>
     <string name="auth_error_username_short">Tên đăng nhập tối thiểu 3 ký tự</string>
+    <string name="auth_error_username_invalid">Dùng 3–30 ký tự: chữ không dấu, số hoặc dấu gạch dưới, bắt đầu bằng chữ cái</string>
     <string name="auth_error_already_taken">Đã được sử dụng</string>
     <string name="auth_error_invalid_email">Email không hợp lệ</string>
     <string name="auth_error_weak_password">Mật khẩu chưa đáp ứng đủ yêu cầu</string>
@@ -222,8 +223,8 @@
     <string name="climate_warn_aqi">Chất lượng không khí kém (AQI &gt; 150). Hạn chế tập luyện ngoài trời.</string>
     <string name="climate_warn_uv">Chỉ số UV rất cao (UV ≥ 8). Tránh nắng gắt hoặc tập trong nhà.</string>
     <string name="climate_warn_aqi_uv">AQI &gt; 150 và UV ≥ 8. Nên chuyển bài tập vào trong nhà và uống đủ nước.</string>
-    <string name="climate_good_outdoor">Điều kiện thời tiết thuận lợi cho hoạt động ngoài trời.</string>
     <string name="climate_warn_aqi_sensitive">Không khí kém cho nhóm nhạy cảm (AQI trên 100). Trẻ nhỏ, người lớn tuổi, người có bệnh tim hoặc phổi nên hạn chế vận động mạnh ngoài trời.</string>
+    <string name="climate_good_outdoor">Điều kiện thời tiết thuận lợi cho hoạt động ngoài trời.</string>
     <string name="climate_permission_prompt">Cấp quyền vị trí gần đúng để nhận gợi ý nước uống và cảnh báo AQI/UV.</string>
 
     <!-- Meals Snap -->
