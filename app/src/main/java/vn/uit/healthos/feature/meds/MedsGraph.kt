@@ -109,8 +109,7 @@ fun NavGraphBuilder.medsGraph(navController: NavController) {
             onRefill = viewModel::refillSelected,
             onDelete = viewModel::deleteSelected,
             onEdit = {
-                viewModel.startEditPlan()
-                navController.navigate(MedPlanEditDestination)
+                if (viewModel.startEditPlan()) navController.navigate(MedPlanEditDestination)
             },
             onBack = { navController.popBackStack() },
         )
