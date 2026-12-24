@@ -22,6 +22,7 @@ class VoiceInput(
     private val onError: (Int) -> Unit,
 ) {
     private var recognizer: SpeechRecognizer? = null
+    private var stopRequested = false
 
     fun isAvailable(): Boolean = SpeechRecognizer.isRecognitionAvailable(context)
 
@@ -31,24 +32,24 @@ class VoiceInput(
             return
         }
         cancel()
+        stopRequested = false
+        var ready = false
         val sr = SpeechRecognizer.createSpeechRecognizer(context)
         sr.setRecognitionListener(
             object : RecognitionListener {
-                override fun onReadyForSpeech(params: Bundle?) = onListeningChanged(true)
+                override fun onReadyForSpeech(params: Bundle?) {
+                    ready = true
+                    onListeningChanged(true)
+                }
+
                 override fun onBeginningOfSpeech() = Unit
                 override fun onRmsChanged(rmsdB: Float) = Unit
                 override fun onBufferReceived(buffer: ByteArray?) = Unit
                 override fun onEndOfSpeech() = Unit
                 override fun onError(error: Int) {
                     release()
-                    when (error) {
-                        SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> onError(R.string.chat_voice_no_match)
-                        // A stop right after start (quick tap) ends here without a message; the end signal below
-                        // still lets the caller leave its waiting state.
-                        SpeechRecognizer.ERROR_CLIENT -> Unit
-                        SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> onError(R.string.chat_voice_network)
-                        else -> onError(R.string.chat_voice_failed)
-                    }
+                    // Without a message the end signal below still lets the caller leave its waiting state.
+                    voiceErrorMessage(error, ready, stopRequested)?.let(onError)
                     onListeningChanged(false)
                 }
 
@@ -78,6 +79,7 @@ class VoiceInput(
 
     /** Ends dictation but still delivers the final result through onResults, which then releases the recognizer. */
     fun stopListening() {
+        stopRequested = true
         recognizer?.stopListening()
     }
 
@@ -94,4 +96,16 @@ class VoiceInput(
         recognizer?.destroy()
         recognizer = null
     }
+}
+
+/**
+ * The message for a recognizer [error], or null when there is nothing to tell. `ERROR_CLIENT` after the caller stopped
+ * is just a quick tap; before the recognizer was ever [ready] and with nobody stopping it, the phone has no working
+ * recognition service (another app can declare one, so `isRecognitionAvailable` is true while none is selected).
+ */
+internal fun voiceErrorMessage(error: Int, ready: Boolean, stopRequested: Boolean): Int? = when (error) {
+    SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> R.string.chat_voice_no_match
+    SpeechRecognizer.ERROR_CLIENT -> if (ready || stopRequested) null else R.string.chat_voice_no_service
+    SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> R.string.chat_voice_network
+    else -> R.string.chat_voice_failed
 }
