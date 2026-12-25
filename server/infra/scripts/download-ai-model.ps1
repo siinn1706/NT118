@@ -138,9 +138,13 @@ function Download-GDriveFile {
 }
 
 $envMap = Get-EnvMap -Path $EnvFile
+# Git LFS file pinned to a commit; Google Drive is only tried when this download fails.
+$defaultMirrorUrl = "https://media.githubusercontent.com/media/h-nam01/FoodDetector/4afefbee693e0e9a6771d65ca1f8f291034e2cf9/model/yolov10/YOLOv10b_VietFood67_SGD_new_bigger.pt"
 $defaultFileId = "1n9tMmb2P5rAlIJsZrBB1wtjRmCKFreZc"
 $defaultModelPath = "./models/yolov10/YOLOv10b_VietFood67_SGD_new_bigger.pt"
 
+$mirrorUrl = @($env:AI_YOLO_MIRROR_URL, $envMap["AI_YOLO_MIRROR_URL"], $defaultMirrorUrl) |
+    Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -First 1
 $fileId = $envMap["AI_YOLO_GDRIVE_FILE_ID"]
 $rawModelPath = $envMap["AI_YOLO_MODEL_PATH"]
 $expectedSha = $envMap["AI_YOLO_MODEL_SHA256"]
@@ -181,11 +185,15 @@ if ((Test-Path $modelPath) -and -not $Force) {
     }
 }
 
-Write-Host "[MODEL] Downloading model from Google Drive (id=$fileId)..." -ForegroundColor Cyan
+Write-Host "[MODEL] Downloading model from $mirrorUrl..." -ForegroundColor Cyan
 $tmpDownload = [System.IO.Path]::GetTempFileName()
 
 try {
-    Download-GDriveFile -FileId $fileId -DestinationPath $tmpDownload
+    & curl.exe -fsSL --retry 2 $mirrorUrl -o $tmpDownload
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "[MODEL] Mirror download failed. Trying Google Drive (id=$fileId)..." -ForegroundColor Yellow
+        Download-GDriveFile -FileId $fileId -DestinationPath $tmpDownload
+    }
 
     if ($hasExpectedSha) {
         $actualSha = Get-Sha256 -Path $tmpDownload

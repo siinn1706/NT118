@@ -25,16 +25,16 @@ CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8001", "--reload
 # ── Model fetch stage (prod only) ─────────────────────────────────────────────
 # Downloads + verifies the YOLO weights at build time so the prod image is
 # self-contained. Two source modes:
-#   * AI_YOLO_MIRROR_URL    — direct https URL (preferred for CI). Optional
+#   * AI_YOLO_MIRROR_URL    — direct https URL (default: Git LFS of the FoodDetector repo). Optional
 #                             bearer token via BuildKit secret:
 #                             docker buildx build --secret id=ai_yolo_mirror_token,src=token.txt
-#   * AI_YOLO_GDRIVE_FILE_ID — public Google Drive id (default, no creds).
+#   * AI_YOLO_GDRIVE_FILE_ID — public Google Drive id, used when the mirror URL is empty.
 # AI_YOLO_MODEL_SHA256 is mandatory — the fetch script refuses to run without it.
 FROM base AS model-fetch
 ARG AI_YOLO_GDRIVE_FILE_ID=1n9tMmb2P5rAlIJsZrBB1wtjRmCKFreZc
 ARG AI_YOLO_MODEL_SHA256=2e4a0cd266c5b723d67e5d5e9528114d87178cb453bab2f449beb0b19fd90465
 ARG AI_YOLO_MODEL_PATH=models/yolov10/YOLOv10b_VietFood67_SGD_new_bigger.pt
-ARG AI_YOLO_MIRROR_URL=""
+ARG AI_YOLO_MIRROR_URL="https://media.githubusercontent.com/media/h-nam01/FoodDetector/4afefbee693e0e9a6771d65ca1f8f291034e2cf9/model/yolov10/YOLOv10b_VietFood67_SGD_new_bigger.pt"
 ENV AI_YOLO_GDRIVE_FILE_ID=${AI_YOLO_GDRIVE_FILE_ID} \
 	AI_YOLO_MODEL_SHA256=${AI_YOLO_MODEL_SHA256} \
 	AI_YOLO_MIRROR_URL=${AI_YOLO_MIRROR_URL}

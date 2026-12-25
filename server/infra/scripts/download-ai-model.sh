@@ -120,9 +120,13 @@ download_from_gdrive() {
   exit 1
 }
 
+# Git LFS file pinned to a commit; Google Drive is only tried when this download fails.
+DEFAULT_MIRROR_URL="https://media.githubusercontent.com/media/h-nam01/FoodDetector/4afefbee693e0e9a6771d65ca1f8f291034e2cf9/model/yolov10/YOLOv10b_VietFood67_SGD_new_bigger.pt"
 DEFAULT_FILE_ID="1n9tMmb2P5rAlIJsZrBB1wtjRmCKFreZc"
 DEFAULT_MODEL_PATH="./models/yolov10/YOLOv10b_VietFood67_SGD_new_bigger.pt"
 
+MIRROR_URL="${AI_YOLO_MIRROR_URL:-$(read_env_value "AI_YOLO_MIRROR_URL")}"
+MIRROR_URL="${MIRROR_URL:-$DEFAULT_MIRROR_URL}"
 FILE_ID="$(read_env_value "AI_YOLO_GDRIVE_FILE_ID")"
 RAW_MODEL_PATH="$(read_env_value "AI_YOLO_MODEL_PATH")"
 EXPECTED_SHA="$(read_env_value "AI_YOLO_MODEL_SHA256" | tr '[:upper:]' '[:lower:]')"
@@ -166,8 +170,11 @@ cleanup_download() {
 }
 trap cleanup_download EXIT
 
-echo "[MODEL] Downloading model from Google Drive (id=$FILE_ID)..."
-download_from_gdrive "$FILE_ID" "$TMP_DOWNLOAD"
+echo "[MODEL] Downloading model from $MIRROR_URL..."
+if ! curl -fsSL --retry 2 "$MIRROR_URL" -o "$TMP_DOWNLOAD"; then
+  echo "[MODEL] Mirror download failed. Trying Google Drive (id=$FILE_ID)..."
+  download_from_gdrive "$FILE_ID" "$TMP_DOWNLOAD"
+fi
 
 if [[ -n "$EXPECTED_SHA" ]]; then
   ACTUAL_SHA="$(sha256_file "$TMP_DOWNLOAD")"
