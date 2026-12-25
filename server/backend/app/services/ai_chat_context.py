@@ -20,6 +20,7 @@ import logging
 import statistics
 import uuid
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -27,12 +28,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.core import (
     HealthMetric,
     Meal,
+    MealStatusEnum,
     MetricTypeEnum,
     Reminder,
     ReminderTypeEnum,
     User,
 )
 from app.services.daily_steps import average_daily_steps
+from app.services.reminder_recurrence import DEFAULT_TZID, reminder_today_window
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -40,6 +43,11 @@ _LOGGER = logging.getLogger(__name__)
 # chars ≈ 1500 tokens which is a comfortable ceiling on top of the system
 # prompt without crowding the model's context window.
 _USER_CONTEXT_CHAR_BUDGET = 6000
+
+# Only the latest meals of the day are listed by name; the day totals still
+# cover every meal.
+_TODAY_MEALS_LISTED = 10
+_MEAL_NAME_MAX_CHARS = 80
 
 
 _BASE_PROMPT_VI = """\
@@ -193,6 +201,56 @@ async def _meals_3d(db: AsyncSession, user_id: uuid.UUID) -> dict[str, Any]:
         "protein_total_3d": round(totals["protein_g"], 1),
         "carbs_total_3d": round(totals["carbs_g"], 1),
         "fat_total_3d": round(totals["fat_g"], 1),
+    }
+
+
+def _calories(meal: Meal) -> float:
+    nutrition = meal.nutrition_result
+    try:
+        return float(nutrition.get("calories") or 0) if isinstance(nutrition, dict) else 0.0
+    except (TypeError, ValueError):
+        return 0.0
+
+
+async def build_today_context(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    now: datetime.datetime | None = None,
+) -> dict[str, Any]:
+    """Local time and today's meals, so chat can answer "what did I eat today?".
+
+    Kept out of ``build_user_context`` because the dashboard callers of that
+    function only need the multi-day aggregates.
+    """
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    tz = ZoneInfo(DEFAULT_TZID)
+    start, end = reminder_today_window(DEFAULT_TZID, now)
+    meals = (
+        await db.execute(
+            select(Meal)
+            .where(
+                and_(
+                    Meal.user_id == user_id,
+                    Meal.status == MealStatusEnum.ANALYZED,
+                    Meal.logged_at >= start,
+                    Meal.logged_at < end,
+                )
+            )
+            .order_by(Meal.logged_at)
+        )
+    ).scalars().all()
+    return {
+        "local_time": now.astimezone(tz).strftime("%Y-%m-%d %H:%M"),
+        "meals_logged": len(meals),
+        "calories_total": round(sum(_calories(meal) for meal in meals), 1),
+        "meals": [
+            {
+                "time": meal.logged_at.astimezone(tz).strftime("%H:%M"),
+                "name": " ".join(meal.name.split())[:_MEAL_NAME_MAX_CHARS],
+                "calories": round(_calories(meal), 1),
+            }
+            for meal in meals[-_TODAY_MEALS_LISTED:]
+        ],
     }
 
 
