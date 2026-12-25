@@ -403,28 +403,9 @@ fun ChatScreen(
                     .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 8.dp + bottomInset),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                val err = state.errorMessage?.asString()
-                    ?: voiceError?.let { stringResource(it) }
-                    ?: if (state.retryAvailable) stringResource(R.string.chat_stream_failed) else null
-                if (err != null) {
-                    GlassBanner(
-                        message = err,
-                        tone = GlassBannerTone.Error,
-                        actionLabel = if (state.retryAvailable && !state.isStreaming) {
-                            stringResource(R.string.action_retry)
-                        } else {
-                            null
-                        },
-                        onAction = if (state.retryAvailable && !state.isStreaming) onRetryLast else null,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                } else if (state.infoMessage != null) {
-                    GlassBanner(
-                        message = state.infoMessage.asString(),
-                        tone = GlassBannerTone.Success,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
+                // In a composable of its own: with the banner inline here, clearing it rebuilt the composer below, which
+                // dropped the press that had just cleared it.
+                ComposerBanner(state = state, voiceError = voiceError, onRetryLast = onRetryLast)
 
                 Composer(
                     state = state,
@@ -468,6 +449,29 @@ fun ChatScreen(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun ComposerBanner(state: ChatUiState, voiceError: Int?, onRetryLast: () -> Unit) {
+    val error = state.errorMessage?.asString()
+        ?: voiceError?.let { stringResource(it) }
+        ?: if (state.retryAvailable) stringResource(R.string.chat_stream_failed) else null
+    if (error != null) {
+        val canRetry = state.retryAvailable && !state.isStreaming
+        GlassBanner(
+            message = error,
+            tone = GlassBannerTone.Error,
+            actionLabel = if (canRetry) stringResource(R.string.action_retry) else null,
+            onAction = if (canRetry) onRetryLast else null,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    } else if (state.infoMessage != null) {
+        GlassBanner(
+            message = state.infoMessage.asString(),
+            tone = GlassBannerTone.Success,
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 
@@ -764,7 +768,9 @@ private fun HoldToTalkMicButton(
                         val event = awaitPointerEvent()
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
                         if (!change.pressed) {
-                            released = true
+                            // A gesture the system cancels also ends as "not pressed", already consumed. Nobody let go,
+                            // so it must not send what was heard.
+                            released = !change.isConsumed
                             break
                         }
                         change.consume()

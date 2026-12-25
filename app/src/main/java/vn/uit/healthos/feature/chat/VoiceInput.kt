@@ -1,9 +1,12 @@
 package vn.uit.healthos.feature.chat
 
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.provider.Settings
 import android.speech.RecognitionListener
+import android.speech.RecognitionService
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import vn.uit.healthos.R
@@ -34,7 +37,7 @@ class VoiceInput(
         cancel()
         stopRequested = false
         var ready = false
-        val sr = SpeechRecognizer.createSpeechRecognizer(context)
+        val sr = SpeechRecognizer.createSpeechRecognizer(context, fallbackRecognizer())
         sr.setRecognitionListener(
             object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {
@@ -77,6 +80,17 @@ class VoiceInput(
         sr.startListening(intent)
     }
 
+    /** Null keeps the phone's own choice of recognition service. */
+    private fun fallbackRecognizer(): ComponentName? {
+        val selected = runCatching {
+            Settings.Secure.getString(context.contentResolver, SELECTED_RECOGNIZER_SETTING)
+        }.getOrNull()
+        val installed = context.packageManager
+            .queryIntentServices(Intent(RecognitionService.SERVICE_INTERFACE), 0)
+            .map { ComponentName(it.serviceInfo.packageName, it.serviceInfo.name).flattenToString() }
+        return recognizerToUse(selected, installed)?.let(ComponentName::unflattenFromString)
+    }
+
     /** Ends dictation but still delivers the final result through onResults, which then releases the recognizer. */
     fun stopListening() {
         stopRequested = true
@@ -95,6 +109,20 @@ class VoiceInput(
     private fun release() {
         recognizer?.destroy()
         recognizer = null
+    }
+}
+
+private const val SELECTED_RECOGNIZER_SETTING = "voice_recognition_service"
+private val GOOGLE_RECOGNIZER_PACKAGES = listOf("com.google.android.tts", "com.google.android.googlequicksearchbox")
+
+/**
+ * The service to ask for by name, or null to use the one [selected] on the phone. Some phones (HyperOS) select none
+ * and offer no working setting for it, although Google's recognizer is among the [installed] components.
+ */
+internal fun recognizerToUse(selected: String?, installed: List<String>): String? {
+    if (!selected.isNullOrBlank()) return null
+    return GOOGLE_RECOGNIZER_PACKAGES.firstNotNullOfOrNull { name ->
+        installed.firstOrNull { it.substringBefore('/') == name }
     }
 }
 
