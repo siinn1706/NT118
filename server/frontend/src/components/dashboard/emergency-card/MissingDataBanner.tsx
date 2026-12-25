@@ -10,7 +10,7 @@
 import { AlertTriangle, ChevronRight, Info } from "lucide-react";
 import { Link } from "@/navigation";
 import * as React from "react";
-import { useLocale, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 
 import { cn } from "@/lib/utils";
 import type { CompletenessNudge } from "@/lib/emergency-card-types";
@@ -22,7 +22,6 @@ interface MissingDataBannerProps {
 
 export function MissingDataBanner({ nudges, completenessScore }: MissingDataBannerProps) {
   const t = useTranslations("dashboard.emergencyCard.nudges");
-  const locale = useLocale();
 
   if (nudges.length === 0) {
     return (
@@ -72,7 +71,6 @@ export function MissingDataBanner({ nudges, completenessScore }: MissingDataBann
           nudges={critical}
           icon={AlertTriangle}
           tone="critical"
-          locale={locale}
           t={t}
         />
       )}
@@ -81,7 +79,6 @@ export function MissingDataBanner({ nudges, completenessScore }: MissingDataBann
           nudges={recommended}
           icon={Info}
           tone="recommended"
-          locale={locale}
           t={t}
         />
       )}
@@ -93,45 +90,40 @@ function NudgeList({
   nudges,
   icon: Icon,
   tone,
-  locale,
   t,
 }: {
   nudges: CompletenessNudge[];
   icon: React.ElementType;
   tone: "critical" | "recommended";
-  locale: string;
   t: ReturnType<typeof useTranslations<"dashboard.emergencyCard.nudges">>;
 }) {
   return (
     <ul className="divide-y divide-border rounded-lg border border-border bg-card">
-      {nudges.map((n) => {
-        const fix = `/${locale}${n.fix_path}`;
-        return (
-          <li key={`${n.level}-${n.field}`}>
-            <Link
-              href={fix}
-              className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-muted focus-visible:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-            >
-              <Icon
-                className={cn(
-                  "size-4 shrink-0",
-                  tone === "critical"
-                    ? "text-red-700 dark:text-red-400"
-                    : "text-amber-700 dark:text-amber-400"
-                )}
-                aria-hidden
-              />
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-medium text-foreground">
-                  {t(`messages.${n.message_key}` as Parameters<typeof t>[0])}
-                </p>
-                <p className="text-xs text-muted-foreground">{t("fixInProfile")}</p>
-              </div>
-              <ChevronRight className="size-4 text-muted-foreground" aria-hidden />
-            </Link>
-          </li>
-        );
-      })}
+      {nudges.map((n) => (
+        <li key={`${n.level}-${n.field}`}>
+          <Link
+            href={n.fix_path}
+            className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-muted focus-visible:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          >
+            <Icon
+              className={cn(
+                "size-4 shrink-0",
+                tone === "critical"
+                  ? "text-red-700 dark:text-red-400"
+                  : "text-amber-700 dark:text-amber-400"
+              )}
+              aria-hidden
+            />
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-medium text-foreground">
+                {t(`messages.${n.message_key}` as Parameters<typeof t>[0])}
+              </p>
+              <p className="text-xs text-muted-foreground">{t("fixInProfile")}</p>
+            </div>
+            <ChevronRight className="size-4 text-muted-foreground" aria-hidden />
+          </Link>
+        </li>
+      ))}
     </ul>
   );
 }
