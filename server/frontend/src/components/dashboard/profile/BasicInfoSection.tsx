@@ -21,6 +21,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { ProfileSection } from "./ProfileSection";
+import { ReadOnlyRow } from "./ReadOnlyRow";
 import type { ProfileFormValues } from "@/lib/validators/profile-schema";
 import { formatDay } from "@/lib/format-utils";
 import { deviceToday } from "@/lib/local-day";
@@ -33,17 +34,6 @@ const BLOOD_TYPES = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"];
 const subscribeToTodaySnapshot = () => () => {};
 const getTodaySnapshot = deviceToday;
 const getServerTodaySnapshot = () => undefined;
-
-function ReadOnlyRow({ label, value }: { label: string; value: string | null }) {
-  return (
-    <div className="space-y-0.5">
-      <p className="text-xs font-medium text-muted-foreground">{label}</p>
-      <p className="text-sm text-foreground">
-        {value ?? <span className="italic text-muted-foreground/60">N/A</span>}
-      </p>
-    </div>
-  );
-}
 
 export function BasicInfoSection({ isEditing }: BasicInfoSectionProps) {
   const t = useTranslations("dashboard.profile");

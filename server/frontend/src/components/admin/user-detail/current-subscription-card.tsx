@@ -1,6 +1,5 @@
 "use client";
 
-import * as React from "react";
 import { PlanBadge } from "@/components/admin/shared/PlanBadge";
 import { relativeTime } from "@/lib/admin/relative-time";
 import type { UserSubscription } from "./ProfileSection";

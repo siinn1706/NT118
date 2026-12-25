@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, use, useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter } from "@/navigation";
 import { useSearchParams } from "next/navigation";
 import { ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
@@ -13,52 +13,13 @@ import { OnboardingStep4 } from "@/components/onboarding/OnboardingStep4";
 import { OnboardingStep5 } from "@/components/onboarding/OnboardingStep5";
 import { OnboardingWelcome } from "@/components/onboarding/OnboardingWelcome";
 import { OnboardingReview } from "@/components/onboarding/OnboardingReview";
+import type { OnboardingData } from "@/components/onboarding/onboarding-types";
 import { Stepper, type StepperItem } from "@/components/shared/page";
 import { InlineNotice } from "@/components/shared/state";
 import { useNotification } from "@/hooks/use-notification";
 import { useOnboardingDraft } from "@/hooks/useOnboardingDraft";
 import { track } from "@/lib/analytics";
 import { getLocaleTag } from "@/lib/format-utils";
-
-interface OnboardingData {
-  fullName?: string;
-  dateOfBirth?: string;
-  gender?: "male" | "female" | "other";
-  bloodType?: string;
-  heightCm?: number;
-  weightKg?: number;
-  phone?: string;
-  address?: string;
-  emergencyContacts?: Array<{
-    name: string;
-    email?: string;
-    phone: string;
-    relationship: string;
-  }>;
-  medicalInfo?: {
-    allergies?: string;
-    chronicConditions?: string;
-    currentMedications?: string;
-    notes?: string;
-  };
-}
-
-interface OnboardingContextType {
-  data: OnboardingData;
-  updateData: (updates: Partial<OnboardingData>) => void;
-  fieldErrors: Record<string, string>;
-  clearFieldError: (field: string) => void;
-}
-
-const OnboardingContext = createContext<OnboardingContextType | null>(null);
-
-export function useOnboarding() {
-  const context = use(OnboardingContext);
-  if (!context) {
-    throw new Error("useOnboarding must be used within OnboardingPage");
-  }
-  return context;
-}
 
 // Step indices:
 //   0 = Welcome
@@ -396,89 +357,78 @@ export default function OnboardingPageClient() {
     }
     return null;
   }, [draft.hydrated, draft.lastSavedAt, draft.status, locale, t]);
-  const onboardingContextValue = useMemo(
-    () => ({
-      data: draft.data,
-      updateData,
-      fieldErrors,
-      clearFieldError,
-    }),
-    [clearFieldError, draft.data, fieldErrors, updateData],
-  );
 
   return (
-    <OnboardingContext.Provider value={onboardingContextValue}>
-      <div className="min-h-[100dvh] bg-gradient-to-b from-cyan-50 to-white py-8 px-4 dark:from-cyan-950/20 dark:to-background">
-        <div className="mx-auto w-full max-w-2xl">
-          {/* Stepper */}
-          <div className="mb-6">
-            <Stepper
-              steps={stepperItems}
-              activeIndex={stepperActiveIndex}
-              navigableIndexes={Array.from(
-                { length: Math.min(Math.max(0, stepperActiveIndex + 1), stepperItems.length) },
-                (_, i) => i,
-              )}
-              onStepClick={(i) => goToStep(i + 1)}
-              ariaLabel={t("welcome.title")}
-              optionalLabel={t("optional")}
-            />
-          </div>
+    <div className="min-h-[100dvh] bg-gradient-to-b from-cyan-50 to-white py-8 px-4 dark:from-cyan-950/20 dark:to-background">
+      <div className="mx-auto w-full max-w-2xl">
+        {/* Stepper */}
+        <div className="mb-6">
+          <Stepper
+            steps={stepperItems}
+            activeIndex={stepperActiveIndex}
+            navigableIndexes={Array.from(
+              { length: Math.min(Math.max(0, stepperActiveIndex + 1), stepperItems.length) },
+              (_, i) => i,
+            )}
+            onStepClick={(i) => goToStep(i + 1)}
+            ariaLabel={t("welcome.title")}
+            optionalLabel={t("optional")}
+          />
+        </div>
 
-          {/* Step Content */}
-          <div className="rounded-lg border bg-card p-6 shadow-sm">
-            {validationSummary && (
-              <div
-                className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
-                role="alert"
-              >
-                {validationSummary}
-              </div>
-            )}
-            {submitError && (
-              <div
-                className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
-                role="alert"
-              >
-                {submitError}
-              </div>
-            )}
-            {!draft.hydrated ? (
-              <div className="flex h-40 items-center justify-center">
-                <Loader2 className="size-5 animate-spin text-muted-foreground" aria-hidden />
-              </div>
-            ) : (
-              renderStep()
-            )}
-          </div>
-
-          {/* Navigation */}
-          <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="min-h-[1.25rem] order-2 sm:order-1">{draftIndicator}</div>
-            <div className="order-1 flex items-center justify-between gap-2 sm:order-2 sm:justify-end">
-              <Button
-                variant="outline"
-                onClick={handleBack}
-                disabled={currentStep === FIRST_STEP || isSubmitting}
-              >
-                <ChevronLeft className="mr-1 size-4" aria-hidden />
-                {t("nav.back")}
-              </Button>
-              {currentStep === LAST_STEP ? (
-                <Button onClick={handleSubmit} disabled={isSubmitting || !consent}>
-                  {isSubmitting && <Loader2 className="mr-2 size-4 animate-spin" aria-hidden />}
-                  {isSubmitting ? t("nav.submitting") : t("nav.submit")}
-                </Button>
-              ) : (
-                <Button onClick={handleNext} disabled={isSubmitting}>
-                  {t("nav.next")}
-                  <ChevronRight className="ml-1 size-4" aria-hidden />
-                </Button>
-              )}
+        {/* Step Content */}
+        <div className="rounded-lg border bg-card p-6 shadow-sm">
+          {validationSummary && (
+            <div
+              className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+              role="alert"
+            >
+              {validationSummary}
             </div>
+          )}
+          {submitError && (
+            <div
+              className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+              role="alert"
+            >
+              {submitError}
+            </div>
+          )}
+          {!draft.hydrated ? (
+            <div className="flex h-40 items-center justify-center">
+              <Loader2 className="size-5 animate-spin text-muted-foreground" aria-hidden />
+            </div>
+          ) : (
+            renderStep()
+          )}
+        </div>
+
+        {/* Navigation */}
+        <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-h-[1.25rem] order-2 sm:order-1">{draftIndicator}</div>
+          <div className="order-1 flex items-center justify-between gap-2 sm:order-2 sm:justify-end">
+            <Button
+              variant="outline"
+              onClick={handleBack}
+              disabled={currentStep === FIRST_STEP || isSubmitting}
+            >
+              <ChevronLeft className="mr-1 size-4" aria-hidden />
+              {t("nav.back")}
+            </Button>
+            {currentStep === LAST_STEP ? (
+              <Button onClick={handleSubmit} disabled={isSubmitting || !consent}>
+                {isSubmitting && <Loader2 className="mr-2 size-4 animate-spin" aria-hidden />}
+                {isSubmitting ? t("nav.submitting") : t("nav.submit")}
+              </Button>
+            ) : (
+              <Button onClick={handleNext} disabled={isSubmitting}>
+                {t("nav.next")}
+                <ChevronRight className="ml-1 size-4" aria-hidden />
+              </Button>
+            )}
           </div>
         </div>
       </div>
-    </OnboardingContext.Provider>
+    </div>
   );
 }

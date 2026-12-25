@@ -54,8 +54,8 @@ function runGuard(srcDir) {
 // does not accept CLI overrides, so we test via a shim that re-exports the
 // walk logic. Instead, we test by pointing a modified copy at our synthetic tree.
 //
-// Simpler: just exercise the real script against the real frontend/src after
-// Phase 2/3 lands (Test 6). For Tests 1–5, we use the shim approach by passing
+// Simpler: just exercise the real script against the real frontend/src
+// (Test 6). For Tests 1–5, we use the shim approach by passing
 // a fake SRC_OVERRIDE env var and patching the import.
 //
 // Because the guard script doesn't read process.env for its SRC_DIR, the cleanest
@@ -194,7 +194,7 @@ test('Test 5: violation inside __tests__/ excluded dir is skipped', () => {
   }
 });
 
-test('Test 6 (red-team C4): real BFF route handler exits clean under SERVER_PATH_PREFIXES allowlist', () => {
+test('Test 6: real BFF route handler exits clean under SERVER_PATH_PREFIXES allowlist', () => {
   const feRoot = resolve(__dirname, '../..');
   const srcDir = join(feRoot, 'src');
   const authRoutePath = join(srcDir, 'app/api/v1/auth/route.ts');

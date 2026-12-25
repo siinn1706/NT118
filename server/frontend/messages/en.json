@@ -1,35 +1,20 @@
 {
-  "charts": {
-    "periodComparison": {
-      "currentPeriod": "Current period ({label})",
-      "previousPeriod": "Previous period"
-    }
-  },
   "nav": {
     "home": "Home",
     "about": "About Us",
     "services": "Services",
-    "features": "Services",
     "plans": "Plans",
     "articles": "Health Insights",
     "signIn": "Sign In",
-    "register": "Sign Up",
-    "tryFree": "Try Free",
-    "navigation": "Navigation",
-    "switchLang": "VI"
+    "register": "Sign Up"
   },
   "common": {
-    "readMore": "Read More",
     "viewAll": "View All",
-    "getStarted": "Get Started",
-    "learnMore": "Learn More",
     "loadMore": "Load More",
-    "by": "By",
     "close": "Close",
     "noResults": "No results found.",
     "all": "All",
     "search": "Search...",
-    "sort": "Sort",
     "submit": "Submit",
     "today": "Today",
     "yesterday": "Yesterday",
@@ -38,15 +23,7 @@
     "tryAgain": "Try Again",
     "manualEntry": "Manual Entry",
     "confirm": "Confirm",
-    "perDay": "{v}/day",
     "dailyTarget": "{pct}% daily target",
-    "vitamins": "Vitamins",
-    "mealTypeLabels": {
-      "breakfast": "Breakfast",
-      "lunch": "Lunch",
-      "dinner": "Dinner",
-      "snack": "Snack"
-    },
     "timeRange": {
       "days7": "7 days",
       "days30": "30 days",
@@ -69,9 +46,7 @@
         "private": "Your health information stays private and is encrypted in transit and at rest.",
         "resume": "Leave any time and resume right where you left off.",
         "skipOptional": "Optional steps are clearly marked — skip what isn't relevant."
-      },
-      "primaryCta": "Let's get started",
-      "skipForNow": "I'll do this later"
+      }
     },
     "stepLabels": {
       "welcome": "Welcome",
@@ -91,13 +66,6 @@
       "emergency": "Who should we notify in an emergency?",
       "medical": "Anything we should know clinically?",
       "review": "Review and confirm"
-    },
-    "whyWeAsk": {
-      "basics": "Why we ask: your name and date of birth personalise reminders, summaries, and care suggestions.",
-      "health": "Why we ask: height and weight let us compute your BMI and tailor risk insights.",
-      "contact": "Why we ask: we'll only call this number if there's a critical alert about your account or health.",
-      "emergency": "Why we ask: emergency contacts are surfaced to first responders if you trigger an SOS.",
-      "medical": "Why we ask: known allergies and conditions help our risk engine flag dangerous interactions."
     },
     "step1": {
       "title": "Basic Information",
@@ -213,7 +181,6 @@
       "consentRequired": "Please confirm consent to continue."
     },
     "draft": {
-      "savedJustNow": "Draft saved",
       "savedAt": "Draft saved · {time}",
       "saving": "Saving draft…",
       "saveFailed": "Couldn't save your progress to this device. Your current step is still safe — try again or finish in one sitting."
@@ -221,14 +188,12 @@
     "nav": {
       "back": "Back",
       "next": "Next",
-      "skip": "Skip for now",
       "submit": "Finish setup",
       "submitting": "Submitting…"
     },
     "validation": {
       "summary": "Please correct the highlighted fields to continue."
     },
-    "emergencyContactRequired": "Please add at least 1 emergency contact",
     "saveError": "Could not save information",
     "saveSuccess": "Welcome to HealthOS — your profile is set up!",
     "saveGenericError": "An error occurred. Please try again."
@@ -237,41 +202,15 @@
     "unknown": "An unknown error occurred",
     "generic": "An error occurred",
     "network": "Can't reach the server. Please check your connection.",
-    "networkError": "Network error. Please check your connection.",
-    "serverError": "Server error. Please try again later.",
     "invalidEmail": "Invalid email address",
-    "invalidPhone": "Invalid phone number",
     "required": "{field} is required",
     "loginFailed": "Login failed",
     "loginSuccess": "Login successful!",
     "emailTaken": "Email already in use. Please use a different email.",
     "genericTryAgain": "An error occurred. Please try again.",
     "sessionExpired": "Session expired",
-    "accountNotFoundEmail": "No account found for this email address",
-    "accountNotFoundUsername": "No account found for this username",
-    "accountLocked": "Account locked. Please try again in {minutes} minutes.",
-    "invalidCredentials": "Incorrect username or password",
-    "otpLocked": "Too many invalid OTP attempts. Please wait before trying again.",
     "otpInvalid": "Invalid OTP code",
-    "otpExpired": "OTP code has expired",
-    "passwordBreached": "This password has appeared in a data breach. Please choose a different password.",
-    "otpRequired": "OTP verification is required",
-    "otpSendFailed": "Failed to send OTP. Please try again.",
-    "accountCreateFailed": "Account creation failed. Please try again.",
     "registrationFailed": "Failed to send OTP. Please try again.",
-    "alerts": {
-      "heartRateHigh": "Heart rate {value} {unit} exceeds the safe threshold of {threshold} {unit}",
-      "bpSystolicHigh": "Systolic blood pressure {value} {unit} exceeds the safe threshold of {threshold} {unit}",
-      "bpDiastolicHigh": "Diastolic blood pressure {value} {unit} exceeds the safe threshold of {threshold} {unit}",
-      "calorieHigh": "Today's calorie intake {value} {unit} is above the recommended {threshold} {unit}",
-      "calorieLow": "Today's calorie intake {value} {unit} is below the recommended minimum",
-      "calorieNormal": "Calorie intake is within the healthy range",
-      "activityGood": "Great job! You've reached your activity goal today",
-      "stepsLow": "Only {value} {unit} today — try to reach {threshold} {unit}",
-      "sleepLow": "Sleep duration {value} {unit} is below the recommended {threshold} {unit}",
-      "bmiOverweight": "BMI {value} {unit} indicates overweight (threshold: {threshold} {unit})",
-      "medicationAdherenceLow": "Medication adherence {value} {unit} is below the target of {threshold} {unit}"
-    },
     "codes": {
       "VALIDATION_FAILED": "Invalid data",
       "REQUIRED_FIELD_MISSING": "Please fill in all required fields",
@@ -345,7 +284,6 @@
     "slowWarning": "Still working on it — heavy AI traffic right now. You can keep waiting or skip to manual entry.",
     "lowConfidenceTitle": "Results need a quick review",
     "lowConfidenceBody": "AI wasn't fully sure about this one. Please double-check ingredients and portions before saving.",
-    "confidenceLabel": "AI confidence",
     "uploadFailedTitle": "Upload failed",
     "uploadFailedBody": "We couldn't reach the analysis service. Please retry or enter the meal manually.",
     "skipToManual": "Skip to manual entry",
@@ -373,11 +311,9 @@
   "addMeal": {
     "title": "Add Meal Manually",
     "subtitle": "Enter dish name, add ingredients and grams — system will auto-calculate calories, protein, carbs, fat.",
-    "sectionGeneral": "General Information",
     "dishNameTitle": "Dish Information",
     "dishNameSubtitle": "Name the dish and select meal type",
     "dishName": "Dish Name",
-    "dishNameRequired": "Dish Name is required",
     "dishNamePlaceholder": "e.g. Pho bo tai, Grilled pork rice, Bun rieu...",
     "mealType": "Meal Type",
     "notesLabel": "Log feelings, food origin, or additional info",
@@ -407,8 +343,6 @@
     "componentNameRequired": "Component name cannot be empty.",
     "componentNameTooLong": "Component name cannot exceed 100 characters.",
     "gramInvalid": "Invalid gram value.",
-    "gramNegative": "Gram value cannot be negative.",
-    "mealNameRequired": "Meal name is required.",
     "mealNameTooShort": "Meal name must have at least 2 characters.",
     "selectTime": "Please select a time.",
     "addIngredient": "Please add at least 1 ingredient.",
@@ -417,7 +351,6 @@
     "heightMin": "Height must be at least 50 cm.",
     "weightInvalid": "Invalid weight.",
     "weightMin": "Weight must be at least 10 kg.",
-    "fullNameRequired": "Full name is required.",
     "fullNameTooShort": "Full name must be at least 2 characters.",
     "fullNameTooLong": "Full name cannot exceed 100 characters.",
     "addressTooLong": "Address cannot exceed 512 characters.",
@@ -430,42 +363,21 @@
     "notesTooLong": "Notes must be at most 500 characters.",
     "caloriesInvalid": "Calories must be between 0 and 10000."
   },
-  "system": {
-    "noServerData": "Server returned no data for goal",
-    "dailyGoalCompleted": "Daily goal completed",
-    "shareSuccess": "Report sent to {n} recipients successfully.",
-    "sharePartial": "Sent to {sent}/{total} recipients.",
-    "shareUnknownError": "Unknown error.",
-    "shareCancelled": "Auto-send cancelled."
-  },
   "goalDialog": {
     "saveSuccess": "Goal updated",
     "saveNewSuccess": "Goal saved",
     "saveFailed": "Could not save health goal"
   },
-  "main": {
-    "exploreMore": "Learn More",
-    "viewPlans": "View All Plans"
-  },
   "footer": {
     "tagline": "Your Virtual Personal Doctor",
     "menuTitle": "Menu",
     "helpTitle": "Help",
-    "downloadTitle": "Download App",
     "blog": "Blog",
-    "career": "Career",
     "menuServices": "Features",
     "menuPlans": "Plans",
     "security": "Security",
-    "media": "Media",
-    "partnership": "Partnership",
     "faq": "FAQ",
-    "terms": "Terms & Conditions",
     "privacy": "Privacy Policy",
-    "googlePlay": "Google Play",
-    "appStore": "App Store",
-    "forDoctors": "Are you a Doctor?",
-    "joinAsDoctor": "Join HealthOS",
     "copyright": "© 2026 HealthOS. University course project (NT208) — for educational purposes only."
   },
   "home": {
@@ -482,15 +394,12 @@
       "floatingBrand": "HealthOS",
       "floatingStatus": "Active",
       "floatingScoreLabel": "Health Score",
-      "floatingScoreSample": "Sample preview",
-      "floatingScoreAriaLabel": "Illustrative health score preview",
-      "imageAlt": "Doctor"
+      "floatingScoreSample": "Sample preview"
     },
     "about": {
       "badge": "About Us",
       "title": "Comprehensive Health Protection, Smarter Every Day",
-      "description": "HealthOS uses advanced AI to help you understand your body better — from managing medical records to nutrition analysis and smart wearable integration.",
-      "imageAlt": "Healthcare professionals team"
+      "description": "HealthOS uses advanced AI to help you understand your body better — from managing medical records to nutrition analysis and smart wearable integration."
     },
     "features": {
       "badge": "Features",
@@ -505,16 +414,6 @@
       "badge": "Plans",
       "title": "Choose the Right Plan For You",
       "subtitle": "Start free, upgrade anytime to unlock full AI and wearable features.",
-      "popular": "Most Popular",
-      "free": "Free",
-      "month": "/mo",
-      "ctaFree": "Get Started Free",
-      "ctaPaid": "Choose This Plan",
-      "all": "All",
-      "catFree": "Free",
-      "catPersonal": "Personal",
-      "catFamily": "Family",
-      "catPro": "Professional",
       "viewPlans": "View All Plans"
     },
     "testimonials": {
@@ -541,8 +440,7 @@
     },
     "hero": {
       "title": "We Put Your Health First",
-      "description": "HealthOS is built by a student team as an NT208 university course project at UIT. It demonstrates AI-powered meal analysis, BMI tracking, nutrition assistance, and personal health management — for educational and demonstration purposes.",
-      "imageAlt": "HealthOS Team"
+      "description": "HealthOS is built by a student team as an NT208 university course project at UIT. It demonstrates AI-powered meal analysis, BMI tracking, nutrition assistance, and personal health management — for educational and demonstration purposes."
     },
     "story": {
       "badge": "Our Story",
@@ -564,15 +462,13 @@
       "badge": "Our Vision",
       "title": "Access to High-Quality Healthcare, Anytime and Anywhere",
       "description1": "We believe everyone deserves access to reliable medical information supported by advanced AI — regardless of where they are or their income level.",
-      "description2": "HealthOS aims to build a comprehensive digital health ecosystem: from prevention to monitoring, from individuals to families.",
-      "imageAlt": "HealthOS Vision"
+      "description2": "HealthOS aims to build a comprehensive digital health ecosystem: from prevention to monitoring, from individuals to families."
     },
     "mission": {
       "badge": "Our Mission",
       "title": "Provide Comprehensive, Evidence-Based Care",
       "description1": "HealthOS integrates data from medical records, wearables and nutrition journals to create a comprehensive picture of your health.",
-      "description2": "We work closely with doctors and medical experts to ensure all AI recommendations are clinically validated.",
-      "imageAlt": "Doctors collaborating with HealthOS"
+      "description2": "We work closely with doctors and medical experts to ensure all AI recommendations are clinically validated."
     },
     "team": {
       "badge": "Our Team",
@@ -581,12 +477,7 @@
       "advisorGroup": "Medical advisors"
     },
     "atGlance": {
-      "badge": "At a glance",
       "title": "What HealthOS looks like in numbers",
-      "users": "Active users",
-      "doctors": "Medical advisors",
-      "records": "Records secured",
-      "uptime": "Platform uptime",
       "project": "Course project",
       "team": "Student team",
       "year": "Academic year",
@@ -602,8 +493,7 @@
       "description": "Fill in your information below and we'll reach out to support you right away."
     },
     "disclaimer": {
-      "title": "⚕️ Important Medical Disclaimer",
-      "text": "HealthOS provides health information for reference purposes only and does not replace advice from qualified medical professionals. Always consult a doctor before making important medical decisions."
+      "title": "⚕️ Important Medical Disclaimer"
     }
   },
   "services": {
@@ -642,7 +532,6 @@
     "title": "Invest in Your Health",
     "subtitle": "Choose the plan that fits your needs. All plans come with a 30-day money-back guarantee.",
     "searchPlaceholder": "Search plans...",
-    "sort": "Sort",
     "resultCount": "{count, plural, =0 {No plans} =1 {1 plan} other {# plans}}",
     "noResults": "No plans found. Try a different category.",
     "clearFilters": "Clear filters",
@@ -654,10 +543,6 @@
     "ctaFree": "Get Started Free",
     "includes": "Includes:",
     "all": "All",
-    "catFree": "Free",
-    "catPersonal": "Personal",
-    "catFamily": "Family",
-    "catPro": "Professional",
     "howItWorksTitle": "How HealthOS plans work",
     "howItWorksSubtitle": "Three things every plan promises — so you can pick with confidence.",
     "howItWorksBullet1Title": "Cancel anytime",
@@ -695,11 +580,6 @@
     "noResults": "No articles found in this category.",
     "loadMore": "Load More Articles",
     "all": "All",
-    "catNutrition": "Nutrition",
-    "catWearable": "Wearable",
-    "catAI": "AI & Health",
-    "catRecords": "Medical Records",
-    "catLifestyle": "Lifestyle",
     "searchPlaceholder": "Search articles by title, topic, or author...",
     "resultCount": "{count, plural, =0 {No articles} =1 {1 article} other {# articles}}",
     "minRead": "{n} min read",
@@ -746,11 +626,8 @@
     },
     "kpi": {
       "caloriesBurned": "Calories Burned",
-      "caloriesTarget": "of {target} kcal",
       "sleepScore": "Sleep Score",
-      "sleepUnit": "pts",
       "heartRate": "Heart Rate",
-      "heartUnit": "bpm",
       "steps": "Steps",
       "stepsUnit": "steps",
       "noData": "No data",
@@ -890,7 +767,6 @@
         "snoozedUntil": "Snoozed until {time}",
         "failed": "Couldn't snooze. Try again."
       },
-      "skip": "Skip",
       "skipped": "Skipped",
       "deleteLabel": "Delete reminder",
       "deleteConfirmTitle": "Delete this reminder?",
@@ -903,9 +779,7 @@
       "permission": {
         "title": "Notifications are off",
         "body": "Turn on notifications so HealthOS can ping you when something is due.",
-        "deniedHint": "Notifications were blocked. Open your browser site settings to allow them again.",
-        "enable": "Enable",
-        "dismiss": "Not now"
+        "deniedHint": "Notifications were blocked. Open your browser site settings to allow them again."
       },
       "explain": {
         "everyDayAt": "Every day at {time}",
@@ -920,8 +794,6 @@
       "addMetric": "Add Metric",
       "addMetricAria": "Add a health metric",
       "addMetricSubtitle": "Log a health metric manually",
-      "addMetricComingSoonTitle": "Coming soon",
-      "addMetricComingSoonBody": "Manual metric entry is being built. Connect a device in Settings to start tracking now.",
       "heartRate": "Heart Rate",
       "systolic": "Systolic BP",
       "diastolic": "Diastolic BP",
@@ -939,18 +811,9 @@
       "notConnected": "Not Connected",
       "addDevice": "Add Device",
       "addVital": "Add Vital",
-      "deviceConnected": "Connected",
-      "deviceDisconnected": "Disconnected",
       "manualEntry": "Manual Entry",
       "manualEntryHint": "You can manually enter health metrics if you don't have a wearable device.",
       "manualEntryDesc": "Want to log vitals without a device? Use the \"Add Vital\" button above to manually enter heart rate, blood pressure, SpO₂, and temperature.",
-      "vitalLabels": {
-        "heartRate": "Heart Rate",
-        "systolic": "Systolic BP",
-        "diastolic": "Diastolic BP",
-        "temperature": "Body Temperature",
-        "spo2": "SpO₂"
-      },
       "trendVsPrevious": "vs previous reading",
       "measuredOn": "Measured on {date}",
       "loadError": "Could not load your readings. Please try again.",
@@ -1107,7 +970,6 @@
       "importFromAppointment": "Import from an appointment",
       "summary": {
         "active": "Active",
-        "todayProgress": "Today",
         "refillSoon": "Refill due"
       },
       "filter": {
@@ -1128,7 +990,6 @@
       "form": {
         "name": "Name",
         "namePlaceholder": "e.g. Amoxicillin",
-        "genericName": "Generic name (optional)",
         "strength": "Strength",
         "strengthPlaceholder": "e.g. 500 mg",
         "form": "Form",
@@ -1142,7 +1003,6 @@
         },
         "doseTimes": "Dose times",
         "doseTimesHint": "Add one chip per fire-time per day.",
-        "doseAria": "Dose {index}",
         "addTime": "Add time",
         "removeTime": "Remove time",
         "repeat": "Repeat",
@@ -1153,7 +1013,6 @@
           "once": "Once"
         },
         "weekdays": "Days of the week",
-        "weekdayRequired": "Pick at least one day for a weekly schedule.",
         "dayOfMonth": "Day of month",
         "startDate": "Start date",
         "endDate": "End date (optional)",
@@ -1166,7 +1025,6 @@
         "supplyUnits": "Supply remaining",
         "supplyUnitsHint": "How many units (tablets, ml, etc.) you have on hand.",
         "refillCadenceDays": "Typical refill cadence (days)",
-        "tzid": "Timezone",
         "notes": "Notes (optional)",
         "submit": "Save medication",
         "submitting": "Saving…",
@@ -1199,7 +1057,6 @@
         "clinic": "Clinic",
         "linkedAppointment": "Linked appointment",
         "openAppointment": "Open appointment",
-        "reviewDue": "Review with your doctor by {date}",
         "adherence": {
           "title": "Adherence",
           "ariaLabel": "Adherence: {percent}% — {taken} of {scheduled} taken",
@@ -1213,7 +1070,6 @@
           "taken": "Taken",
           "missed": "Missed",
           "skipped": "Skipped",
-          "snoozed": "Snoozed",
           "empty": "No history yet for this period."
         },
         "refill": {
@@ -1230,7 +1086,6 @@
         },
         "loadError": "Couldn't load this medication.",
         "actions": {
-          "saveError": "Couldn't update this medication.",
           "pauseError": "Couldn't pause this medication.",
           "resumeError": "Couldn't resume this medication.",
           "archiveError": "Couldn't archive this medication."
@@ -1246,7 +1101,6 @@
         "submitting": "Importing…",
         "cancel": "Cancel",
         "result": "Added {created} · Skipped {skipped}",
-        "alreadyImported": "Already imported",
         "missingName": "Missing name",
         "createFailed": "Couldn't create",
         "noMedicines": "This appointment has no prescription medicines.",
@@ -1286,8 +1140,7 @@
       "saturates": "Saturates",
       "sugar": "Sugar",
       "salt": "Salt",
-      "serving": "Serving",
-      "kcalUnit": "kcal"
+      "serving": "Serving"
     },
     "reports": {
       "title": "Health Reports",
@@ -1318,25 +1171,13 @@
         "adherence": "Adherence (%)",
         "adherenceGoal": "90% goal"
       },
-      "exportPdf": {
-        "warning": "Needs attention",
-        "activity": "Activity",
-        "sleep": "Sleep"
-      },
-      "shareStatus": {
-        "normal": "Normal",
-        "warning": "Needs attention",
-        "critical": "Needs intervention"
-      },
       "categoriesTitle": "Reports by category"
     },
     "achievements": {
-      "tracking": "Track your progress and streaks",
       "activeGoals": "Active Goals",
       "activeGoalsCount": "{n} active goals",
       "unlockedAchievements": "Unlocked Achievements",
       "unlockedOfTotal": "{n} of {total} unlocked",
-      "unlockedCount": "{n} unlocked",
       "comingSoon": "Coming soon",
       "noGoals": "No active goals yet",
       "pageTitle": "Achievements",
@@ -1349,25 +1190,8 @@
       "recentAchievements": "Recent Achievements",
       "unlocked": "Unlocked",
       "noStreakData": "No streak data yet",
-      "recentUnlocked": "Recent Achievements",
-      "tierLabels": {
-        "bronze": "Bronze",
-        "silver": "Silver",
-        "gold": "Gold",
-        "platinum": "Platinum",
-        "diamond": "Diamond"
-      },
-      "badgeCard": {
-        "points": "points",
-        "achieved": "Achieved",
-        "daysCompleted": "{n}/20 days completed",
-        "weekProgress": "Week {week}/4 — Day {day}/5 this week",
-        "notStarted": "Not started"
-      },
       "dailyProgress": {
-        "title": "Today's Progress",
-        "goalsCompleted": "{done}/{total} goals completed",
-        "perfect": "Perfect!"
+        "title": "Today's Progress"
       },
       "milestoneLabels": {
         "daily-goal": "Daily Goal Completed",
@@ -1391,14 +1215,6 @@
         "steps-8000": "8,000 steps daily",
         "steps-10000": "10,000 steps daily",
         "steps-15000": "15,000 steps daily"
-      },
-      "leaderboard": {
-        "user": "User",
-        "score": "Score",
-        "streak": "Streak",
-        "change": "Change",
-        "you": "You",
-        "yourRank": "Your rank:"
       },
       "completed": "Completed",
       "notCompleted": "Incomplete"
@@ -1444,10 +1260,6 @@
         "lifestyle": "Lifestyle"
       },
       "update": "Update",
-      "conditionLabels": {
-        "obesity": "Obesity",
-        "fatty_liver": "Fatty Liver Disease"
-      },
       "conditions": {
         "DIABETES_T2": "Type 2 Diabetes",
         "HYPERTENSION": "Hypertension",
@@ -1533,32 +1345,11 @@
       "steps": "Daily Steps",
       "calories": "Calorie Goal",
       "viewAll": "View All Goals",
-      "addGoal": "Add Goal",
-      "addGoalDisabled": "Activity goals coming soon",
-      "newGoal": "Set New Goal",
       "step1": "Choose Activity",
       "step2": "Choose Target Level",
       "step3": "Confirm",
-      "hint": "Maintain ≥ 5 days/week for 4 weeks to earn achievement badge.",
-      "dailyUnit": "{v}/day",
-      "setSuccess": "Goal has been set!",
-      "pointsHint": "Earn bonus points for each completed day",
-      "completedCount": "{n}/{total} goals completed",
-      "everyday": "every day",
-      "maintainReq": "Maintain requirement:",
       "perWeek": "days/week × 4 weeks",
-      "reward": "Reward:",
-      "badgePoints": "Achievement badge + ranking points",
-      "streak": "Streak:",
-      "streakAccumulate": "Earn bonus points for each completed day",
       "back": "Back",
-      "startNow": "Start Now",
-      "activityLabels": {
-        "running": "Running",
-        "cycling": "Cycling",
-        "swimming": "Swimming",
-        "steps": "Steps"
-      },
       "milestoneLabels": {
         "daily-goal": "Daily Goal Completed",
         "run-100": "Run 100m daily",
@@ -1585,9 +1376,6 @@
       "noInfo": "No information available",
       "loadError": "Could not load goals"
     },
-    "services": {
-      "pageTitle": "Start Your Health Journey"
-    },
     "devices": {
       "title": "Connected Devices",
       "subtitle": "Manage your wearables and health monitors",
@@ -1606,7 +1394,6 @@
       "connect": "Connect",
       "battery": "Battery",
       "yourDevicesSection": "Your devices ({n})",
-      "connectedSection": "Connected ({n})",
       "availableSection": "Available ({n})",
       "connecting": "Connecting...",
       "tapToConnect": "Tap to connect",
@@ -1688,7 +1475,6 @@
         "downloadDesc": "Export your health records as a file",
         "delete": "Delete Account",
         "deleteDesc": "Permanently remove your account and all data",
-        "pendingNotice": "This action is in progress and will be available soon — contact support@healthos.app for manual processing.",
         "downloadDialog": {
           "title": "Request a copy of your data",
           "body": "We'll prepare an archive of your profile, vitals, meals, and reports and email you a download link. This usually takes a few minutes; large accounts may take up to 24 hours.",
@@ -1895,46 +1681,17 @@
       "manageEmergencyCard": "Use these contacts in your emergency card"
     },
     "progress": {
-      "bmiProgress": "BMI Progress",
       "bmiChart": "BMI Chart",
       "chartSubtitle": "BMI history over time",
       "chartNoData": "No BMI data yet",
       "bmiInfo": "BMI Information",
       "classification": "Classification",
-      "achievedGoals": "{n} achieved",
       "streakCalendar": {
-        "title": "Streak Calendar",
-        "active": "Active",
-        "rest": "Rest",
-        "currentStreak": "Current Streak",
-        "longestStreak": "Longest Streak",
-        "pastWeeks": "Last 8 weeks",
-        "days": "days",
-        "activitiesCount": "{n} activities",
-        "requirement": "Need ≥ 5 days/week × 4 weeks to earn badge"
+        "title": "Streak Calendar"
       },
-      "bmiLabels": {
-        "underweight": "Underweight",
-        "normal": "Normal",
-        "overweight": "Overweight",
-        "obese": "Obese"
-      },
-      "bmiLabel": "BMI Index",
-      "bmiContribution": "Ranking contribution",
-      "rankingPoints": "ranking points",
-      "targetLabel": "Target:",
-      "needToLose": "need to lose",
-      "needToGain": "need to gain",
       "chartHighest": "Highest",
       "chartLowest": "Lowest",
       "chartTarget": "Target"
-    },
-    "gamification": {
-      "tabs": {
-        "goals": "Goals",
-        "achievements": "Achievements",
-        "leaderboard": "Leaderboard"
-      }
     },
     "visitPrep": {
       "pageTitle": "Visit Prep",
@@ -1944,13 +1701,7 @@
       "list": {
         "empty": "No briefs yet — start one to gather your symptoms and questions before a visit.",
         "startCta": "Prepare for a visit",
-        "filterAll": "All",
-        "filterDraft": "Drafts",
-        "filterFinalized": "Finalized",
-        "filterArchived": "Archived",
-        "updatedAt": "Updated {when}",
-        "attachedTo": "Attached to your {when} appointment",
-        "unattached": "Not attached to an appointment"
+        "updatedAt": "Updated {when}"
       },
       "status": {
         "draft": "Draft",
@@ -1990,7 +1741,6 @@
         "finalize": "Finalize brief",
         "finalizing": "Finalizing…",
         "addAnother": "Add another concern",
-        "doneAddingConcerns": "No more concerns",
         "maxConcernsHelp": "Up to {max} concerns per brief.",
         "cannotEdit": "This brief is finalized. Create a new revision to edit.",
         "newRevision": "Start a new revision",
@@ -2056,21 +1806,18 @@
           "title": "This may need emergency care now",
           "body": "Based on what you described, please contact your local emergency service straight away. This tool is not a doctor and cannot diagnose, but the symptoms you reported are common warning signs that need urgent help.",
           "next_action": "Call emergency services",
-          "emergencyHint": "Vietnam: 115 · UK: 999 · US: 911 · or your local emergency number",
-          "secondary": "Save brief anyway"
+          "emergencyHint": "Vietnam: 115 · UK: 999 · US: 911 · or your local emergency number"
         },
         "urgent_same_day": {
           "title": "Try to be seen the same day",
           "body": "What you described usually needs same-day care. Please contact a clinician today, an urgent care clinic, or your local health line. If anything gets suddenly worse, treat it as an emergency.",
           "next_action": "Find same-day care",
-          "secondary": "Book a routine appointment",
           "urgentHint": "Vietnam: 115 · UK: 111 · US: 911 · or your local urgent-care line"
         },
         "routine_gp": {
           "title": "Book a routine appointment",
           "body": "Your symptoms are persistent or moderate — a routine doctor visit is the right next step. Use the question list below to make the most of the conversation. If your symptoms get suddenly worse before your appointment, contact urgent care or your local emergency service.",
-          "next_action": "Book an appointment",
-          "secondary": "Save brief for later"
+          "next_action": "Book an appointment"
         },
         "self_care_with_monitoring": {
           "title": "Self-care, but keep an eye on it",
@@ -2139,7 +1886,6 @@
         "routingHeader": "Suggested next step",
         "attachHeader": "Attached appointment",
         "attachNone": "Not attached",
-        "edit": "Edit",
         "print": "Print or save"
       },
       "attach": {
@@ -2148,9 +1894,7 @@
         "noUpcoming": "No upcoming appointments yet.",
         "createAppointment": "Create an appointment",
         "attachAction": "Attach",
-        "detach": "Detach",
-        "attached": "Attached to the appointment.",
-        "replacedActive": "Replaces the previously attached brief."
+        "attached": "Attached to the appointment."
       },
       "disclaimer": "This tool helps you prepare for a doctor visit — it does not diagnose. If your symptoms feel severe or are getting worse, contact a clinician or your local emergency service.",
       "finalized": {
@@ -2158,7 +1902,6 @@
         "body": "Bring this with you to your next visit. You can print it or attach it to an appointment."
       },
       "errors": {
-        "loadFailed": "Could not load this brief. Please try again.",
         "saveFailed": "Could not save. Please try again.",
         "finalizeRequirements": "Add at least one concern and keep at least one question before finalizing."
       }
@@ -2552,11 +2295,9 @@
       },
       "breach": {
         "checking": "Checking against known breaches...",
-        "breached": "This password appears in known breaches. Please pick another.",
-        "safe": "No breach matches found."
+        "breached": "This password appears in known breaches. Please pick another."
       },
-      "otpResendIn": "Resend code in {seconds}s",
-      "otpResendNow": "Resend code"
+      "otpResendIn": "Resend code in {seconds}s"
     },
     "loginTitle": "Sign In",
     "loginSubtitle": "Welcome back! Sign in to continue your health journey.",
@@ -2577,7 +2318,6 @@
     "dateOfBirth": "Date of Birth",
     "showPassword": "Show password",
     "hidePassword": "Hide password",
-    "rememberMe": "Remember me",
     "forgotPassword": "Forgot password?",
     "loginButton": "Sign In",
     "registerButton": "Create Account",
@@ -2585,7 +2325,6 @@
     "resendOtp": "Resend code",
     "orDivider": "Or continue with",
     "continueWithGoogle": "Continue with Google",
-    "continueWithFacebook": "Continue with Facebook",
     "continueWithGitHub": "Continue with GitHub",
     "noAccount": "Don't have an account?",
     "hasAccount": "Already have an account?",
@@ -2609,7 +2348,6 @@
     "resetPasswordSubtitle": "Create a strong password for your account.",
     "resetPasswordButton": "Reset Password",
     "resetPasswordSuccess": "Password reset successful! Redirecting to sign in...",
-    "emailNotFound": "This email is not registered. Please create a new account.",
     "registrationFailed": "Failed to send OTP. Please try again.",
     "otpInvalid": "Invalid or expired OTP code.",
     "resendFailed": "Could not resend code. Please try again.",
@@ -2653,11 +2391,9 @@
     "searchUsers": "Find people",
     "searchByEmail": "Search by email address...",
     "noResults": "No users found",
-    "newConversation": "New conversation",
     "noMessages": "No messages yet",
     "noConversation": "Select a conversation to start messaging",
     "typeMessage": "Write a message...",
-    "sendMessage": "Send",
     "stopGeneration": "Stop generation",
     "online": "Online",
     "offline": "Offline",
@@ -2686,28 +2422,21 @@
     "copyMessage": "Copy",
     "forwardMessage": "Forward",
     "react": "React",
-    "reactedWith": "Reacted with",
     "viewReactions": "View reactions",
-    "pinnedMessages": "Pinned messages",
-    "noPinnedMessages": "No pinned messages",
     "replyingTo": "Replying to",
     "cancelReply": "Cancel reply",
     "editingMessage": "Editing message",
     "cancelEdit": "Cancel",
     "scrollToBottom": "New messages",
-    "saveEdit": "Save",
     "changeTheme": "Change theme",
     "themeGradients": "Background color",
     "themePatterns": "Pattern overlay",
     "themeOpacity": "Pattern opacity",
     "themeNone": "No theme",
-    "strangerRequest": "Message request",
     "strangerInfo": "This person is not in your contacts.",
     "accept": "Accept",
     "reject": "Delete",
     "block": "Block",
-    "acceptedRequest": "You accepted the message request",
-    "rejectedRequest": "Message request deleted",
     "noStrangers": "No message requests",
     "conversationInfo": "Conversation info",
     "sharedMedia": "Shared media",
@@ -2717,15 +2446,10 @@
       "placeholder": "Ask me anything about your health...",
       "subtitle": "Health 24/7",
       "disclaimer": "AI-generated. Not medical advice.",
-      "disclaimerLong": "Responses from HealthOS AI are generated automatically and may be inaccurate or incomplete. They are for general information only and are not a substitute for consultation with a licensed clinician. Always seek medical advice for diagnosis, treatment, or emergencies.",
-      "disclaimerLearnMore": "Learn how AI is used here",
-      "thinking": "Thinking...",
       "quickReplies": "Quick questions",
       "streaming": "AI is replying...",
       "error": "AI assistant hit a temporary error. Please try again.",
-      "busy": "AI assistant is still answering the previous message, please wait.",
       "rate_limited": "You're sending messages too fast. Please slow down and retry.",
-      "botLabel": "Bot",
       "quickReply1": "What is blood pressure and why does it matter?",
       "quickReply2": "Suggest general healthy eating principles",
       "quickReply3": "How can I build a sustainable exercise routine?",
@@ -2754,8 +2478,6 @@
     "imageUploadOffline": "Connect to the internet before sending an image.",
     "imageUploadAiUnavailable": "Image messages are not available in AI chat yet.",
     "typingAria": "User is typing",
-    "healthQuestion": "Ask about health",
-    "aiIntegrationNote": "I've received your message! AI feature is being integrated with AI Worker.",
     "unknownUser": "Unknown",
     "messageActions": "Message actions",
     "moreActions": "More actions",
@@ -2764,7 +2486,6 @@
     "newMessagesBadge": "{count} new messages",
     "dateJumpTitle": "Jump to date",
     "dateJumpTodaySubtitle": "Go to the latest message",
-    "dateJumpMonthCount": "{count} messages",
     "dateJumpNoMessages": "No messages yet",
     "dateJumpNotFound": "No messages found for that date yet",
     "pinnedMore": "+{count} more",
@@ -2810,11 +2531,6 @@
       "blockedTitle": "You can't message this person",
       "blockedDescription": "Either you blocked them or they blocked you. Unblock from settings to resume."
     },
-    "attachments": {
-      "tooLarge": "Image is too large. Max {max} MB.",
-      "unsupported": "Only JPEG, PNG, or WebP images are supported.",
-      "uploadFailed": "Couldn't upload that image. Try again."
-    },
     "group": {
       "newChat": "New chat",
       "newGroup": "New group",
@@ -2823,7 +2539,6 @@
       "groupTitlePlaceholder": "Enter group name (2–100 chars)",
       "addMembers": "Add members",
       "membersHint": "Select at least 2 members",
-      "groupAvatarOptional": "Group photo (optional)",
       "create": "Create",
       "cancel": "Cancel",
       "errorGroupTitleTooShort": "Group name must be at least 2 characters",
@@ -2843,13 +2558,10 @@
       "transferOwnershipConfirmTitle": "Transfer ownership?",
       "transferOwnershipConfirmDesc": "You will become an admin after transferring ownership.",
       "transferOwnershipConfirm": "Transfer",
-      "editTitle": "Edit name",
-      "editAvatar": "Change photo",
       "owner": "Owner",
       "admin": "Admin",
       "member": "Member",
-      "queuedHint": "{count} queued — will send when online",
-      "systemMessage": "System"
+      "queuedHint": "{count} queued — will send when online"
     },
     "themePreview": {
       "incoming": "Hi! 👋 How can I help?",
@@ -2863,13 +2575,9 @@
     "period7d": "7 Days",
     "period30d": "30 Days",
     "period90d": "90 Days",
-    "generatedAt": "Generated",
-    "overallStatus": "Overall Status",
     "statusNormal": "Normal",
     "statusWarning": "Attention Needed",
     "statusCritical": "Intervention Required",
-    "alertCount": "{count} alert(s)",
-    "noAlerts": "No alerts",
     "viewDetail": "View Detail",
     "exportPdf": "Export PDF",
     "exportPdfLoading": "Generating PDF...",
@@ -2879,13 +2587,8 @@
     "share": "Share",
     "shareReport": "Share Report",
     "analyzeTrends": "Analyze Trends",
-    "recentReports": "Report History",
-    "noRecentReports": "No reports yet",
     "reportFor": "Report · {period}",
     "alertsCount": "{count, plural, one {# alert} other {# alerts}}",
-    "downloadPdfAria": "Download PDF",
-    "shareReportAria": "Share report",
-    "viewReportAria": "View report",
     "categories": {
       "vitals": "Vital Signs",
       "nutrition": "Nutrition",
@@ -2908,12 +2611,10 @@
     },
     "detail": {
       "title": "Detailed Report",
-      "backToReports": "Back to Reports",
       "dataTable": "Data Details",
       "date": "Date",
       "value": "Value",
       "status": "Status",
-      "alerts": "Period Alerts",
       "noAlerts": "No alerts for the latest readings",
       "alertsSection": "Alerts this period",
       "alertValue": "Value",
@@ -2932,13 +2633,10 @@
       "dialogDescription": "Choose what to include in the PDF.",
       "sections": "Report sections",
       "options": "Options",
-      "includeRawTable": "Include raw data table",
-      "includeAiInsights": "Include AI commentary",
       "includeSensitive": "Include sensitive sections",
       "includeSensitiveHint": "Includes medication adherence and other sensitive categories. Off by default.",
       "sensitiveBlocked": "You picked a sensitive section without enabling 'Include sensitive sections' below. Enable it or unselect that section.",
       "cancel": "Cancel",
-      "popupBlocked": "Could not open the download window. Please allow popups.",
       "selectAtLeastOne": "Select at least one section.",
       "errorGeneric": "PDF generation failed",
       "piiTitle": "Sensitive personal data",
@@ -3026,15 +2724,7 @@
       "sendingTo": "Sending to: {names}"
     },
     "settings": {
-      "title": "Auto-Share Settings",
-      "enable": "Enable Auto-Share",
-      "threshold": "Alert Threshold",
-      "thresholdCritical": "Critical Only",
-      "thresholdWarning": "Warning + Critical",
-      "defaultContacts": "Default Recipients",
-      "countdown": "Countdown (seconds)",
-      "save": "Save Settings",
-      "saved": "Saved!"
+      "title": "Auto-Share Settings"
     },
     "noEmergencyContacts": "No emergency contacts added. Add them in your Profile.",
     "alertsWord": "alerts",
@@ -3059,10 +2749,7 @@
     "daysRemaining": "X days left",
     "overdue": "Overdue",
     "height": "Height",
-    "targetHeight": "Target Height",
-    "currentWeight": "Current Weight",
     "targetWeight": "Target Weight",
-    "targetBmi": "Target BMI",
     "bmi": "BMI",
     "bmiAutoHint": "BMI is auto-calculated from target weight and height",
     "targetWeightRequired": "Enter a target weight.",
@@ -3070,21 +2757,17 @@
     "deadlineMustBeTodayOrFuture": "Choose today or a future date for the goal.",
     "save": "Save",
     "cancel": "Cancel",
-    "currentBmi": "Current BMI",
     "bmiScore": "BMI Score",
     "recWeight": "Suggested weight: {weight} kg (BMI=22)",
-    "recHeight": "Suggested height: {height} cm (BMI=22)",
     "legendCurrent": "Current",
     "legendTarget": "Target",
     "cardWeight": "Weight",
     "cardHeight": "Height",
-    "bmiProgress": "BMI Progress",
     "bmiChart": "BMI Chart",
     "chartSubtitle": "BMI history over time",
     "chartNoData": "No BMI data yet",
     "bmiInfo": "BMI Information",
     "classification": "Classification",
-    "achievedGoals": "{n} achieved",
     "pageTitle": "BMI Progress",
     "pageSubtitle": "Track your BMI and weight metrics",
     "rangeLabel": "Showing trend over",
@@ -3199,45 +2882,8 @@
       "detailsCopied": "Copied!",
       "goHome": "Back to dashboard",
       "notFoundTitle": "Page not found",
-      "notFoundDescription": "We couldn't find the page you were looking for.",
-      "permissionTitle": "Access denied",
-      "permissionDescription": "You don't have permission to view this page.",
-      "offlineTitle": "You're offline",
-      "offlineDescription": "Reconnect to the internet to continue."
-    },
-    "empty": {
-      "noResults": "No results match your filters.",
-      "noData": "Nothing to show yet.",
-      "noDataInRange": "No data in the selected range."
+      "notFoundDescription": "We couldn't find the page you were looking for."
     }
-  },
-  "onboardingV2": {
-    "title": "Set up your HealthOS profile",
-    "subtitle": "A few quick steps to personalise your experience. You can edit anything later.",
-    "stepLabels": {
-      "basics": "Basics",
-      "body": "Body",
-      "contact": "Contact",
-      "emergency": "Emergency",
-      "medical": "Medical",
-      "review": "Review"
-    },
-    "next": "Next",
-    "back": "Back",
-    "skip": "Skip for now",
-    "saveDraft": "Save draft",
-    "draftSaved": "Draft saved",
-    "draftSavedAt": "Draft saved {time}",
-    "draftFailed": "Couldn't save draft. Your progress is kept on this device.",
-    "completeButton": "Complete setup",
-    "reviewTitle": "Review your details",
-    "reviewSubtitle": "Confirm everything looks right. We'll only use this data to personalise your HealthOS experience.",
-    "reviewNoValue": "Not provided",
-    "consentLabel": "I confirm the above is accurate and agree to HealthOS using it to personalise my health experience.",
-    "consentRequired": "Please confirm the consent above.",
-    "optional": "Optional",
-    "required": "Required",
-    "stepNOfM": "Step {n} of {total}"
   },
   "legal": {
     "privacy": {
@@ -3273,8 +2919,7 @@
           "title": "Questions",
           "body": "Email privacy@healthos.io.vn — replies within 5 business days."
         }
-      },
-      "draftNote": "This page is a placeholder while the full policy and retention table are reviewed by counsel."
+      }
     },
     "healthData": {
       "meta": {
@@ -3331,12 +2976,10 @@
       "search": "Search…",
       "clearFilters": "Clear filters",
       "noResults": "No results",
-      "yes": "Yes",
       "no": "No",
       "back": "Back",
       "previous": "Previous",
       "next": "Next",
-      "copy": "Copy",
       "copied": "Copied",
       "submitting": "Saving…",
       "actions": "Actions"
@@ -3359,29 +3002,16 @@
       "collapse": "Collapse sidebar"
     },
     "overview": {
-      "title": "Overview",
-      "description": "System health and recent activity."
+      "title": "Overview"
     },
     "users": {
       "title": "Users",
-      "description": "Search, filter, and manage user accounts.",
-      "searchPlaceholder": "Search users…",
       "statusFilter": {
         "all": "All",
         "active": "Active",
         "banned": "Banned",
         "deleted": "Deleted"
-      },
-      "table": {
-        "user": "User",
-        "email": "Email",
-        "status": "Status",
-        "plan": "Plan",
-        "joined": "Joined",
-        "lastSeen": "Last seen"
-      },
-      "pagination": "Showing {from}–{to} of {total} users",
-      "page": "Page {page} of {pages}"
+      }
     },
     "userDetail": {
       "backToUsers": "Users",
@@ -3410,7 +3040,6 @@
         "plan": "Plan",
         "status": "Status",
         "expiresAt": "Expires at",
-        "noSubscription": "No subscription",
         "assignTitle": "Assign Subscription",
         "selectPlan": "Select a plan…",
         "selectStatus": "Select a status…",
@@ -3430,7 +3059,6 @@
         "history": {
           "title": "Assignment history",
           "empty": "No prior changes.",
-          "by": "By {actor}",
           "columns": {
             "when": "When",
             "actor": "Actor",
@@ -3441,8 +3069,7 @@
           }
         },
         "toasts": {
-          "updated": "Subscription updated.",
-          "failed": "Subscription update failed."
+          "updated": "Subscription updated."
         },
         "dialogs": {
           "cancel": {
@@ -3490,24 +3117,14 @@
     },
     "subscriptions": {
       "title": "Subscription Plans",
-      "description": "Manage the four canonical HealthOS subscription plans.",
       "planLabels": {
         "free": "Free",
         "basic": "Basic",
         "family": "Family",
         "professional": "Professional"
       },
-      "table": {
-        "code": "Code",
-        "name": "Name",
-        "price": "Price",
-        "billingPeriod": "Billing period",
-        "status": "Status",
-        "actions": "Actions"
-      },
       "edit": {
-        "title": "Edit plan",
-        "submit": "Save changes"
+        "title": "Edit plan"
       }
     },
     "forbidden": {
@@ -3516,9 +3133,6 @@
       "back": "Back to dashboard"
     },
     "errors": {
-      "generic": "Unexpected error.",
-      "fetchFailed": "Failed to load.",
-      "serverError": "Server error ({status}).",
       "timeout": "Request timed out.",
       "noRetries": "Maximum retries reached."
     }

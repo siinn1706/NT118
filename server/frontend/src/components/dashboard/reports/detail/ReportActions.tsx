@@ -19,8 +19,7 @@ const EMPTY_EMERGENCY_CONTACTS: EmergencyContact[] = [];
  *   heart_rate, blood_pressure, calories, steps, sleep, bmi, weight
  *
  * Earlier we forwarded `?metric=${category}` directly, which sent values like
- * `metric=vitals` and silently broke the trend selector. (UX plan §H, P0
- * truth-and-safety fix.)
+ * `metric=vitals` and silently broke the trend selector.
  */
 function categoryToTrendMetric(category: string): string {
   switch (category) {

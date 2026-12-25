@@ -50,7 +50,7 @@ export async function GET(req: NextRequest) {
           ? "overweight"
           : "obese";
 
-  // P0 fix — return null for fields the system has not yet computed instead of
+  // Return null for fields the system has not yet computed instead of
   // fabricating values like `totalAchievements: 20` or `globalRank: 1`. The UI
   // must branch to a neutral "Coming soon" affordance for null fields.
   const response = {

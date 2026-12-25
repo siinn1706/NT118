@@ -1,7 +1,7 @@
 /**
  * EmergencyEditForm — controlled inputs for the dashboard's edit panel.
  *
- * F1 — the draft state lives in the parent (`EmergencyCardManager`) so the
+ * The draft state lives in the parent (`EmergencyCardManager`) so the
  * preview and the form share a single source of truth. Every input writes
  * back via the `onDraftChange` callback; the preview re-renders immediately
  * with no roundtrip.

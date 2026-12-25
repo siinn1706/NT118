@@ -1,18 +1,16 @@
 // formatting.test.ts — unit + property tests for formatting.ts
-// Tests implemented in tasks 5.2–5.3
 import { describe, it, expect } from "vitest";
 import * as fc from "fast-check";
 import { formatCount, formatVnd, UNAVAILABLE } from "../formatting";
 
 /**
- * Property 19: Numeric overview formatting
- * Validates: Requirements 6.1, 6.6
+ * Numeric overview formatting
  *
  * For any integer n and each of the tested locales:
  * - formatCount(n, locale) === Intl.NumberFormat(locale).format(clamp(0, 9_999_999_999, n))
  * Also asserts that UNAVAILABLE === "—" (em dash).
  */
-describe("formatCount — Property 19: Numeric overview formatting", () => {
+describe("formatCount — Numeric overview formatting", () => {
   const LOCALES = ["vi", "en", "en-US"] as const;
 
   it('UNAVAILABLE constant equals "—" (em dash)', () => {
@@ -36,8 +34,7 @@ describe("formatCount — Property 19: Numeric overview formatting", () => {
 });
 
 /**
- * Property 27: VND price formatter
- * Validates: Requirements 9.2
+ * VND price formatter
  */
 describe("formatVnd", () => {
   // Example tests
@@ -54,13 +51,11 @@ describe("formatVnd", () => {
   });
 
   /**
-   * **Validates: Requirements 9.2**
-   *
    * For any integer n in [0, 1_000_000_000_000]:
    * - output ends with "đ"
    * - the numeric part matches Intl.NumberFormat("vi-VN") with "." thousands separator
    */
-  it("Property 27: VND price formatter — output ends with đ and uses . as thousands separator", () => {
+  it("VND price formatter — output ends with đ and uses . as thousands separator", () => {
     const formatter = new Intl.NumberFormat("vi-VN", {
       useGrouping: true,
       maximumFractionDigits: 0,

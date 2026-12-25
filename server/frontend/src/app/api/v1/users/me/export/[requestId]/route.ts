@@ -1,5 +1,5 @@
 /**
- * BFF — Account data export status poll (B7 P8).
+ * BFF — Account data export status poll.
  *
  * GET /api/v1/users/me/export/{requestId} → GET /v1/users/me/export/{requestId}
  */

@@ -1,5 +1,4 @@
 // admin-validation.ts — Zod schemas for BFF query/body validation
-// Requirements: 3.2, 3.4, 3.8
 import { z, ZodError } from "zod";
 
 // ---------------------------------------------------------------------------
@@ -33,7 +32,7 @@ function isJson(s: string): boolean {
 // Schemas
 // ---------------------------------------------------------------------------
 
-/** GET /api/v1/admin/users — query parameters (Requirement 3.2) */
+/** GET /api/v1/admin/users — query parameters */
 export const usersListQuerySchema = z.object({
   search: z.string().max(200).optional().default(""),
   status: z.enum(["all", "active", "banned", "deleted"]).default("all"),
@@ -41,7 +40,7 @@ export const usersListQuerySchema = z.object({
   page_size: z.coerce.number().int().min(1).max(100).default(20),
 });
 
-/** POST /api/v1/admin/users/[id]/ban — request body (Requirement 3.4) */
+/** POST /api/v1/admin/users/[id]/ban — request body */
 export const banBodySchema = z.object({
   reason: z
     .string()
@@ -52,7 +51,7 @@ export const banBodySchema = z.object({
     ),
 });
 
-/** PUT /api/v1/admin/users/[id]/subscription — request body (Requirement 3.8) */
+/** PUT /api/v1/admin/users/[id]/subscription — request body */
 export const assignSubscriptionBodySchema = z.object({
   plan_code: z.enum(PLAN_CODES),
   status: z.enum(SUBSCRIPTION_STATUSES),
@@ -60,7 +59,7 @@ export const assignSubscriptionBodySchema = z.object({
   admin_note: z.string().max(500).optional(),
 });
 
-/** PATCH /api/v1/admin/subscription-plans/[id] — request body (Requirement 3.8) */
+/** PATCH /api/v1/admin/subscription-plans/[id] — request body */
 export const planPatchSchema = z.object({
   is_active: z.boolean().optional(),
   is_recommended: z.boolean().optional(),

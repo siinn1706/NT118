@@ -1,5 +1,4 @@
 // bff-admin-client.test.ts — unit + property tests for bff-admin-client.ts
-// Feature: admin-console, Property 29: 401 from any admin BFF call triggers login redirect
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import * as fc from "fast-check";
@@ -58,10 +57,7 @@ afterEach(() => {
   });
 });
 
-// ── Property 29 ────────────────────────────────────────────────────────────
-
-describe("Property 29: 401 from any admin BFF call triggers login redirect", () => {
-  // Validates: Requirements 10.2
+describe("401 from any admin BFF call triggers login redirect", () => {
 
   it("throws AdminAuthError and redirects to login for any admin path suffix returning 401", async () => {
     await fc.assert(

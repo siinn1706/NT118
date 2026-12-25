@@ -1,6 +1,5 @@
 "use client";
 
-import * as React from "react";
 import { useLocale } from "next-intl";
 import { formatCount, UNAVAILABLE } from "@/lib/admin/formatting";
 import type { PlanCode } from "@/lib/admin/plan-catalog";

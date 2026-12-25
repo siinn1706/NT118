@@ -1,15 +1,13 @@
 /**
  * admin-bff-auth.test.ts — Property tests for BFF admin route auth gating.
  *
- * **Property 8: BFF auth gating for admin routes**
+ * **BFF auth gating for admin routes**
  *
  * For all admin BFF routes `r`, when the inbound request has:
  *   - `noCookie`      → 401, Core NOT called
  *   - `invalidCookie` → 401, Core NOT called
  *   - `normalUser`    → 403, Core NOT called
  *   - `adminUser`     → 2xx forwarded, Core WAS called
- *
- * **Validates: Requirements 3.9, 3.10**
  */
 
 import { NextRequest, NextResponse } from "next/server";
@@ -47,7 +45,7 @@ import { GET as plansGET } from "@/app/api/v1/admin/subscription-plans/route";
 // ── Request states ────────────────────────────────────────────────────────────
 
 /**
- * Request states used by Property 8.
+ * Request states used by the auth-gating property.
  *
  * - `noCookie`      — no session cookie → requireAdminSession returns 401
  * - `invalidCookie` — invalid session cookie → requireAdminSession returns 401
@@ -97,8 +95,7 @@ function makeAdminRequest(path: string, method = "GET"): NextRequest {
 // ── Route handlers under test ─────────────────────────────────────────────────
 
 /**
- * The three admin routes tested for Property 8.
- * At least 3 routes are required by the task spec.
+ * The three admin routes tested for auth gating.
  */
 const ADMIN_ROUTES: Array<{
   label: string;
@@ -126,14 +123,12 @@ const ADMIN_ROUTES: Array<{
   },
 ];
 
-// ── Property 8: BFF auth gating for admin routes ──────────────────────────────
+// ── BFF auth gating for admin routes ──────────────────────────────────────────
 
 /**
- * **Property 8: BFF auth gating for admin routes**
- *
- * Validates: Requirements 3.9, 3.10
+ * **BFF auth gating for admin routes**
  */
-describe("Property 8: BFF auth gating for admin routes", () => {
+describe("BFF auth gating for admin routes", () => {
   beforeEach(() => {
     vi.mocked(bffGuard.requireAdminSession).mockReset();
     mockCoreProxyFn.mockReset();
@@ -150,7 +145,6 @@ describe("Property 8: BFF auth gating for admin routes", () => {
     /**
      * For all admin routes, when there is no session cookie,
      * requireAdminSession returns 401 and coreProxy is never called.
-     * Validates: Requirement 3.9
      */
     await fc.assert(
       fc.asyncProperty(
@@ -177,7 +171,6 @@ describe("Property 8: BFF auth gating for admin routes", () => {
     /**
      * For all admin routes, when the session cookie is invalid,
      * requireAdminSession returns 401 and coreProxy is never called.
-     * Validates: Requirement 3.9
      */
     await fc.assert(
       fc.asyncProperty(
@@ -204,7 +197,6 @@ describe("Property 8: BFF auth gating for admin routes", () => {
     /**
      * For all admin routes, when the session resolves to a Normal_User,
      * requireAdminSession returns 403 and coreProxy is never called.
-     * Validates: Requirement 3.10
      */
     await fc.assert(
       fc.asyncProperty(
@@ -232,7 +224,6 @@ describe("Property 8: BFF auth gating for admin routes", () => {
      * For all admin routes, when the session resolves to an Admin_User,
      * requireAdminSession returns null and coreProxy is called exactly once,
      * returning a 2xx response.
-     * Validates: Requirements 3.9, 3.10
      */
     await fc.assert(
       fc.asyncProperty(

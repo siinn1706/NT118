@@ -14,10 +14,7 @@
  *   - isSubmitting: disables the submit button and shows a loading state
  *   - error:        server-side error message to display inside the modal
  *
- * The reason field is a controlled input so its value is preserved on failure
- * (Requirement 7.12).
- *
- * Requirements: 7.5, 7.6, 7.12, 11.1, 11.2, 11.3, 11.4
+ * The reason field is a controlled input so its value is preserved on failure.
  */
 
 import * as React from "react";
@@ -68,9 +65,7 @@ export interface BanUserModalProps {
  *
  * Controlled dialog for banning a user. The submit button is disabled until
  * `reason.trim().length` is in [1, 500]. The reason value is preserved on
- * failure so the admin does not lose their input (R7.12).
- *
- * Validates: Requirements 7.5, 7.6, 7.12
+ * failure so the admin does not lose their input.
  */
 export function BanUserModal({
   isOpen,

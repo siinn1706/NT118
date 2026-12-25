@@ -1,5 +1,5 @@
 /**
- * BFF — Cancel a pending account deletion (B7 P9).
+ * BFF — Cancel a pending account deletion.
  *
  * POST /api/v1/users/me/restore → POST /v1/users/me/restore
  *

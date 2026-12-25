@@ -1,13 +1,11 @@
 /**
  * admin-bff-passthrough.test.ts
  *
- * Property 4: BFF passthrough preserves status and body
+ * BFF passthrough preserves status and body
  *
  * For all admin BFF routes and any upstream Core response (status, body),
  * when the inbound request is authenticated as admin, the BFF response
  * status equals `status` and the BFF response body equals `body` unchanged.
- *
- * **Validates: Requirements 3.1, 3.3, 3.5, 3.6, 3.7**
  */
 
 import { NextRequest, NextResponse } from "next/server";
@@ -103,18 +101,16 @@ const planPatchBodyArb = fc.record(
   { withDeletedKeys: true },
 );
 
-// ── Property 4: BFF passthrough preserves status and body ─────────────────────
+// ── BFF passthrough preserves status and body ─────────────────────────────────
 
 /**
- * **Property 4: BFF passthrough preserves status and body**
+ * **BFF passthrough preserves status and body**
  *
  * For all admin BFF routes `r` and any upstream Core response `(status, body)`,
  * when the inbound request is authenticated as admin, the BFF response status
  * equals `status` and the BFF response body equals `body` unchanged.
- *
- * **Validates: Requirements 3.1, 3.3, 3.5, 3.6, 3.7**
  */
-describe("Property 4: BFF passthrough preserves status and body", () => {
+describe("BFF passthrough preserves status and body", () => {
   beforeEach(() => {
     // Ensure requireAdminSession always returns null (admin confirmed).
     vi.mocked(bffGuard.requireAdminSession).mockResolvedValue(null);
@@ -125,7 +121,6 @@ describe("Property 4: BFF passthrough preserves status and body", () => {
   // ── GET /api/v1/admin/overview ─────────────────────────────────────────────
 
   it("GET /api/v1/admin/overview: response status and body match Core's response", async () => {
-    // **Validates: Requirements 3.1**
     await fc.assert(
       fc.asyncProperty(statusArb, bodyArb, async (status, body) => {
         mockCoreProxy(status, body);
@@ -144,7 +139,6 @@ describe("Property 4: BFF passthrough preserves status and body", () => {
   // ── GET /api/v1/admin/users/[id] ──────────────────────────────────────────
 
   it("GET /api/v1/admin/users/[id]: response status and body match Core's response", async () => {
-    // **Validates: Requirements 3.3**
     await fc.assert(
       fc.asyncProperty(
         statusArb,
@@ -170,7 +164,6 @@ describe("Property 4: BFF passthrough preserves status and body", () => {
   // ── POST /api/v1/admin/users/[id]/unban ───────────────────────────────────
 
   it("POST /api/v1/admin/users/[id]/unban: response status and body match Core's response", async () => {
-    // **Validates: Requirements 3.5**
     await fc.assert(
       fc.asyncProperty(
         statusArb,
@@ -198,7 +191,6 @@ describe("Property 4: BFF passthrough preserves status and body", () => {
   // ── GET /api/v1/admin/subscription-plans ──────────────────────────────────
 
   it("GET /api/v1/admin/subscription-plans: response status and body match Core's response", async () => {
-    // **Validates: Requirements 3.6**
     await fc.assert(
       fc.asyncProperty(statusArb, bodyArb, async (status, body) => {
         mockCoreProxy(status, body);
@@ -217,7 +209,6 @@ describe("Property 4: BFF passthrough preserves status and body", () => {
   // ── GET /api/v1/admin/subscription-plans/[id] ─────────────────────────────
 
   it("GET /api/v1/admin/subscription-plans/[id]: response status and body match Core's response", async () => {
-    // **Validates: Requirements 3.7**
     await fc.assert(
       fc.asyncProperty(
         statusArb,
@@ -244,7 +235,6 @@ describe("Property 4: BFF passthrough preserves status and body", () => {
   // ── PATCH /api/v1/admin/subscription-plans/[id] ───────────────────────────
 
   it("PATCH /api/v1/admin/subscription-plans/[id]: response status and body match Core's response (valid body)", async () => {
-    // **Validates: Requirements 3.7**
     await fc.assert(
       fc.asyncProperty(
         statusArb,

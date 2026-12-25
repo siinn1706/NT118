@@ -88,8 +88,6 @@ export const NAV_GROUPS: NavGroup[] = [
   },
 ];
 
-export const ALL_NAV_LINKS: NavLink[] = NAV_GROUPS.flatMap((g) => g.links);
-
 /** Mobile bottom-tab subset – kept short to fit common phone widths. */
 export const MOBILE_NAV_LINKS: NavLink[] = [
   { key: "overview", icon: LayoutDashboard, href: "/dashboard" },

@@ -1,6 +1,5 @@
 "use client";
 
-import * as React from "react";
 import { useTranslations, useLocale } from "next-intl";
 import { Link } from "@/navigation";
 import {

@@ -36,7 +36,7 @@ import { ImportFromAppointmentDialog } from "@/components/dashboard/medications/
 import type { Prescription } from "@/types/api";
 
 /**
- * Prescription viewer (UX plan §F + B7 P4 attachments).
+ * Prescription viewer, with attachments.
  */
 
 interface PrescriptionViewerDialogProps {

@@ -33,7 +33,6 @@ export function UserDetailActionBar({
   const isBanned = status === "banned";
   const label = displayName ?? email;
   const t = useTranslations("admin.userDetail");
-  const tc = useTranslations("admin.common");
 
   // Scroll-shadow: elevate bar when user has scrolled past it
   const sentinelRef = React.useRef<HTMLDivElement>(null);

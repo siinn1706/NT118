@@ -17,8 +17,6 @@
  *      identifiers in the subscriptions module.
  *   5. Token usage check — no hard-coded hex colors or raw px sizes that
  *      duplicate existing design tokens in admin components.
- *
- * Validates: Requirements 3.11, 4.5, 7.8, 8.7, 9.7, 11.1, 11.2
  */
 
 import { readFileSync, readdirSync, statSync } from "fs";
@@ -171,7 +169,7 @@ function formatViolations(
 
 describe("1. No direct Core calls in admin browser modules", () => {
   /**
-   * Requirement 3.11: Browser code under Admin_Console SHALL only issue
+   * Browser code under Admin_Console SHALL only issue
    * requests whose path begins with `/api/v1/admin/` and SHALL NOT issue
    * requests whose path begins with `/v1/`.
    *
@@ -226,7 +224,7 @@ describe("1. No direct Core calls in admin browser modules", () => {
 
 describe("2. No admin-status from client storage in admin browser modules", () => {
   /**
-   * Requirements 4.5, 5.7: The HealthOS_Frontend SHALL NOT determine admin
+   * The HealthOS_Frontend SHALL NOT determine admin
    * status from localStorage, sessionStorage, IndexedDB, or URL query
    * parameters.
    *
@@ -333,7 +331,7 @@ describe("2b. Forbidden page route placement", () => {
 
 describe("3. No PHI (Protected Health Information) identifiers in admin modules", () => {
   /**
-   * Requirements 7.8, 8.7: The admin pages SHALL NOT render protected health
+   * The admin pages SHALL NOT render protected health
    * information, medical history, vitals, or diagnostic data.
    *
    * We scan for identifiers that suggest PHI columns:
@@ -370,7 +368,7 @@ describe("3. No PHI (Protected Health Information) identifiers in admin modules"
 
 describe("4. No payment controls in the subscriptions module", () => {
   /**
-   * Requirement 9.7: The subscriptions page SHALL NOT render any payment
+   * The subscriptions page SHALL NOT render any payment
    * checkout, payment capture, or billing-provider integration controls.
    *
    * We scan the subscriptions component directory for identifiers that
@@ -409,7 +407,7 @@ describe("4. No payment controls in the subscriptions module", () => {
 
 describe("5. No hard-coded hex colors or raw px sizes duplicating design tokens in admin components", () => {
   /**
-   * Requirements 11.1, 11.2: The Admin_Console SHALL NOT hard-code color,
+   * The Admin_Console SHALL NOT hard-code color,
    * spacing, font-family, font-size, or font-weight values that duplicate
    * existing design tokens.
    *

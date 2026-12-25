@@ -1,7 +1,6 @@
 "use client";
 
 // EditPlanModal.tsx — modal for editing a subscription plan's mutable fields
-// Requirements: 9.3, 9.4, 9.5, 9.8, 9.9, 13.5
 
 import React, { useState } from "react";
 import { Loader2 } from "lucide-react";
@@ -79,10 +78,10 @@ function stringifyJson(value: unknown): string {
  * Editable fields: is_active, is_recommended, price_vnd, description,
  * features (JSON), limits (JSON).
  *
- * - Inline JSON parse errors are shown for features/limits (R9.4).
- * - Submit is disabled while JSON is invalid or while submitting (R9.4).
- * - Only modified fields are included in the PATCH body (R9.5).
- * - On submission failure the modal stays open with input preserved (R9.8).
+ * - Inline JSON parse errors are shown for features/limits.
+ * - Submit is disabled while JSON is invalid or while submitting.
+ * - Only modified fields are included in the PATCH body.
+ * - On submission failure the modal stays open with input preserved.
  */
 export function EditPlanModal({
   plan,

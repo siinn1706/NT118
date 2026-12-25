@@ -1,10 +1,4 @@
 // bff-auth-session.test.ts — unit + property tests for bff-auth-session.ts
-//
-// Task 8.2: Property 10 — Session identifier-array shape
-// Task 8.3: Property 11 — Session response excludes secret fields
-// Task 8.4: Property 13 — 401 session response excludes roles and permissions
-//
-// Validates: Requirements 4.1, 4.2, 4.3, 4.6
 
 import { describe, it, expect } from "vitest";
 import * as fc from "fast-check";
@@ -107,11 +101,10 @@ function containsSecretKey(value: unknown): boolean {
 }
 
 // ---------------------------------------------------------------------------
-// Property 10: Session identifier-array shape
-// Feature: admin-console, Property 10: Session identifier-array shape
+// Session identifier-array shape
 // ---------------------------------------------------------------------------
 
-describe("filterIdentifierArray — Property 10: Session identifier-array shape", () => {
+describe("filterIdentifierArray — Session identifier-array shape", () => {
   // ── Roles: maxItems=32, minLen=1, maxLen=64 ──────────────────────────────
 
   it("accepts valid role arrays (≤32 items, each 1–64 chars, matching regex)", () => {
@@ -268,11 +261,10 @@ describe("filterIdentifierArray — Property 10: Session identifier-array shape"
 });
 
 // ---------------------------------------------------------------------------
-// Property 11: Session response excludes secret fields
-// Feature: admin-console, Property 11: Session response excludes secret fields
+// Session response excludes secret fields
 // ---------------------------------------------------------------------------
 
-describe("stripSecretFields — Property 11: Session response excludes secret fields", () => {
+describe("stripSecretFields — Session response excludes secret fields", () => {
   it("removes all secret keys from a flat object", () => {
     fc.assert(
       fc.property(objectWithSecrets, (obj) => {
@@ -365,11 +357,10 @@ describe("stripSecretFields — Property 11: Session response excludes secret fi
 });
 
 // ---------------------------------------------------------------------------
-// Property 13: 401 session response excludes roles and permissions
-// Feature: admin-console, Property 13: 401 session response excludes roles and permissions
+// 401 session response excludes roles and permissions
 // ---------------------------------------------------------------------------
 
-describe("readCoreSessionSnapshot — Property 13: 401 session response excludes roles and permissions", () => {
+describe("readCoreSessionSnapshot — 401 session response excludes roles and permissions", () => {
   it("returns null for non-record payloads (simulating 401 / malformed response)", () => {
     fc.assert(
       fc.property(

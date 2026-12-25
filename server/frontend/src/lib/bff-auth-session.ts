@@ -13,12 +13,12 @@ import {
 import { fetchWithTimeout } from "@/lib/bff-fetch-utils";
 import { CORE_API_URL } from "@/lib/env";
 import { isAdmin } from "@/lib/admin/admin-session";
+import { isRecord } from "@/lib/is-record";
 
 const DEFAULT_ONBOARDING_STATUS = "pending";
 
 /**
  * Secret fields that must never appear in any session response at any depth.
- * R4.3 / Property 11.
  */
 const SECRET_FIELDS = new Set([
   "access_token",
@@ -50,7 +50,7 @@ export function stripSecretFields(value: unknown): unknown {
   return value;
 }
 
-/** Regex for valid role/permission identifiers (R4.1, R4.2). */
+/** Regex for valid role/permission identifiers. */
 const IDENTIFIER_RE = /^[a-z0-9_.:-]+$/;
 
 /**
@@ -99,10 +99,6 @@ export interface SessionUserSnapshot {
   onboarding_status: string;
   roles: string[];
   permissions: string[];
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
 function readString(value: unknown): string | null {

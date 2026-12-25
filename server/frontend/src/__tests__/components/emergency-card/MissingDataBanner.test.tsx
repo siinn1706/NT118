@@ -1,5 +1,5 @@
 /**
- * MissingDataBanner — completeness nudge rendering tests (T-14).
+ * MissingDataBanner — completeness nudge rendering tests.
  *
  * The banner has three states:
  *   1. No nudges → green "complete" pill.

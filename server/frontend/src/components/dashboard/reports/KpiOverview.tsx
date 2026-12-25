@@ -14,7 +14,7 @@ import { lastDays } from "@/lib/local-day";
  * Reports hub KPI strip.
  *
  * Pulled out of the hub page so the page itself can be a Server Component
- * (which is required for `<ReportHubWrapper>` — see UX plan §H). The KPIs
+ * (which is required for `<ReportHubWrapper>`). The KPIs
  * still need client interactivity (period switch, in-place reload), so they
  * live here behind their own boundary.
  */

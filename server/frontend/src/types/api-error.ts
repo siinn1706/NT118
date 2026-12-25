@@ -3,28 +3,12 @@
  * Standardized error contract for all API responses
  */
 
-export interface ApiFieldError {
-  message: string;
-  code?: string;
-}
-
 export interface ApiError {
   code: string;
   message: string;
   details?: string | Record<string, unknown>;
   field_errors?: Record<string, string>;
 }
-
-export interface ApiErrorResponse {
-  error: ApiError;
-}
-
-export interface ApiSuccessResponse<T> {
-  data: T;
-  message?: string;
-}
-
-export type ApiResponse<T> = ApiSuccessResponse<T> | ApiErrorResponse;
 
 /**
  * Common error codes
@@ -67,8 +51,6 @@ export const ErrorCodes = {
   // Unknown
   UNKNOWN_ERROR: "UNKNOWN_ERROR",
 } as const;
-
-export type ErrorCode = typeof ErrorCodes[keyof typeof ErrorCodes];
 
 /**
  * Optional translator for fallback / unknown-error copy. When provided, keys
@@ -214,18 +196,4 @@ export function isNetworkError(error: unknown): boolean {
     return true;
   }
   return false;
-}
-
-/**
- * Check if error is an auth error (needs redirect to login)
- */
-export function isAuthError(errorCode: string): boolean {
-  const authErrors = [
-    ErrorCodes.UNAUTHORIZED,
-    ErrorCodes.TOKEN_EXPIRED,
-    ErrorCodes.TOKEN_INVALID,
-    ErrorCodes.SESSION_EXPIRED,
-    ErrorCodes.INVALID_CREDENTIALS,
-  ];
-  return authErrors.includes(errorCode as typeof authErrors[number]);
 }

@@ -280,7 +280,7 @@ export function EmergencyCardManager({ view, initialLogs }: EmergencyCardManager
                 isPublished={view.is_published}
                 completenessScore={view.completeness_score}
                 missingCriticalFields={view.missing_critical_fields}
-                /* U4 — feed the live preview card into the mint dialog */
+                /* Feed the live preview card into the mint dialog */
                 /* so the consent dialog shows actual values that will be */
                 /* exposed (and respects unsaved visibility edits). */
                 cardPreview={{

@@ -1,8 +1,8 @@
 /**
  * In-memory rate-limit store for non-production environments.
  *
- * Module-level singleton is used by the main application.
- * createMemoryStore() creates isolated instances for test isolation.
+ * Module-level singleton is used by the main application; tests create their own
+ * MemoryStore for isolation.
  *
  * ttlMs is derived from expiresAt - Date.now() so vi.setSystemTime works
  * correctly in tests.
@@ -50,15 +50,6 @@ export class MemoryStore {
     const ttlMs = Math.max(0, existing.expiresAt - now);
     return { count: existing.count, ttlMs };
   }
-
-  clear(): void {
-    this.buckets.clear();
-  }
-}
-
-/** Factory for test-isolated instances. */
-export function createMemoryStore(): MemoryStore {
-  return new MemoryStore();
 }
 
 // Module-level singleton used by the main application (non-production).
@@ -66,8 +57,4 @@ const _singleton = new MemoryStore();
 
 export function incrWithWindow(key: string, windowSeconds: number): StoreResult {
   return _singleton.incrWithWindow(key, windowSeconds);
-}
-
-export function clear(): void {
-  _singleton.clear();
 }

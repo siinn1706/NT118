@@ -32,9 +32,8 @@ interface PresetEntry {
 /**
  * Snooze action menu (10m / 30m / 1h / until tomorrow morning).
  *
- * Hooks into `POST /api/v1/reminders/{id}/snooze` (B7 P5 implements both BFF
- * and Core). The "until tomorrow" preset shows the actual wake time so the
- * user knows what they're picking — defaults to 08:00 in the local timezone
+ * Hooks into `POST /api/v1/reminders/{id}/snooze`. The "until tomorrow"
+ * preset shows the actual wake time so the user knows what they're picking — defaults to 08:00 in the local timezone
  * (configurable via the `wakeHour` prop or `users.preferences.wake_time`
  * once Core exposes it).
  */

@@ -10,8 +10,6 @@ import { dayOf } from "@/lib/local-day";
  *   - Never alarmist. Severity is `info | success | caution`, never `danger`.
  *   - Translation strings live in the consumer (i18n keys are just identifiers
  *     here so the UI can render in any locale).
- *
- * The five outcomes plus the new-user path mirror §3.6 of the master plan.
  */
 
 export type InsightKind =
@@ -99,7 +97,7 @@ export function interpretBmiSeries(
   if (!last) {
     // Distinct from "stale": there is literally no reading yet, so we must
     // not render a "It's been -- days…" message. The card uses this to show
-    // a first-log CTA without lying about a stale timeline (plan §B2).
+    // a first-log CTA without lying about a stale timeline.
     return {
       kind: "no_readings",
       severity: "info",
@@ -206,12 +204,3 @@ function round(n: number, places: number): number {
   const m = 10 ** places;
   return Math.round(n * m) / m;
 }
-
-/**
- * Helpers exposed for tests / other call sites that want the same constants.
- */
-export const INSIGHT_CONSTANTS = {
-  STALE_DAYS,
-  STABLE_BMI_EPSILON,
-  NEW_USER_DAYS,
-};

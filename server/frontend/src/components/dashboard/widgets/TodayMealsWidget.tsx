@@ -205,7 +205,6 @@ function MealCard({ meal, tm }: { meal: Meal; tm: ReturnType<typeof useTranslati
 }
 
 export function TodayMealsWidget({ meals }: TodayMealsWidgetProps) {
-  const locale = useLocale();
   const tm = useTranslations("dashboard.meals");
   const router = useRouter();
 

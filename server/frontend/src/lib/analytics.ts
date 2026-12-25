@@ -96,9 +96,3 @@ export function track(event: AnalyticsEvent, properties?: AnalyticsProperties): 
     console.debug(`[analytics] ${event}`, properties ?? {});
   }
 }
-
-export function identify(userId: string | null, traits?: AnalyticsProperties): void {
-  if (isDev && typeof console !== "undefined") {
-    console.debug(`[analytics] identify`, { userId, traits });
-  }
-}

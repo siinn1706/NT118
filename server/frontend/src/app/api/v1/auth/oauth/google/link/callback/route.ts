@@ -1,5 +1,5 @@
 /**
- * Google OAuth — link callback (B7 P3).
+ * Google OAuth — link callback.
  *
  * Verifies the state/verifier + user binding, calls Core
  * `/v1/auth/oauth/links/attach` with `X-BFF-Secret`, then redirects back to
@@ -89,7 +89,7 @@ export async function GET(request: NextRequest) {
       redirectUri,
     });
     const googleUser = await getGoogleUserInfo(tokenResponse.access_token);
-    // B7 review P1-4 — re-check email verification on the link callback.
+    // Re-check email verification on the link callback.
     // The original sign-in callback enforces this; the link callback was
     // missing it, which would let an attacker link an unverified Google
     // account and gain a permanent backdoor (since the link grants future

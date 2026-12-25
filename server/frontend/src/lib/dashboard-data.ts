@@ -1,5 +1,6 @@
 import { headers } from "next/headers";
 
+import { isRecord } from "@/lib/is-record";
 import { bffUrl } from "@/lib/server-bff-url";
 import { dataSlice, type DataSlice } from "@/types/data-slice";
 
@@ -62,10 +63,6 @@ export interface ReminderItem {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function numOrNull(value: any): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
 function isNullableNumber(value: unknown): value is number | null {
@@ -296,8 +293,7 @@ const reminderTimeFormat = new Intl.DateTimeFormat("en-GB", {
  * "couldn't reach the API" (recoverable_error), and "loaded successfully".
  *
  * The previous implementation collapsed every failure into an empty list,
- * which silently hid auth/network failures from the user (UX plan §G,
- * P0 truth-and-safety fix).
+ * which silently hid auth/network failures from the user.
  */
 export async function getUpcomingReminders(): Promise<DataSlice<ReminderItem[]>> {
   try {

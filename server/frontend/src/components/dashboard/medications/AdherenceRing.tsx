@@ -1,6 +1,5 @@
 "use client";
 
-import * as React from "react";
 import { useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
 import type { Adherence } from "@/types/api";
@@ -30,7 +29,7 @@ export function AdherenceRing({
   const radius = (size - stroke) / 2;
   const circumference = 2 * Math.PI * radius;
   const dashOffset = circumference * (1 - percent / 100);
-  // P3-aria-i18n / review M18 — pull both labels from `next-intl` so screen
+  // Pull both labels from `next-intl` so screen
   // readers in any locale read the right text. Clamping percent here too so
   // the announcement matches the visible glyph.
   const ariaLabel = empty

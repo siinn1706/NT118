@@ -81,7 +81,7 @@ type ProxyOptions = {
   /**
    * Override the body-size cap (bytes). Defaults to 1 MiB for JSON proxies.
    * Multipart proxies should opt into a larger cap (Core accepts 10 MiB for
-   * meal images — see UX plan §I).
+   * meal images).
    */
   bodySizeLimit?: number;
   /**
@@ -317,7 +317,7 @@ export async function coreProxy(
 
   // Build forwarded headers. For multipart we preserve the browser-supplied
   // Content-Type so the boundary stays intact. Inbound forwarding headers are
-  // dropped and replaced with the visitor IP resolved for Core (C4).
+  // dropped and replaced with the visitor IP resolved for Core.
   const headers: Record<string, string> = {
     ...stripForwardingHeaders(options.extraHeaders),
     ...visitorIpHeaders(req.headers),
@@ -519,20 +519,7 @@ function pickBinaryHeaders(upstreamHeaders: Headers): Headers {
 }
 
 /**
- * Simple proxy that copies the body from the request and forwards it.
- * Convenience wrapper for single-path endpoints.
- */
-export async function forwardToCore(
-  req: NextRequest,
-  corePath: string,
-  method?: string,
-  requireAuth = true
-): Promise<NextResponse> {
-  return coreProxy(req, corePath, { method, requireAuth });
-}
-
-/**
- * B7 P6 — streaming pass-through used by the AI chat SSE endpoint.
+ * Streaming pass-through used by the AI chat SSE endpoint.
  *
  * Returns the raw upstream `Response` (no envelope normalization, body
  * untouched) so the route handler can pipe the SSE stream straight to the

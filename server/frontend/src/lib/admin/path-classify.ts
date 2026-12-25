@@ -6,8 +6,6 @@
  *
  * All functions are side-effect-free and have no external dependencies so
  * they can be imported in both Edge (middleware) and Node runtimes.
- *
- * Requirements: 5.1, 5.3, 5.5, 1.8
  */
 
 const ADMIN_PREFIX = "/admin";
@@ -35,7 +33,7 @@ function normalise(pathname: string): string {
  *
  * Matches exactly "/admin" or any path that starts with "/admin/".
  * Trailing slashes, query strings, and fragments are ignored before
- * classification (Requirement 5.1).
+ * classification.
  *
  * @param pathnameWithoutLocale - pathname with the locale segment already
  *   stripped by the caller (e.g. "/admin/users", not "/vi/admin/users").
@@ -50,7 +48,7 @@ export function isAdminPath(pathnameWithoutLocale: string): boolean {
  *
  * Matches exactly "/dashboard" or any path that starts with "/dashboard/".
  * Trailing slashes, query strings, and fragments are ignored before
- * classification (Requirement 5.5).
+ * classification.
  *
  * @param pathnameWithoutLocale - pathname with the locale segment already
  *   stripped by the caller.
@@ -106,7 +104,7 @@ export function isKnownLocale(s: string, locales: readonly string[]): boolean {
  * Returns `/${locale}/login?from=${encodeURIComponent(originalPathname)}`
  *
  * The `originalPathname` MUST be the pathname WITHOUT query string or
- * fragment (Requirement 5.3).
+ * fragment.
  *
  * @param locale           - the locale code for the login page (e.g. "vi").
  * @param originalPathname - the pathname the user was trying to reach,

@@ -18,7 +18,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 
 /**
- * B7 P10 — Real PDF export pipeline.
+ * Real PDF export pipeline.
  *
  * Replaces the previous `window.print()` HTML hack with a server-rendered
  * WeasyPrint job:
@@ -71,7 +71,7 @@ interface ExportPdfDialogProps {
   report: HealthReport;
 }
 
-// B7 review P1-8 — sensitive section keys mirror the BE template's
+// Sensitive section keys mirror the BE template's
 // `i18n.sensitive_categories` list. Toggling `includeSensitive` is the only
 // way these get rendered; section checkboxes alone don't bypass the gate.
 const SENSITIVE_SECTION_KEYS: ReadonlySet<string> = new Set(["medication"]);
@@ -82,7 +82,7 @@ export function ExportPdfDialog({ open, onOpenChange, report }: ExportPdfDialogP
   const tExp = useTranslations("reports.export");
   const locale = useLocale();
   const [generating, setGenerating] = useState(false);
-  // B7 review P1-8 — explicit opt-in for sensitive sections (defaults off).
+  // Explicit opt-in for sensitive sections (defaults off).
   // The dead `includeDataTable` / `includeAiInsights` checkboxes that the
   // server ignored have been removed.
   const [includeSensitive, setIncludeSensitive] = useState(false);

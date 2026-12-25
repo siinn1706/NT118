@@ -157,7 +157,7 @@ export function useOnboardingDraft<TData extends object>(
           ? new Date(json.data.updated_at)
           : null;
         if (cancelled || !serverData || !serverUpdatedAt) return;
-        // Server wins on tie ("server timestamp wins" per plan §B.2).
+        // Server wins on tie.
         if (!localUpdatedAt || serverUpdatedAt >= localUpdatedAt) {
           const merged = { ...initial, ...(serverData as TData) };
           setDataState(merged);

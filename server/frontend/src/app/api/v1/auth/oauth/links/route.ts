@@ -1,5 +1,5 @@
 /**
- * BFF — OAuth Linked Accounts (B7 P3).
+ * BFF — OAuth Linked Accounts.
  *
  * GET /api/v1/auth/oauth/links → GET /v1/auth/oauth/links
  *   List linked OAuth providers for the current user.

@@ -1,4 +1,4 @@
-/** Gamification & Goal Tracking — type definitions and the milestones the goal wizard offers. */
+/** Gamification & Goal Tracking — type definitions. */
 
 // ─────────────────────────── Types ───────────────────────────
 
@@ -52,21 +52,6 @@ export interface UserStreakEntry {
   activitiesCount: number; // how many goals met that day
 }
 
-/** One row in the global leaderboard. */
-export interface LeaderboardEntry {
-  rank: number;
-  userId: string;
-  displayName: string;
-  avatarInitial: string;
-  avatarColor: string;
-  totalScore: number;
-  achievementsCount: number;
-  currentStreak: number;
-  bmiScore: number;
-  weeklyChange: number; // +/- rank change this week
-  isCurrentUser?: boolean;
-}
-
 /** BMI statistics with ranking contribution. */
 export interface UserBmiData {
   heightCm: number | null;
@@ -101,57 +86,3 @@ export interface GamificationSummary {
   streakHistory: UserStreakEntry[];
   recentUnlocked: ActivityMilestone[];
 }
-
-// ── Possible milestones per activity (for Goal Wizard) ────────
-export const ACTIVITY_CONFIG: Record<
-  ActivityType,
-  { emoji: string; labelKey: string; milestones: { value: number; unit: string }[] }
-> = {
-  running: {
-    emoji: "🏃",
-    labelKey: "running",
-    milestones: [
-      { value: 100, unit: "m" },
-      { value: 200, unit: "m" },
-      { value: 300, unit: "m" },
-      { value: 400, unit: "m" },
-      { value: 500, unit: "m" },
-      { value: 1000, unit: "m" },
-      { value: 2000, unit: "m" },
-      { value: 5000, unit: "m" },
-    ],
-  },
-  cycling: {
-    emoji: "🚴",
-    labelKey: "cycling",
-    milestones: [
-      { value: 5, unit: "km" },
-      { value: 10, unit: "km" },
-      { value: 15, unit: "km" },
-      { value: 20, unit: "km" },
-      { value: 25, unit: "km" },
-    ],
-  },
-  swimming: {
-    emoji: "🏊",
-    labelKey: "swimming",
-    milestones: [
-      { value: 100, unit: "m" },
-      { value: 200, unit: "m" },
-      { value: 400, unit: "m" },
-      { value: 500, unit: "m" },
-      { value: 1000, unit: "m" },
-    ],
-  },
-  steps: {
-    emoji: "👟",
-    labelKey: "steps",
-    milestones: [
-      { value: 5000, unit: "steps" },
-      { value: 7000, unit: "steps" },
-      { value: 8000, unit: "steps" },
-      { value: 10000, unit: "steps" },
-      { value: 15000, unit: "steps" },
-    ],
-  },
-};

@@ -59,8 +59,8 @@ const EMPTY: FormState = {
  * Multi-step Sheet for creating an appointment.
  *
  * Posts to the existing `POST /api/v1/appointments` endpoint. Auto-reminder
- * generation, attachments, and rich detail sheets are scoped to subsequent
- * BE work in sub-plan F §3.2; this sheet keeps the BE contract unchanged.
+ * generation, attachments, and rich detail sheets are not part
+ * of this sheet, which keeps the BE contract unchanged.
  */
 export function AppointmentCreateSheet({
   open,

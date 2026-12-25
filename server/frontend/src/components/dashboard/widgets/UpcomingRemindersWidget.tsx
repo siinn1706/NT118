@@ -23,7 +23,7 @@ interface UpcomingRemindersWidgetProps {
    * Data slice from `getUpcomingReminders()`. Using a slice (rather than a
    * raw array) lets the widget surface the difference between an empty list
    * and a failed fetch — the previous shape collapsed both into "no items",
-   * which hid real network/auth failures from the user. (UX plan §G.)
+   * which hid real network/auth failures from the user.
    */
   reminders: DataSlice<Reminder[]>;
   /** Stretch to fill remaining column height (dashboard layout). */
@@ -59,7 +59,7 @@ export function UpcomingRemindersWidget({ reminders, fill = false }: UpcomingRem
    * UI feels instant, then tell the server. If the server
    * rejects the change we roll back and surface a toast — earlier versions
    * silently lost the user's tap, leaving the reminder unmarked but visually
-   * crossed-out (a credibility hit per UX plan §G).
+   * crossed-out.
    */
   const ack = async (reminder: Reminder) => {
     const previous = items;

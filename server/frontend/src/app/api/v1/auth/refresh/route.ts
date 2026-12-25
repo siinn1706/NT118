@@ -23,7 +23,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // Key by token hash — prevents IP-based tab-storm lockout and token-theft pooling (RT-6).
+  // Key by token hash — prevents IP-based tab-storm lockout and token-theft pooling.
   const principal = createHash("sha256").update(refreshToken).digest("hex");
   const limited = await enforceRateLimit(req, { ...RATE_LIMITS["auth:refresh"], principal });
   if (limited) return limited;

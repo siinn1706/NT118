@@ -5,38 +5,9 @@ import { useLocale, useTranslations } from "next-intl";
 import { formatNumber } from "@/lib/format-utils";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import type { OnboardingStepProps } from "./onboarding-types";
 
-interface OnboardingData {
-  fullName?: string;
-  dateOfBirth?: string;
-  gender?: "male" | "female" | "other";
-  bloodType?: string;
-  heightCm?: number;
-  weightKg?: number;
-  phone?: string;
-  address?: string;
-  emergencyContacts?: Array<{
-    name: string;
-    email?: string;
-    phone: string;
-    relationship: string;
-  }>;
-  medicalInfo?: {
-    allergies?: string;
-    chronicConditions?: string;
-    currentMedications?: string;
-    notes?: string;
-  };
-}
-
-interface OnboardingStep2Props {
-  data: OnboardingData;
-  updateData: (updates: Partial<OnboardingData>) => void;
-  fieldErrors?: Record<string, string>;
-  clearFieldError?: (field: string) => void;
-}
-
-export function OnboardingStep2({ data, updateData, fieldErrors = {}, clearFieldError }: OnboardingStep2Props) {
+export function OnboardingStep2({ data, updateData, fieldErrors = {}, clearFieldError }: OnboardingStepProps) {
   const t = useTranslations("onboarding");
   const locale = useLocale();
 

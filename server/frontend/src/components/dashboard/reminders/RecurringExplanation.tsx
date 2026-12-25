@@ -10,7 +10,7 @@ interface RecurringExplanationProps {
 }
 
 /**
- * Plain-text explanation of a reminder's schedule (per UX sub-plan F §3.2).
+ * Plain-text explanation of a reminder's schedule.
  * Renders nothing when neither `repeat` nor `time` is meaningful so callers
  * can drop it into a row without conditional padding.
  */

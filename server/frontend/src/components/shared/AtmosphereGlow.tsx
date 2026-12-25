@@ -39,7 +39,7 @@ const VARIANT_STYLE: Record<GlowVariant, React.CSSProperties> = {
 
 /**
  * Soft radial bloom layer behind hero content.
- * - Each bloom opacity ≤ 18% at brightest pixel (master plan E.4 budget)
+ * - Each bloom opacity ≤ 18% at brightest pixel
  * - Slow ambient drift via `glow-drift` keyframes (defined in globals.css)
  * - `motion-safe:` gates animation; `prefers-reduced-motion` halts it (also enforced globally)
  * - Light-mode: wrapper runs at 60% opacity for a subtler feel on light

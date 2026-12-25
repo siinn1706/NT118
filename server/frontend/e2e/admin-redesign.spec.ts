@@ -46,8 +46,6 @@ test.describe("Admin console redesign — structural smoke tests", () => {
     });
 
     test("overview KPI cards grid is present", async ({ page }) => {
-      const grid = page.getByRole("region", { name: "Overview metrics" });
-      // Falls back to aria-label on the div
       const kpiGrid = page.locator('[aria-label="Overview metrics"]');
       await expect(kpiGrid).toBeVisible({ timeout: 20_000 });
     });

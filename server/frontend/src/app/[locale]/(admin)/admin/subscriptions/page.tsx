@@ -5,8 +5,6 @@
  *
  * Fetches the list of subscription plans from the BFF, renders them in a
  * table, and provides an edit modal for updating mutable plan fields.
- *
- * Requirements: 9.6, 9.8, 9.9
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -31,7 +29,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 // Constants
 // ---------------------------------------------------------------------------
 
-/** Maximum consecutive retries before disabling the retry button (R10.5). */
+/** Maximum consecutive retries before disabling the retry button. */
 const MAX_RETRIES = 3;
 
 // ---------------------------------------------------------------------------
@@ -133,14 +131,14 @@ export default function AdminSubscriptionsPage() {
         },
       );
 
-      // On success: close modal and update the row in local state (R9.9)
+      // On success: close modal and update the row in local state
       setPlans((prev) =>
         prev.map((p) => (p.id === selectedPlan.id ? updated.data : p)),
       );
       setIsModalOpen(false);
       setSelectedPlan(null);
     } catch (err) {
-      // On failure: keep modal open with preserved input and inline error (R9.8)
+      // On failure: keep modal open with preserved input and inline error
       const message =
         err instanceof Error
           ? err.message

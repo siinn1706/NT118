@@ -92,7 +92,7 @@ export function EditMedicationDrawer({
   );
   const [endDate, setEndDate] = React.useState(plan.end_date ?? "");
   const [instructions, setInstructions] = React.useState(plan.instructions ?? "");
-  // P2-review-fe — surface `review_due_at` so the daily review-reminder beat
+  // Surface `review_due_at` so the daily review-reminder beat
   // (`compute_medication_signals`) actually has a date to fire on. Without
   // this UI, the schema field was effectively dead.
   const [reviewDueAt, setReviewDueAt] = React.useState(plan.review_due_at ?? "");
@@ -118,7 +118,7 @@ export function EditMedicationDrawer({
     setScheduleDirty(true);
   };
 
-  // M4 — match Add's HH:MM regex check before letting submit fire so the
+  // Match Add's HH:MM regex check before letting submit fire so the
   // browser-supplied <input type="time"> can't slip junk through.
   const dosesValid = doseTimes.every((d) => /^\d{2}:\d{2}$/.test(d));
 
@@ -139,7 +139,7 @@ export function EditMedicationDrawer({
       if (scheduleDirty) {
         payload.dose_times = doseTimes;
         payload.repeat = repeat;
-        // M3 — match AddMedicationDialog: only send the mask when the user
+        // Match AddMedicationDialog: only send the mask when the user
         // explicitly picked at least one weekday. Empty mask falls through
         // to the server's legacy "every day" lenience for back-compat.
         if (repeat === "weekly" && weekdayMask > 0) {

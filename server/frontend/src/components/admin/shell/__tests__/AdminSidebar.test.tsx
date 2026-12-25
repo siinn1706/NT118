@@ -2,16 +2,14 @@
  * AdminSidebar.test.tsx — example tests for the AdminSidebar component
  *
  * Tests:
- *   1. Sidebar label set + ordering (Requirements 2.1)
- *   2. Active-state visual class (Requirement 2.4)
- *   3. Layout-divergence assertion vs dashboard (Requirement 2.3)
+ *   1. Sidebar label set + ordering
+ *   2. Active-state visual class
+ *   3. Layout-divergence assertion vs dashboard
  *
  * Mocks:
  *   - next/navigation  → controls usePathname()
  *   - @/lib/env        → controls feature flags
  *   - sonner           → silences toast side-effects
- *
- * **Validates: Requirements 2.1, 2.3, 2.4**
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -60,7 +58,7 @@ describe("AdminSidebar", () => {
 
   // ── Test 1: Sidebar label set + ordering ─────────────────────────────────
 
-  describe("Test 1: Sidebar label set + ordering (Requirement 2.1)", () => {
+  describe("Test 1: Sidebar label set + ordering", () => {
     it("renders exactly the labels Overview, Users, Subscriptions in that order when feature flags are off", () => {
       render(<AdminSidebar />);
 
@@ -95,7 +93,7 @@ describe("AdminSidebar", () => {
 
   // ── Test 2: Active-state visual class ────────────────────────────────────
 
-  describe("Test 2: Active-state visual class (Requirement 2.4)", () => {
+  describe("Test 2: Active-state visual class", () => {
     it("applies border-l-2 class to the Overview link when pathname is /vi/admin", () => {
       setPathname("/vi/admin");
       render(<AdminSidebar />);
@@ -145,7 +143,7 @@ describe("AdminSidebar", () => {
 
   // ── Test 3: Layout-divergence assertion vs dashboard ─────────────────────
 
-  describe("Test 3: Layout-divergence vs dashboard layout (Requirement 2.3)", () => {
+  describe("Test 3: Layout-divergence vs dashboard layout", () => {
     it("uses --admin-sidebar-bg token on the aside element (not the dashboard --sidebar token)", () => {
       render(<AdminSidebar />);
 
@@ -179,8 +177,8 @@ describe("AdminSidebar", () => {
     });
 
     it("admin header height is 4rem (--admin-header-height), distinct from dashboard h-14 (3.5rem)", () => {
-      // This is a structural assertion: the design doc specifies
-      // --admin-header-height: 4rem vs dashboard h-14 (3.5rem / 56px).
+      // This is a structural assertion: --admin-header-height is 4rem,
+      // the dashboard h-14 is 3.5rem / 56px.
       // We verify the token name used in the component differs from h-14.
       const { container } = render(<AdminSidebar />);
 

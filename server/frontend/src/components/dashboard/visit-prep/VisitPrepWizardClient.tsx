@@ -62,7 +62,7 @@ function emptyConcern(): ConcernDraft {
     onset_date: null,
     duration_value: null,
     duration_unit: null,
-    // Review fix T3: severity stays null until the user explicitly drags
+    // Severity stays null until the user explicitly drags
     // the slider — auto-defaulting to 5 silently biased the engine toward
     // "moderate persistent" classifications.
     severity_0_10: null,
@@ -236,7 +236,7 @@ export function VisitPrepWizardClient({ initial, attachToAppointmentId }: Props)
     }
   }, [brief.id, t]);
 
-  // Review fix T4: flush any concern that has typed text but hasn't yet been
+  // Flush any concern that has typed text but hasn't yet been
   // saved to the BE. Returns the up-to-date concern list when successful, or
   // null if at least one save failed (so callers don't validate stale state).
   const flushUnsavedConcerns = useCallback(async (): Promise<ConcernDraft[] | null> => {
@@ -341,7 +341,7 @@ export function VisitPrepWizardClient({ initial, attachToAppointmentId }: Props)
   }, [brief.id, router, t]);
 
   const handleNewRevision = useCallback(async () => {
-    // Review fix T1: clone the source brief on the BE rather than building
+    // Clone the source brief on the BE rather than building
     // an empty draft and forcing the user to retype everything.
     try {
       const fresh = await createBrief({
@@ -484,7 +484,7 @@ export function VisitPrepWizardClient({ initial, attachToAppointmentId }: Props)
                   {!isReadOnly && (
                     <div className="flex items-center justify-end gap-2">
                       {c.concern_text.trim() && !c.id && (
-                        // Review fix T4: surface "unsaved" state so users
+                        // Surface "unsaved" state so users
                         // can see the per-concern Save button even when it
                         // sits below the fold. Auto-save also triggers on
                         // step navigation as a safety net.

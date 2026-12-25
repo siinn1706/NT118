@@ -1,7 +1,7 @@
 /**
  * AdminShell.test.tsx — Property-based tests for the admin shell exclusion guarantee
  *
- * Property 14: Non-admin sessions never render the admin shell
+ * Non-admin sessions never render the admin shell
  *
  * The admin shell (AdminSidebar, AdminTopBar, AdminIdentityMenu) is only ever
  * mounted inside the `(admin)` route group layout, which gates on
@@ -9,21 +9,16 @@
  * correctly returns `false` for all non-admin (roles, permissions) pairs,
  * ensuring the shell is never reachable for non-admin sessions.
  *
- * Architecture note (from design.md):
+ * Architecture note:
  *   "The Normal_User never sees the admin shell because (a) middleware
  *   redirects to /forbidden before the layout renders, and (b) the shell is
- *   only mounted within the (admin) route group, never inside (app) or (main)
- *   (R2.5)."
+ *   only mounted within the (admin) route group, never inside (app) or (main)."
  *
  * The DOM-level assertions (no aria-label="Admin navigation", no
  * data-testid="admin-topbar") are validated by confirming the predicate that
  * gates shell rendering is false — if isAdmin() returns false, the layout
  * redirects before AdminShell is ever rendered.
- *
- * **Validates: Requirements 2.5, 4.7**
  */
-
-// Feature: admin-console, Property 14: Non-admin sessions never render the admin shell
 
 import { describe, it, expect, vi } from "vitest";
 import * as fc from "fast-check";
@@ -74,9 +69,7 @@ const permissionsWithoutAdminAccess = fc.array(
   fc.string().filter((s) => s !== ADMIN_PERMISSION),
 );
 
-// ── Property 14 ───────────────────────────────────────────────────────────────
-
-describe("Property 14: Non-admin sessions never render the admin shell", () => {
+describe("Non-admin sessions never render the admin shell", () => {
   /**
    * Core predicate property:
    *
@@ -151,11 +144,6 @@ describe("Property 14: Non-admin sessions never render the admin shell", () => {
    * layout would redirect before rendering AdminShell, so no element with
    * aria-label="Admin navigation" or the admin top bar would appear in the
    * document.
-   *
-   * This property directly validates Requirements 2.5 and 4.7:
-   *   R2.5: Normal_User must not see any element of the Admin_Layout
-   *   R4.7: When roles/permissions don't include admin role/permission,
-   *          Normal_User UI is rendered by default
    */
   it("isAdmin is false for all generated non-admin pairs — confirming no admin shell elements would be rendered", () => {
     const counterexamples: Array<{ roles: string[]; permissions: string[] }> = [];

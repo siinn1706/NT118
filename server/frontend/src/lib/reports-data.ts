@@ -10,7 +10,6 @@ import type {
   TimeseriesPoint,
   TrendDirection,
   TrendAnalysis,
-  TrendAnalysisBatch,
 } from "@/types/api";
 
 function emptyReport(period: ReportPeriod): HealthReport {
@@ -133,48 +132,3 @@ export async function getTrendAnalysis(
   const json = await serverGet<{ data?: TrendAnalysis }>(`/api/v1/reports/trends?${params}`);
   return json?.data ?? emptyTrend(metric, period);
 }
-
-export async function getTrendAnalysisBatch(
-  metrics: string[],
-  period: ReportPeriod = "30d"
-): Promise<TrendAnalysisBatch> {
-  const requested = Array.from(
-    new Set(metrics.flatMap((metric) => {
-      const normalized = metric.trim().toLowerCase();
-      return normalized ? [normalized] : [];
-    }))
-  );
-  if (requested.length === 0) return {};
-
-  const params = new URLSearchParams({ metrics: requested.join(","), period });
-  const json = await serverGet<{ data?: TrendAnalysisBatch }>(`/api/v1/reports/trends/batch?${params}`);
-  return json?.data ?? {};
-}
-
-export async function listRecentReports(): Promise<
-  Array<{
-    id: string;
-    period: ReportPeriod;
-    generated_at: string;
-    status: "normal" | "warning" | "critical";
-    alert_count: number;
-  }>
-> {
-  const periods: ReportPeriod[] = ["7d", "30d", "90d"];
-  const reports = await Promise.all(periods.map((period) => getHealthReport(period)));
-
-  return reports
-    .filter((report) => report.generated_at)
-    .map((report) => ({
-      id: report.id,
-      period: report.period,
-      generated_at: report.generated_at,
-      status: report.status,
-      alert_count: Array.isArray(report.alerts) ? report.alerts.length : 0,
-    }))
-    .sort(
-      (a, b) =>
-        new Date(b.generated_at).getTime() - new Date(a.generated_at).getTime()
-    );
-}
-

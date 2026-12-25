@@ -1,6 +1,6 @@
 /**
  * Unit tests for the rate-limit primitive — contract, IP resolution,
- * prod-misconfig sentinel, and store test-helper gating (RT-3, RT-4, RT-7).
+ * prod-misconfig sentinel, and store test-helper gating.
  */
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
@@ -58,7 +58,7 @@ describe("rateLimitedResponse", () => {
   });
 });
 
-describe("enforceRateLimit — IP resolution (RT-3)", () => {
+describe("enforceRateLimit — IP resolution", () => {
   it("allows requests when IP is resolvable", async () => {
     const req = makeReqWithIp("1.2.3.4");
     const result = await enforceRateLimit(req, OPTS);
@@ -130,7 +130,7 @@ describe("enforceRateLimit — threshold enforcement", () => {
   });
 });
 
-describe("enforceRateLimit — custom principal (RT-6)", () => {
+describe("enforceRateLimit — custom principal", () => {
   it("keys by provided principal instead of IP", async () => {
     const req = makeReqWithIp("10.0.0.6");
     const opts = { ...OPTS, principal: "token-hash-abc" };
@@ -162,7 +162,7 @@ describe("enforceRateLimit — custom principal (RT-6)", () => {
   });
 });
 
-describe("enforceRateLimit — production misconfig (RT-4)", () => {
+describe("enforceRateLimit — production misconfig", () => {
   it("returns 503 with structured log when REDIS_URL missing in production", async () => {
     const logs: string[] = [];
     const originalError = console.error;
@@ -186,7 +186,7 @@ describe("enforceRateLimit — production misconfig (RT-4)", () => {
   });
 });
 
-describe("__setStoreForTests gating (RT-7)", () => {
+describe("__setStoreForTests gating", () => {
   it("is a no-op when VITEST is not 'true'", () => {
     const orig = process.env.VITEST;
     process.env.VITEST = "false";

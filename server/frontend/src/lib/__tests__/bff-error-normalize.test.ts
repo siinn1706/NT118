@@ -1,5 +1,5 @@
 /**
- * Unit tests for bff-error-normalize.ts — Core 429 normalization (RT-12).
+ * Unit tests for bff-error-normalize.ts — Core 429 normalization.
  */
 import { describe, expect, it } from "vitest";
 import { normalizeCoreError } from "@/lib/bff-error-normalize";
@@ -44,7 +44,7 @@ describe("normalizeCoreError", () => {
   });
 });
 
-describe("parser-equivalence (RT-12): parseApiError handles both shapes", () => {
+describe("parser-equivalence: parseApiError handles both shapes", () => {
   it("extracts same code from Core-shape 429", () => {
     const coreShape = { detail: { code: "RATE_LIMIT_EXCEEDED", message: "Quá nhiều..." } };
     const parsed = parseApiError(coreShape);

@@ -2,7 +2,6 @@
  * async-control.test.ts
  *
  * Unit tests for debounce and retryGate utilities.
- * Tasks 6.2, 6.6, 6.7
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import * as fc from "fast-check";
@@ -174,11 +173,10 @@ describe("debounce", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Property 30: Recoverable failure UX is uniform
-// Validates: Requirements 10.4, 10.5
+// Recoverable failure UX is uniform
 // ---------------------------------------------------------------------------
 
-describe("retryGate — Property 30: Recoverable failure UX is uniform", () => {
+describe("retryGate — Recoverable failure UX is uniform", () => {
   it("canRetry() is false after exactly maxAttempts recordAttempt calls, true after N-1", () => {
     fc.assert(
       fc.property(
@@ -202,12 +200,11 @@ describe("retryGate — Property 30: Recoverable failure UX is uniform", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Property 21: Debounced fetch / refresh
-// Validates: Requirements 6.4, 7.1
+// Debounced fetch / refresh
 // ---------------------------------------------------------------------------
 
 /**
- * Property 21: Debounced fetch / refresh
+ * Debounced fetch / refresh
  *
  * For any sequence of N trigger events (N ∈ [2, 10]) fired while the first
  * call is still in-flight, the debounced function SHALL issue exactly one
@@ -215,10 +212,8 @@ describe("retryGate — Property 30: Recoverable failure UX is uniform", () => {
  *
  * Additionally, for any quiescent window of length ≥ d ms, at most one
  * upstream call is issued per window.
- *
- * **Validates: Requirements 6.4, 7.1**
  */
-describe("Property 21: Debounced fetch / refresh", () => {
+describe("Debounced fetch / refresh", () => {
   beforeEach(() => {
     vi.useFakeTimers();
   });

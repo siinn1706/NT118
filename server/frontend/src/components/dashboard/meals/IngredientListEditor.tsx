@@ -14,7 +14,7 @@ import { searchIngredients, findIngredient, calcNutrition } from "@/data/ingredi
 import type { IngredientItem } from "@/types/api";
 import type { AddMealFormValues } from "@/lib/validators/meal-schema";
 
-// B7 — catalog row enriched with the optional UUID returned by Core BE.
+// Catalog row enriched with the optional UUID returned by Core BE.
 type CatalogIngredient = IngredientItem & { server_id?: string };
 
 interface IngredientListEditorProps {

@@ -1,5 +1,5 @@
 /**
- * IndexedDB-backed offline queue for **multipart** mutations (B7 P7).
+ * IndexedDB-backed offline queue for **multipart** mutations.
  *
  * The existing `offline-queue.ts` (localStorage / JSON-only) cannot persist
  * `File`/`Blob` payloads — taking a meal photo offline would lose the bytes

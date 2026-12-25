@@ -1,5 +1,5 @@
 /**
- * BFF Nutrition — bilingual ingredient catalog (B7 P2).
+ * BFF Nutrition — bilingual ingredient catalog.
  *
  * GET /api/v1/nutrition/ingredients?q=&category=&page=&per_page=
  *   → GET /v1/nutrition/ingredients

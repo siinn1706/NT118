@@ -71,11 +71,6 @@ export interface FAQCategory {
   label: BilingualText;
 }
 
-export interface NavLink {
-  labelKey: string; // translation key used with useTranslations('nav')
-  href: string;
-}
-
 export interface Stat {
   id: string;
   value: string;

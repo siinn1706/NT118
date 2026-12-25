@@ -1,5 +1,5 @@
 /**
- * EmergencyMintDialog — consent + low-completeness override tests (T-13).
+ * EmergencyMintDialog — consent + low-completeness override tests.
  *
  *   * Mint button is disabled until the acknowledge checkbox is ticked.
  *   * Low-completeness override surfaces the missing critical fields list
@@ -76,7 +76,7 @@ describe("EmergencyMintDialog", () => {
     ).toBeInTheDocument();
   });
 
-  it("M6 — surfaces the missing fields list inside the low-completeness warning", () => {
+  it("surfaces the missing fields list inside the low-completeness warning", () => {
     render(
       <EmergencyMintDialog
         open

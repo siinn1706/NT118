@@ -140,7 +140,7 @@ export function DeviceConnectionCard({
       {/* Top row */}
       <div className="flex items-start gap-3">
         {/* Provider icon — uses shared SourceBadge for consistent attribution
-            across vitals, reports, and devices (UX plan §K). */}
+            across vitals, reports, and devices. */}
         <SourceBadge
           provider={device.provider as ProviderId}
           variant="icon"
@@ -243,7 +243,7 @@ export function DeviceConnectionCard({
               // `/sync` endpoint only bumps a timestamp, so a "Sync now"
               // button here would be deceptive theatre. Surface a
               // disabled button + tooltip pointing the user to the
-              // mobile app instead. (Code review §H4.)
+              // mobile app instead.
               <button
                 type="button"
                 disabled

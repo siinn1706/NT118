@@ -1,7 +1,6 @@
 "use client";
 
 // PlansTable.tsx — table of subscription plans for the admin console
-// Requirements: 9.1, 9.2, 9.3, 9.6, 9.7, 13.4, 13.5
 
 import { Button } from "@/components/ui/button";
 import { PlanBadge } from "@/components/admin/shared/PlanBadge";
@@ -68,9 +67,9 @@ function ActivePill({ active }: { active: boolean }) {
  * Renders a table of subscription plans sorted by `sort_order` ascending.
  *
  * - Rows with unrecognized `code` values render a warning badge and have
- *   the Edit button disabled (R13.4, R13.5).
- * - `price_vnd` is formatted via `formatVnd` (R9.2).
- * - No payment / checkout / billing-provider controls are rendered (R9.7).
+ *   the Edit button disabled.
+ * - `price_vnd` is formatted via `formatVnd`.
+ * - No payment / checkout / billing-provider controls are rendered.
  */
 export function PlansTable({ plans, onEdit }: PlansTableProps) {
   const sorted = plans.toSorted((a, b) => a.sort_order - b.sort_order);

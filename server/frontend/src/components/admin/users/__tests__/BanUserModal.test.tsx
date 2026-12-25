@@ -1,21 +1,16 @@
 /**
- * BanUserModal — Property 23: Ban modal submit gating and payload
+ * BanUserModal — Ban modal submit gating and payload
  *
  * Parts A–C: property-based tests (fast-check)
- * Part D:    deterministic example tests (task 18.5)
- *
- * Validates: Requirements 7.5, 7.6, 12.7
+ * Part D:    deterministic example tests
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, cleanup, fireEvent, act } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import * as fc from "fast-check";
 
 import { BanUserModal } from "@/components/admin/users/BanUserModal";
 
 // ── Shared helpers ────────────────────────────────────────────────────────────
-
-const noop = () => undefined;
 
 function makeProps(overrides: Partial<Parameters<typeof BanUserModal>[0]> = {}) {
   return {
@@ -50,24 +45,21 @@ async function renderWithReason(reason: string) {
   return { submitBtn, onSubmit };
 }
 
-// ── Property 23: Ban modal submit gating and payload ─────────────────────────
+// ── Ban modal submit gating and payload ──────────────────────────────────────
 
-describe("Property 23: Ban modal submit gating and payload", () => {
+describe("Ban modal submit gating and payload", () => {
   beforeEach(() => {
     cleanup();
   });
 
-  // ── Part A: Submit button enabled/disabled state (Requirement 7.5) ─────────
+  // ── Part A: Submit button enabled/disabled state ───────────────────────────
 
-  describe("Part A: Submit button enabled/disabled state (Requirement 7.5)", () => {
+  describe("Part A: Submit button enabled/disabled state", () => {
     /**
      * For any string r where r.trim().length ∈ [1, 500], the submit button
      * SHALL be enabled.
-     *
-     * Validates: Requirements 7.5
      */
     it("submit button is ENABLED for any r where r.trim().length ∈ [1, 500]", async () => {
-      // Feature: admin-console, Property 23: Ban modal submit gating and payload
       await fc.assert(
         fc.asyncProperty(
           fc.string({ minLength: 1, maxLength: 500 }).filter((s) => s.trim().length >= 1 && s.trim().length <= 500),
@@ -86,11 +78,8 @@ describe("Property 23: Ban modal submit gating and payload", () => {
     /**
      * For any string r where r.trim().length === 0 (empty or whitespace-only),
      * the submit button SHALL be disabled.
-     *
-     * Validates: Requirements 7.5
      */
     it("submit button is DISABLED for any r where r.trim().length === 0 (empty or whitespace-only)", async () => {
-      // Feature: admin-console, Property 23: Ban modal submit gating and payload
       await fc.assert(
         fc.asyncProperty(
           fc.stringOf(fc.constantFrom(" ", "\t", "\n", "\r"), { maxLength: 20 }),
@@ -109,11 +98,8 @@ describe("Property 23: Ban modal submit gating and payload", () => {
     /**
      * For any string r where r.trim().length > 500, the submit button
      * SHALL be disabled.
-     *
-     * Validates: Requirements 7.5
      */
     it("submit button is DISABLED for any r where r.trim().length > 500", async () => {
-      // Feature: admin-console, Property 23: Ban modal submit gating and payload
       await fc.assert(
         fc.asyncProperty(
           fc.string({ minLength: 501, maxLength: 600 }).filter((s) => s.trim().length > 500),
@@ -132,11 +118,8 @@ describe("Property 23: Ban modal submit gating and payload", () => {
     /**
      * Combined: submit button enabled state matches predicate
      * r.trim().length ∈ [1, 500] for any string r.
-     *
-     * Validates: Requirements 7.5
      */
     it("submit button enabled state matches predicate r.trim().length ∈ [1, 500] for any string r", async () => {
-      // Feature: admin-console, Property 23: Ban modal submit gating and payload
       await fc.assert(
         fc.asyncProperty(
           fc.oneof(
@@ -158,17 +141,14 @@ describe("Property 23: Ban modal submit gating and payload", () => {
     });
   });
 
-  // ── Part B: onSubmit payload is r.trim() (Requirement 7.6) ────────────────
+  // ── Part B: onSubmit payload is r.trim() ──────────────────────────────────
 
-  describe("Part B: onSubmit payload is r.trim() (Requirement 7.6)", () => {
+  describe("Part B: onSubmit payload is r.trim()", () => {
     /**
      * When the form is submitted with a valid reason r, onSubmit SHALL be
      * called exactly once with r.trim().
-     *
-     * Validates: Requirements 7.6
      */
     it("onSubmit is called exactly once with r.trim() for any valid reason r", async () => {
-      // Feature: admin-console, Property 23: Ban modal submit gating and payload
       await fc.assert(
         fc.asyncProperty(
           fc.string({ minLength: 1, maxLength: 100 }).filter((s) => s.trim().length >= 1 && s.trim().length <= 500),
@@ -194,11 +174,8 @@ describe("Property 23: Ban modal submit gating and payload", () => {
     /**
      * When the reason is invalid (empty, whitespace-only, or over 500 chars),
      * the submit button SHALL NOT call onSubmit.
-     *
-     * Validates: Requirements 7.5
      */
     it("onSubmit is NOT called when reason is invalid (empty, whitespace-only, or over 500 chars)", async () => {
-      // Feature: admin-console, Property 23: Ban modal submit gating and payload
       await fc.assert(
         fc.asyncProperty(
           fc.oneof(
@@ -222,17 +199,14 @@ describe("Property 23: Ban modal submit gating and payload", () => {
     });
   });
 
-  // ── Part C: POST /api/v1/admin/users/[id]/ban payload (Requirement 7.6) ───
+  // ── Part C: POST /api/v1/admin/users/[id]/ban payload ─────────────────────
 
-  describe("Part C: POST /api/v1/admin/users/[id]/ban payload (Requirement 7.6)", () => {
+  describe("Part C: POST /api/v1/admin/users/[id]/ban payload", () => {
     /**
      * The trimmed reason passed to onSubmit matches the expected ban body
      * { reason: r.trim() }.
-     *
-     * Validates: Requirements 7.6
      */
     it("the trimmed reason passed to onSubmit matches the expected ban body { reason: r.trim() }", async () => {
-      // Feature: admin-console, Property 23: Ban modal submit gating and payload
       await fc.assert(
         fc.asyncProperty(
           fc.string({ minLength: 1, maxLength: 100 }).filter((s) => s.trim().length >= 1 && s.trim().length <= 500),
@@ -257,11 +231,11 @@ describe("Property 23: Ban modal submit gating and payload", () => {
     });
   });
 
-  // ── Part D: Boundary examples (task 18.5 — Requirement 12.7) ──────────────
+  // ── Part D: Boundary examples ─────────────────────────────────────────────
 
   describe("Part D: Boundary examples", () => {
     /**
-     * Task 18.5 — three fixed input cases (Requirement 12.7):
+     * Three fixed input cases:
      *   1. Empty string ""        → submit button disabled
      *   2. Whitespace-only "   "  → submit button disabled
      *   3. Non-whitespace "Spam"  → submit button enabled

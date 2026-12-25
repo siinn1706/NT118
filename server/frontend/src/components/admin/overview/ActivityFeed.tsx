@@ -2,7 +2,15 @@
 
 import * as React from "react";
 import { cn } from "@/lib/utils";
-import type { RecentEvent } from "./RecentEventsPanel";
+
+interface RecentEvent {
+  /** ISO 8601 timestamp string. */
+  at: string;
+  /** Event type identifier. */
+  type: string;
+  /** Optional human-readable summary. */
+  summary?: string;
+}
 
 type Category = "all" | "auth" | "users" | "subscriptions" | "security";
 
@@ -41,7 +49,7 @@ interface ActivityFeedProps {
   maxItems?: number;
 }
 
-/** Filterable activity feed replacing the plain RecentEventsPanel. */
+/** Recent admin/security events, filterable by category. */
 export function ActivityFeed({ events, isLoading, maxItems = 50 }: ActivityFeedProps) {
   const [category, setCategory] = React.useState<Category>("all");
 

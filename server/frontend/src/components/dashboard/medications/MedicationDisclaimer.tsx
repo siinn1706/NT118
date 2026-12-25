@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
  * Two presentations:
  *   * `tone="page"` (default) — long-form footer for Hub / Detail pages.
  *   * `tone="dialog"` — short, dense reminder for Add / Import modals where
- *     vertical space is tight (review M17).
+ *     vertical space is tight.
  */
 interface MedicationDisclaimerProps {
   tone?: "page" | "dialog";

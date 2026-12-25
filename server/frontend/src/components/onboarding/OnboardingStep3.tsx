@@ -4,38 +4,9 @@ import { useTranslations } from "next-intl";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import type { OnboardingStepProps } from "./onboarding-types";
 
-interface OnboardingData {
-  fullName?: string;
-  dateOfBirth?: string;
-  gender?: "male" | "female" | "other";
-  bloodType?: string;
-  heightCm?: number;
-  weightKg?: number;
-  phone?: string;
-  address?: string;
-  emergencyContacts?: Array<{
-    name: string;
-    email?: string;
-    phone: string;
-    relationship: string;
-  }>;
-  medicalInfo?: {
-    allergies?: string;
-    chronicConditions?: string;
-    currentMedications?: string;
-    notes?: string;
-  };
-}
-
-interface OnboardingStep3Props {
-  data: OnboardingData;
-  updateData: (updates: Partial<OnboardingData>) => void;
-  fieldErrors?: Record<string, string>;
-  clearFieldError?: (field: string) => void;
-}
-
-export function OnboardingStep3({ data, updateData, fieldErrors = {}, clearFieldError }: OnboardingStep3Props) {
+export function OnboardingStep3({ data, updateData, fieldErrors = {}, clearFieldError }: OnboardingStepProps) {
   const t = useTranslations("onboarding");
 
   return (

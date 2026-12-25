@@ -4,8 +4,6 @@
  * Guards the request with an admin session check, validates the request body
  * against `assignSubscriptionBodySchema`, and proxies to Core's
  * /v1/admin/users/{id}/subscription on success.
- *
- * Requirements: 3.8, 3.9, 3.10, 3.12
  */
 
 import { NextRequest, NextResponse } from "next/server";

@@ -1,7 +1,4 @@
 // PlanBadge.test.tsx — property-based tests for PlanBadge component
-// Feature: admin-console, Property 33: Unknown plan code rendering and form gating
-//
-// **Validates: Requirements 13.4, 13.5**
 
 import { describe, it, expect } from "vitest";
 import * as fc from "fast-check";
@@ -14,22 +11,19 @@ import { isKnownPlanCode } from "@/lib/admin/plan-catalog";
 const KNOWN_CODES = ["free", "basic", "family", "professional"] as const;
 
 /**
- * Property 33: Unknown plan code rendering and form gating
+ * Unknown plan code rendering and form gating
  *
  * For any plan row whose `code` is not in {free, basic, family, professional},
  * the subscriptions table SHALL render the row with a warning badge indicating
- * an unrecognized plan code (R13.4).
+ * an unrecognized plan code.
  *
  * For any candidate code `c` entered into a plan-edit form, the submit control
- * SHALL be enabled iff isKnownPlanCode(c) (R13.5).
- *
- * **Validates: Requirements 13.4, 13.5**
+ * SHALL be enabled iff isKnownPlanCode(c).
  */
-describe("Property 33: Unknown plan code rendering and form gating", () => {
+describe("Unknown plan code rendering and form gating", () => {
   // ── Part A: unknown codes render with variant="warning" (destructive badge) ──
 
   it("renders variant='warning' (destructive badge) for any code outside the catalog (fc.string)", () => {
-    // Feature: admin-console, Property 33: Unknown plan code rendering and form gating
     fc.assert(
       fc.property(
         // Generate strings that are NOT one of the four known codes
@@ -50,7 +44,6 @@ describe("Property 33: Unknown plan code rendering and form gating", () => {
   });
 
   it("renders variant='known' (default badge) for any code inside the catalog (fc.constantFrom)", () => {
-    // Feature: admin-console, Property 33: Unknown plan code rendering and form gating
     fc.assert(
       fc.property(
         fc.constantFrom(...KNOWN_CODES),
@@ -71,7 +64,6 @@ describe("Property 33: Unknown plan code rendering and form gating", () => {
   // ── Part B: isKnownPlanCode drives the expected variant ──────────────────
 
   it("isKnownPlanCode determines expected badge variant for any arbitrary string", () => {
-    // Feature: admin-console, Property 33: Unknown plan code rendering and form gating
     fc.assert(
       fc.property(fc.string(), (code) => {
         const expectedVariant: "known" | "warning" = isKnownPlanCode(code)

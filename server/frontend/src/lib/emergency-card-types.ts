@@ -137,23 +137,8 @@ export interface EmergencyProfileOwnerView {
   max_active_tokens: number;
 }
 
-export interface EmergencyProfileUpdate {
-  is_published?: boolean;
-  assistance_needed?: AssistanceNeed[];
-  equipment_notes?: string | null;
-  communication_notes?: string | null;
-  field_visibility?: Partial<Record<EmergencyCardField, boolean>>;
-  nkda_confirmed?: boolean;
-  preferred_language?: string | null;
-}
-
-export interface EmergencyShareTokenCreateBody {
-  label: string;
-  acknowledge_low_completeness?: boolean;
-}
-
 /**
- * F1 — Local draft of the editable overrides used by the dashboard's
+ * Local draft of the editable overrides used by the dashboard's
  * live preview. The parent (`EmergencyCardManager`) holds the draft and
  * passes it down to `EmergencyEditForm` (writes) and the preview overlay
  * (reads). Save reconciles draft -> server.

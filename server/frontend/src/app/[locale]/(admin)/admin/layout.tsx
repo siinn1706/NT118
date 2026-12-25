@@ -2,15 +2,13 @@
  * Admin Layout — Server Component
  *
  * Belt-and-suspenders role gate that runs on every admin page render,
- * supplementing the middleware meta-cookie check (R1.7, R2.5, R4.4, R5.7).
+ * supplementing the middleware meta-cookie check.
  *
  * Flow:
  *  1. Fetch /api/v1/auth/session with the current request cookies.
  *  2. 401 → redirect to /{locale}/login?from=/{locale}/admin
  *  3. !isAdmin(roles, permissions) → redirect to /{locale}/admin/forbidden
  *  4. Otherwise render <AdminShell> around children.
- *
- * Requirements: 1.7, 2.5, 4.7, 5.7
  */
 
 import { redirect, unstable_rethrow } from "next/navigation";

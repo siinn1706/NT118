@@ -1,6 +1,6 @@
 /**
  * AST test: every BFF route handler that exports a mutating method must import
- * either coreProxy/coreFetchStream/forwardToCore OR assertSameOrigin.
+ * either coreProxy/coreFetchStream OR assertSameOrigin.
  *
  * Fails CI when a new direct-fetch handler is added without wiring the CSRF guard.
  */

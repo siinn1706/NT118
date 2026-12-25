@@ -4,8 +4,6 @@
  * Guards the request with an admin session check, then proxies to
  * Core's /v1/admin/overview. The coreProxy handles the 5-second
  * upstream timeout and maps transport errors to 502.
- *
- * Requirements: 3.1, 3.9, 3.10, 3.12
  */
 
 import { NextRequest } from "next/server";

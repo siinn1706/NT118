@@ -5,8 +5,6 @@
  * against `banBodySchema`, and proxies to Core's /v1/admin/users/{id}/ban
  * with the trimmed reason. Returns 400 on validation failure without
  * forwarding to Core.
- *
- * Requirements: 3.4, 3.9, 3.10, 3.12
  */
 
 import { NextRequest, NextResponse } from "next/server";

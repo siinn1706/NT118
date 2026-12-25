@@ -1,5 +1,4 @@
 // admin-validation.test.ts — unit + property tests for admin-validation.ts
-// Tests implemented in tasks 4.2–4.5
 import { describe, it, expect } from "vitest";
 import * as fc from "fast-check";
 import {
@@ -24,9 +23,7 @@ describe("validationErrorResponse", () => {
 });
 
 /**
- * Validates: Requirements 3.2
- *
- * Property 5: BFF rejects out-of-bounds users-list query
+ * BFF rejects out-of-bounds users-list query
  *
  * For any tuple (search, status, page, page_size), safeParse succeeds iff:
  *   - search.length <= 200
@@ -34,7 +31,7 @@ describe("validationErrorResponse", () => {
  *   - page is an integer >= 1
  *   - page_size is an integer in [1, 100]
  */
-describe("Property 5: BFF rejects out-of-bounds users-list query", () => {
+describe("BFF rejects out-of-bounds users-list query", () => {
   const VALID_STATUSES = ["all", "active", "banned", "deleted"] as const;
 
   // Arbitrary for status: mix valid enum values with arbitrary strings
@@ -165,18 +162,15 @@ describe("Property 5: BFF rejects out-of-bounds users-list query", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Property 28: Plan edit-modal validation and PATCH payload
-// Feature: admin-console, Property 28: Plan edit-modal validation and PATCH payload
-// Validates: Requirements 9.4, 9.5
+// Plan edit-modal validation and PATCH payload
 // ---------------------------------------------------------------------------
 
-describe("Property 28: Plan edit-modal validation and PATCH payload", () => {
+describe("Plan edit-modal validation and PATCH payload", () => {
   // -------------------------------------------------------------------------
   // Valid payloads: every generated combination should parse successfully
   // -------------------------------------------------------------------------
 
   it("accepts any partial payload where all present fields are within bounds", () => {
-    // **Validates: Requirements 9.4, 9.5**
     const validPayloadArb = fc.record(
       {
         price_vnd: fc.integer({ min: 0, max: 1_000_000_000_000 }),
@@ -199,13 +193,11 @@ describe("Property 28: Plan edit-modal validation and PATCH payload", () => {
   });
 
   it("accepts the minimal valid payload (empty object — all fields optional)", () => {
-    // **Validates: Requirements 9.4**
     const result = planPatchSchema.safeParse({});
     expect(result.success).toBe(true);
   });
 
   it("accepts price_vnd at boundary values 0 and 1_000_000_000_000", () => {
-    // **Validates: Requirements 9.4**
     expect(planPatchSchema.safeParse({ price_vnd: 0 }).success).toBe(true);
     expect(
       planPatchSchema.safeParse({ price_vnd: 1_000_000_000_000 }).success,
@@ -217,7 +209,6 @@ describe("Property 28: Plan edit-modal validation and PATCH payload", () => {
   // -------------------------------------------------------------------------
 
   it("rejects price_vnd below 0", () => {
-    // **Validates: Requirements 9.4**
     fc.assert(
       fc.property(fc.integer({ min: -1_000_000, max: -1 }), (n) => {
         const result = planPatchSchema.safeParse({ price_vnd: n });
@@ -228,7 +219,6 @@ describe("Property 28: Plan edit-modal validation and PATCH payload", () => {
   });
 
   it("rejects price_vnd above 1_000_000_000_000", () => {
-    // **Validates: Requirements 9.4**
     fc.assert(
       fc.property(
         fc.integer({ min: 1_000_000_000_001, max: 2_000_000_000_000 }),
@@ -242,7 +232,6 @@ describe("Property 28: Plan edit-modal validation and PATCH payload", () => {
   });
 
   it("rejects non-integer price_vnd (float)", () => {
-    // **Validates: Requirements 9.4**
     // Use Math.fround to ensure 32-bit float compatibility with fast-check
     fc.assert(
       fc.property(
@@ -267,7 +256,6 @@ describe("Property 28: Plan edit-modal validation and PATCH payload", () => {
   // -------------------------------------------------------------------------
 
   it("accepts description with length exactly 1000", () => {
-    // **Validates: Requirements 9.4**
     const result = planPatchSchema.safeParse({
       description: "a".repeat(1000),
     });
@@ -275,7 +263,6 @@ describe("Property 28: Plan edit-modal validation and PATCH payload", () => {
   });
 
   it("rejects description exceeding 1000 characters", () => {
-    // **Validates: Requirements 9.4**
     fc.assert(
       fc.property(fc.integer({ min: 1001, max: 2000 }), (len) => {
         const result = planPatchSchema.safeParse({
@@ -292,7 +279,6 @@ describe("Property 28: Plan edit-modal validation and PATCH payload", () => {
   // -------------------------------------------------------------------------
 
   it("accepts features that are valid JSON strings within 8 KB", () => {
-    // **Validates: Requirements 9.4**
     const validJsonArb = fc.constantFrom(
       "{}",
       "[]",
@@ -313,7 +299,6 @@ describe("Property 28: Plan edit-modal validation and PATCH payload", () => {
   });
 
   it("rejects features that are not valid JSON", () => {
-    // **Validates: Requirements 9.4**
     const invalidJsonArb = fc.constantFrom(
       "{invalid}",
       "undefined",
@@ -332,7 +317,6 @@ describe("Property 28: Plan edit-modal validation and PATCH payload", () => {
   });
 
   it("rejects features exceeding 8 KB", () => {
-    // **Validates: Requirements 9.4**
     // Build a valid JSON string that exceeds 8 * 1024 bytes
     const oversizedFeatures = '{"data":"' + "x".repeat(8 * 1024 + 10) + '"}';
     expect(oversizedFeatures.length).toBeGreaterThan(8 * 1024);
@@ -345,7 +329,6 @@ describe("Property 28: Plan edit-modal validation and PATCH payload", () => {
   // -------------------------------------------------------------------------
 
   it("accepts limits that are valid JSON strings within 8 KB", () => {
-    // **Validates: Requirements 9.4**
     const validJsonArb = fc.constantFrom(
       "{}",
       "[]",
@@ -364,7 +347,6 @@ describe("Property 28: Plan edit-modal validation and PATCH payload", () => {
   });
 
   it("rejects limits that are not valid JSON", () => {
-    // **Validates: Requirements 9.4**
     const invalidJsonArb = fc.constantFrom(
       "{invalid}",
       "undefined",
@@ -382,7 +364,6 @@ describe("Property 28: Plan edit-modal validation and PATCH payload", () => {
   });
 
   it("rejects limits exceeding 8 KB", () => {
-    // **Validates: Requirements 9.4**
     const oversizedLimits = '{"data":"' + "y".repeat(8 * 1024 + 10) + '"}';
     expect(oversizedLimits.length).toBeGreaterThan(8 * 1024);
     const result = planPatchSchema.safeParse({ limits: oversizedLimits });
@@ -393,10 +374,7 @@ describe("Property 28: Plan edit-modal validation and PATCH payload", () => {
   // Combined: safeParse succeeds iff each present field meets its bound
   // -------------------------------------------------------------------------
 
-  it("safeParse succeeds for valid price_vnd payloads (task-spec generator)", () => {
-    // **Validates: Requirements 9.4, 9.5**
-    // Feature: admin-console, Property 28: Plan edit-modal validation and PATCH payload
-    // Uses the exact generator from the task specification
+  it("safeParse succeeds for valid price_vnd payloads", () => {
     fc.assert(
       fc.property(
         fc.record(
@@ -413,8 +391,6 @@ describe("Property 28: Plan edit-modal validation and PATCH payload", () => {
   });
 
   it("safeParse fails when any present field violates its bound", () => {
-    // **Validates: Requirements 9.4, 9.5**
-    // Feature: admin-console, Property 28: Plan edit-modal validation and PATCH payload
     const invalidPayloadArb = fc.oneof(
       // Invalid price_vnd (negative)
       fc.record({ price_vnd: fc.integer({ min: -1_000_000, max: -1 }) }),
@@ -452,9 +428,7 @@ describe("Property 28: Plan edit-modal validation and PATCH payload", () => {
 });
 
 /**
- * Property 7: BFF rejects malformed assignment body
- *
- * Validates: Requirements 3.8
+ * BFF rejects malformed assignment body
  *
  * For any tuple (plan_code, status, expires_at?, admin_note?),
  * assignSubscriptionBodySchema.safeParse(...) succeeds iff:
@@ -463,7 +437,7 @@ describe("Property 28: Plan edit-modal validation and PATCH payload", () => {
  *   - expires_at parses as ISO 8601 datetime with timezone offset if present
  *   - admin_note.length <= 500 if present
  */
-describe("Property 7: BFF rejects malformed assignment body", () => {
+describe("BFF rejects malformed assignment body", () => {
   // ---------------------------------------------------------------------------
   // Generators
   // ---------------------------------------------------------------------------
@@ -756,14 +730,13 @@ describe("Property 7: BFF rejects malformed assignment body", () => {
 });
 
 /**
- * Property 6: BFF rejects malformed ban body
- * Validates: Requirements 3.4
+ * BFF rejects malformed ban body
  *
  * banBodySchema.safeParse(obj) succeeds iff:
  *   - obj.reason is a string, AND
  *   - obj.reason.trim().length ∈ [1, 500]
  */
-describe("Property 6: BFF rejects malformed ban body", () => {
+describe("BFF rejects malformed ban body", () => {
   // -------------------------------------------------------------------------
   // Example-based cases (fixed contracts)
   // -------------------------------------------------------------------------

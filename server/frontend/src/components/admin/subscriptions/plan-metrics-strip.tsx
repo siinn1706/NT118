@@ -3,9 +3,7 @@
 // plan-metrics-strip.tsx — per-plan active subscriber mini-cards
 // Renders only when metrics data is non-null (gracefully hidden otherwise).
 
-import * as React from "react";
-import { getPlanTierColor, PLAN_CATALOG, type PlanCode } from "@/lib/admin/plan-catalog";
-import { planLabel } from "@/lib/admin/plan-catalog";
+import { getPlanTierColor, planLabel, type PlanCode } from "@/lib/admin/plan-catalog";
 
 export interface PlanMetrics {
   free: number;

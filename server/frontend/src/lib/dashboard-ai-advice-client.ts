@@ -1,3 +1,4 @@
+import { isRecord } from "@/lib/is-record";
 import type { DataResponse } from "@/types/api";
 
 export type DashboardAiAdviceSource = "ai" | "rule" | "cache";
@@ -38,10 +39,6 @@ export interface DashboardAiAdvice {
   generated_at: string;
   expires_at: string;
   disclaimer: string;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
 function isAdviceAction(value: unknown): value is DashboardAiAdviceAction {

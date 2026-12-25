@@ -1,5 +1,5 @@
 /**
- * GitHub OAuth — link callback (B7 P3).
+ * GitHub OAuth — link callback.
  *
  * Mirrors `/google/link/callback` but uses GitHub's email-list endpoint to
  * pick a verified primary email before posting to Core's

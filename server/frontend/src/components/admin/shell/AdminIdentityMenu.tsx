@@ -1,6 +1,5 @@
 "use client";
 
-import * as React from "react";
 import { LogOut } from "lucide-react";
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
 import { normalizeApiMediaUrl } from "@/lib/media-url";

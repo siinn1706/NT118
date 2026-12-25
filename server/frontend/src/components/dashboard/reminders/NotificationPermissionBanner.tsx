@@ -31,10 +31,8 @@ function subscribeToStorage(callback: () => void): () => void {
  *   rendering naturally because the underlying primitive checks
  *   `Notification.permission` on mount.
  *
- * The plan (sub-plan F §3.2) specifies persistence in user preferences. We
- * intentionally use `localStorage` for now to keep this UI-only and unblock
- * cooking; a follow-up PR can swap to `/api/v1/preferences/me` when the BE
- * adds a `dismissedBanners` key.
+ * The dismissal is kept in `localStorage`, not in the user preferences,
+ * because `/api/v1/preferences/me` has no `dismissedBanners` key.
  */
 export function NotificationPermissionBanner() {
   const persistedDismissed = useSyncExternalStore(

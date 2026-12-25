@@ -6,13 +6,11 @@ import { Download, Share2, TrendingUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 interface ReportQuickActionsProps {
-  locale: string;
   onExportPdf?: () => void;
   onShare?: () => void;
 }
 
 export function ReportQuickActions({
-  locale,
   onExportPdf,
   onShare,
 }: ReportQuickActionsProps) {

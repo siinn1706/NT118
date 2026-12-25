@@ -8,7 +8,7 @@ export const mealIngredientSchema = z.object({
     .min(1, { message: "componentNameRequired" })
     .max(100, { message: "componentNameTooLong" }),
   /**
-   * B7 — locale-paired English name (when picked from the catalog) so the
+   * Locale-paired English name (when picked from the catalog) so the
    * meal payload survives a locale switch and ML pipelines can search both.
    * Optional: free-text rows submitted from the VI form leave it blank.
    */

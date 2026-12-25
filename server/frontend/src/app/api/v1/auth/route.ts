@@ -113,7 +113,7 @@ export async function GET(req: NextRequest) {
     }
 
     // Shape the response: extract known fields, apply identifier constraints,
-    // and strip any secret fields that Core may have included (R4.3, Property 11).
+    // and strip any secret fields that Core may have included.
     const snapshot = readCoreSessionSnapshot(raw);
     if (!snapshot) {
       // Core returned 2xx but with an unexpected shape — treat as upstream error.
@@ -148,7 +148,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // Pre-bypass: dev-only short-circuit MUST run before limiter so hot-reload login loop is not throttled (RT-11).
+  // Pre-bypass: dev-only short-circuit MUST run before limiter so hot-reload login loop is not throttled.
   if (isDevBypassAllowed()) {
     const devMap = getDevBypassMap();
     const key = `${body.identifier}::${body.password}`;

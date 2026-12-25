@@ -34,7 +34,7 @@ const SUB_NO_EXPIRY: UserSubscription = {
   expires_at: undefined,
 };
 
-// ── buildCancelPayload (Validation D2) ────────────────────────────────────────
+// ── buildCancelPayload ────────────────────────────────────────────────────────
 
 describe("buildCancelPayload — D2: cancel preserves expires_at", () => {
   it("sets status to 'canceled'", () => {
@@ -64,7 +64,7 @@ describe("buildCancelPayload — D2: cancel preserves expires_at", () => {
   });
 });
 
-// ── buildExtendPayload (Validation D3) ───────────────────────────────────────
+// ── buildExtendPayload ───────────────────────────────────────────────────────
 
 describe("buildExtendPayload — D3: extend base logic", () => {
   const FIXED_NOW = new Date("2025-08-01T12:00:00.000Z");
@@ -97,7 +97,7 @@ describe("buildExtendPayload — D3: extend base logic", () => {
     expect(result.plan_code).toBe("free");
   });
 
-  it("uses base = now when subscription is canceled (D3)", () => {
+  it("uses base = now when subscription is canceled", () => {
     const result = buildExtendPayload(CANCELED_SUB, 30);
     const expected = new Date(FIXED_NOW.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString();
     expect(result.expires_at).toBe(expected);

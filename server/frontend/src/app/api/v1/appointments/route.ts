@@ -1,12 +1,4 @@
-// BFF TODO: GET /api/v1/appointments
-//   Trigger: Page load on /dashboard/appointments
-//   Request: { page?: number; limit?: number }
-//   Response: PaginatedResponse<Appointment>
-
-// BFF TODO: POST /api/v1/appointments
-//   Trigger: User submits Add Appointment form
-//   Request: { appointment_date: string; doctor_name: string; specialty?: string; reason?: string }
-//   Response: Appointment
+// GET and POST /api/v1/appointments: proxy to Core /v1/appointments.
 
 import { NextRequest } from "next/server";
 import { coreProxy } from "@/lib/core-api-proxy";

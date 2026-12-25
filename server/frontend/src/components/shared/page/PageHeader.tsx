@@ -3,16 +3,6 @@
 import * as React from "react";
 import { cn } from "@/lib/utils";
 
-export interface PageHeaderAction {
-  label: React.ReactNode;
-  onClick?: () => void;
-  href?: string;
-  variant?: "primary" | "secondary";
-  icon?: React.ReactNode;
-  disabled?: boolean;
-  ariaLabel?: string;
-}
-
 export interface PageHeaderProps {
   title: React.ReactNode;
   description?: React.ReactNode;

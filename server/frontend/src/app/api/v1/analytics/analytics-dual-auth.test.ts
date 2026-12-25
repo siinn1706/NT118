@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi, afterEach } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createHash } from "node:crypto";
 import { NextRequest } from "next/server";
 
@@ -6,7 +6,6 @@ const getBffAuthContextMock = vi.hoisted(() => vi.fn());
 const cacheGetMock = vi.hoisted(() => vi.fn());
 const cacheSetMock = vi.hoisted(() => vi.fn());
 const fetchMock = vi.hoisted(() => vi.fn());
-const originalFetch = global.fetch;
 
 vi.mock("@/lib/bff-auth-context", () => ({
   getBffAuthContext: getBffAuthContextMock,

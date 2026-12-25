@@ -1,5 +1,5 @@
 /**
- * BFF — Account data export download URL (B7 P8).
+ * BFF — Account data export download URL.
  *
  * GET /api/v1/users/me/export/{requestId}/download
  *   → GET /v1/users/me/export/{requestId}/download

@@ -1,5 +1,5 @@
 /**
- * BFF — Prescription assets list + multipart upload (B7 P4).
+ * BFF — Prescription assets list + multipart upload.
  *
  * GET  /api/v1/appointments/{id}/prescription/assets
  * POST /api/v1/appointments/{id}/prescription/assets   (multipart/form-data; field "file")

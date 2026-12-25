@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { getSiteUrl, _resetSiteUrlCache, absoluteUrl, localeAlternates } from "../site-url";
 
 describe("getSiteUrl", () => {

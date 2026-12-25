@@ -47,7 +47,7 @@ export default async function EmergencyCardPage() {
 
   return (
     <>
-      {/* F2 — wrap dashboard chrome in ec-print-hide so window.print() */}
+      {/* Wrap dashboard chrome in ec-print-hide so window.print() */}
       {/* produces a clean wallet card without the page header. */}
       <div className="ec-print-hide">
         <PageHeader

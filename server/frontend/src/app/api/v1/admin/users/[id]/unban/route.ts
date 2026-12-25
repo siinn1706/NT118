@@ -5,8 +5,6 @@
  * Core's /v1/admin/users/{id}/unban. No body validation is required —
  * this is a simple pass-through with guard. The coreProxy handles the
  * 5-second upstream timeout and maps transport errors to 502.
- *
- * Requirements: 3.5, 3.9, 3.10, 3.12
  */
 
 import { NextRequest } from "next/server";

@@ -123,7 +123,7 @@ export async function GET(
       return gone();
     }
 
-    // F3 — 429 (rate-limited) is forwarded verbatim with body intact so
+    // 429 (rate-limited) is forwarded verbatim with body intact so
     // the page can render its distinct "slow down — retry in N seconds"
     // state. We also propagate the upstream Retry-After header so any
     // downstream client (e.g. curl scripts) can honor it.
@@ -137,7 +137,7 @@ export async function GET(
     return next;
   } catch (err) {
     clearTimeout(timeoutId);
-    // L4 — both timeout and network failure end in the same 410 by design;
+    // Both timeout and network failure end in the same 410 by design;
     // we never reveal whether the upstream is down vs. the token is bad.
     void err;
     return gone();

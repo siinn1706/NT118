@@ -1,5 +1,5 @@
 /**
- * GitHub OAuth — link initiation (B7 P3).
+ * GitHub OAuth — link initiation.
  *
  * Authenticated entry point for "Settings → Linked Accounts → Add GitHub".
  * Stores intent + user binding in dedicated `link_*` cookies so the sign-in

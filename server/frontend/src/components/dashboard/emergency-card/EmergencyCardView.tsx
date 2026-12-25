@@ -130,7 +130,7 @@ function BulletList({ items }: { items: string[] }) {
   );
 }
 
-// U6 — strict tel: normalization. Strips every char except `+` and digits
+// Strict tel: normalization. Strips every char except `+` and digits
 // so the dialer receives a clean RFC 3966 URI; pre-existing impl only
 // stripped whitespace and would leave parens / dashes that some Android
 // dialers reject.
@@ -278,7 +278,7 @@ export function EmergencyCardView({
               )}
               aria-label={`Blood type ${card.blood_type}`}
             >
-              {/* L6 — droplet icon supplements the color cue for */}
+              {/* Droplet icon supplements the color cue for */}
               {/* color-blind responders. */}
               <span className="flex items-center gap-0.5 text-[9px] font-semibold uppercase tracking-wider opacity-70">
                 <Droplet className="size-2.5" aria-hidden />

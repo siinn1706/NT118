@@ -1,5 +1,5 @@
 /**
- * BFF — Poll PDF report render status (B7 P10).
+ * BFF — Poll PDF report render status.
  *
  * GET /api/v1/reports/export-pdf/{requestId} → GET /v1/reports/export-pdf/{requestId}
  */

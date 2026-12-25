@@ -68,7 +68,7 @@ export function ConcernEntryForm({
   const update = <K extends keyof ConcernDraft>(key: K, next: ConcernDraft[K]) =>
     onChange({ ...value, [key]: next });
 
-  // Review fix T3: severity is null until the user explicitly sets it.
+  // Severity is null until the user explicitly sets it.
   // Auto-defaulting to 5 silently biased the engine — every untouched form
   // tripped `rt-persistent-moderate` and never reached `ur-acute-severe-pain`.
   // We keep the slider visually centred at 5 but only persist a value once

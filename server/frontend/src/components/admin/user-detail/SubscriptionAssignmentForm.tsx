@@ -15,14 +15,11 @@
  * Validation is driven by `assignSubscriptionBodySchema` (Zod) via
  * react-hook-form + @hookform/resolvers/zod.
  *
- * Submit is disabled until the form is valid (R8.9).
- * Per-field validation messages are shown below each field (R8.9).
- * On server error the form keeps values and shows an error indication (R8.8).
- *
- * Requirements: 8.4, 8.5, 8.8, 8.9
+ * Submit is disabled until the form is valid.
+ * Per-field validation messages are shown below each field.
+ * On server error the form keeps values and shows an error indication.
  */
 
-import * as React from "react";
 import { useTranslations } from "next-intl";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -111,7 +108,7 @@ function FieldError({ message }: { message?: string }) {
  *
  * Controlled form that validates locally via Zod before calling `onSubmit`.
  * The submit button is disabled while the form is invalid or while a
- * submission is in flight (R8.9).
+ * submission is in flight.
  */
 export function SubscriptionAssignmentForm({
   userId: _userId,
@@ -153,7 +150,7 @@ export function SubscriptionAssignmentForm({
         {t("assignTitle")}
       </h2>
 
-      {/* Server-side error (R8.8) */}
+      {/* Server-side error */}
       {error && (
         <div
           role="alert"

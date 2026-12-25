@@ -1637,34 +1637,6 @@ export function useStrangerRequests() {
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
-// useChatSearch — searches conversations in local state + real user lookup
-// ──────────────────────────────────────────────────────────────────────────────
-export function useChatSearch(
-  conversations: Conversation[] = [],
-  currentUserId: string | null = null
-) {
-  const [query, setQuery] = useState("");
-
-  const filtered = useMemo(() => {
-    if (!query.trim()) return [];
-    const q = query.toLowerCase();
-    return conversations.filter((c) => {
-      const name =
-        c.type === "ai"
-          ? "healthos ai assistant"
-          : c.type === "group"
-          ? (c.name ?? "").toLowerCase()
-          : (c.participants.find((p) => p.user_id !== currentUserId)?.display_name ?? "")
-              .toLowerCase();
-      const lastMsg = c.last_message?.content.toLowerCase() ?? "";
-      return name.includes(q) || lastMsg.includes(q);
-    });
-  }, [query, conversations, currentUserId]);
-
-  return { query, setQuery, filtered };
-}
-
-// ──────────────────────────────────────────────────────────────────────────────
 // useTypingState — local typing indicator + WS broadcast
 // ──────────────────────────────────────────────────────────────────────────────
 export function useTypingState(
@@ -1701,4 +1673,3 @@ export function useTypingState(
 
   return { isTypingLocal, onKeyPress };
 }
-

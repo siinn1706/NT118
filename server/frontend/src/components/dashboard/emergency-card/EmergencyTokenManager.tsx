@@ -50,7 +50,7 @@ interface EmergencyTokenManagerProps {
   isPublished: boolean;
   completenessScore: number;
   missingCriticalFields: string[];
-  /** U4 — passed through to the mint dialog so the consent preview
+  /** Passed through to the mint dialog so the consent preview
    * can show the actual values that will be exposed (instead of a
    * generic bullet list).
    */
@@ -123,7 +123,7 @@ export function EmergencyTokenManager({
           </p>
         </div>
         <div className="flex items-center gap-2">
-          {/* M8 — only show "Revoke all" when there's more than one active */}
+          {/* Only show "Revoke all" when there's more than one active */}
           {/* token; with a single token the per-row Revoke is unambiguous. */}
           {activeCount > 1 && (
             <Button

@@ -1,4 +1,4 @@
-// TODO: Core endpoint /v1/admin/users/{id}/audit not implemented (Validation D5 — Core endpoint deferred to follow-up plan).
+// TODO: Core endpoint /v1/admin/users/{id}/audit is not implemented yet.
 
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdminSession } from "@/lib/admin/bff-admin-guard";

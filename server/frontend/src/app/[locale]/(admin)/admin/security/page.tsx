@@ -3,8 +3,6 @@
  *
  * Conditionally rendered based on the ADMIN_SECURITY_FEED_ENABLED feature flag.
  * When the flag is off, this route returns a 404 (not-found) response.
- *
- * Requirements: 1.5
  */
 
 import { notFound } from "next/navigation";

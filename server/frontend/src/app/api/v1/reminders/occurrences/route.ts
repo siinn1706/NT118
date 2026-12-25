@@ -1,5 +1,5 @@
 /**
- * BFF — Reminder occurrences (B7 P5).
+ * BFF — Reminder occurrences.
  *
  * GET /api/v1/reminders/occurrences?from=&to=&tzid=&today=&status=
  *   → GET /v1/reminders/occurrences
