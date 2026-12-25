@@ -59,6 +59,7 @@ uvicorn app.main:app --host 0.0.0.0 --port 8001 --reload
 - Cross-check repo id: `jc-builds/CalorieCLIP`
 - Model path (local): `services/ai-worker/models/yolov10/YOLOv10b_VietFood67_SGD_new_bigger.pt`
 - Google Drive file id: `AI_YOLO_GDRIVE_FILE_ID` in `services/ai-worker/.env`
+- Image builds and the setup scripts download it from `AI_YOLO_MIRROR_URL`, by default the Git LFS file in `h-nam01/FoodDetector` pinned to a commit. The Google Drive copy no longer exists.
 - Optional integrity hash: `AI_YOLO_MODEL_SHA256` (recommended for strict verification)
 - Class database: `services/ai-worker/data/class_names.py`
 - Meal photo scan uses `Ateeqq/food-analysis` first, cross-checks calories with `CalorieCLIP`, then falls back to legacy YOLO if the new local models fail.
