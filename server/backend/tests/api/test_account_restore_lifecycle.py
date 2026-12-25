@@ -81,6 +81,9 @@ class _Redis:
         self.values[key] = value
         return True
 
+    async def delete(self, key):
+        self.values.pop(key, None)
+
     async def get(self, key: str):
         return self.values.get(key)
 

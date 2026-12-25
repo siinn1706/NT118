@@ -14,10 +14,6 @@ interface ArticlePageParams {
   params: Promise<{ locale: string; articleId: string }>;
 }
 
-export function generateStaticParams() {
-  return articles.map((a) => ({ articleId: a.id }));
-}
-
 export async function generateMetadata({
   params,
 }: ArticlePageParams): Promise<Metadata> {

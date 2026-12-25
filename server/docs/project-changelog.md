@@ -14,9 +14,15 @@
 
 ### Security
 
+- **MFA for Google and GitHub sign-in on the web**: `POST /v1/auth/token` and `POST /v1/auth/mobile-oauth/redeem` issued a session for accounts with MFA without asking for a code. They now answer like `/login` (tokens or an MFA challenge). The web sign-in page has a code step for OAuth and password sign-in; the challenge stays in an httpOnly cookie that only `/api/v1/auth/login/mfa` receives.
+- **MFA guess limit per user**: five wrong codes within an hour of each other lock the code step for one hour, counted across all challenges of the user. Before, challenges requested in advance or through email OTP allowed more guesses on a locked account. Wrong passwords no longer block Google sign-in of an account with MFA. The last wrong code answers `MFA_CHALLENGE_LOCKED`.
 - **Password sign-in for Google accounts**: the placeholder password of an account created through Google was its Google account id, and `/login` accepted it. The placeholder is random now, and `/login` rejects accounts without a password until one is set through "Forgot password".
 
 ### Fixed
+
+#### Web Sign-In and Article Pages (2026-12-25)
+- **Password sign-in on the web with MFA on** failed with "Core API returned no token"; it now asks for the code.
+- **Article detail pages** answered `500` in production, because they were marked static while the root layout reads the locale from the request.
 
 #### Device Test Fixes (2026-12-24)
 - **SOS email status**: new `GET /v1/emergency/sos/{client_event_id}` reports what happened to the alert emails of the caller's own event; an unknown or foreign event is `404`. `POST /v1/emergency/sos` only means the emails were queued, so the app shows "sending" until this answers, and shows a failure when the mail server refuses them.

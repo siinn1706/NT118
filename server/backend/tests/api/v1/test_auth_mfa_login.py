@@ -327,3 +327,85 @@ async def test_login_with_mfa_applies_pending_reset_hash_only_on_valid_totp(monk
     assert user.hashed_password == "new-reset-hash"
     assert events.index(f"revoke:{user.id}") < events.index("issue")
     assert challenge_key not in redis.values
+
+
+@pytest.fixture
+def mfa_codes(monkeypatch):
+    """`/login/mfa` where only "123456" is right; nothing is written to a database."""
+
+    async def _nothing(*_args, **_kwargs):
+        return None
+
+    async def _issue_auth_token(**kwargs):
+        user = kwargs["user"]
+        return AuthToken(
+            access_token="access-token",
+            refresh_token="refresh-token",
+            user_id=str(user.id),
+            email=user.email,
+            username=user.username,
+            display_name=user.display_name,
+        )
+
+    monkeypatch.setattr("app.services.auth.reset_failed_login_attempts", _nothing)
+    monkeypatch.setattr("app.services.auth.record_failed_login", _nothing)
+    monkeypatch.setattr(auth_endpoints, "log_security_event", _nothing)
+    monkeypatch.setattr(auth_endpoints, "_issue_auth_token", _issue_auth_token)
+    monkeypatch.setattr(auth_endpoints.totp_service, "verify_recovery_code", lambda _c, codes: (False, codes))
+    monkeypatch.setattr(auth_endpoints.totp_service, "verify", lambda _s, code: code == "123456")
+
+    user = _fake_user()
+    redis = _FakeRedis()
+
+    async def new_challenge() -> str:
+        response = await auth_endpoints._mfa_challenge_or_token(
+            db=_FakeDb(user), redis=redis, user=user, request=_fake_request()
+        )
+        return response.data.challenge_id
+
+    async def answer(challenge_id: str, code: str) -> str:
+        try:
+            await auth_endpoints.login_with_mfa(
+                body=MfaLoginVerifyBody(challenge_id=challenge_id, code=code),
+                request=_fake_request(),
+                db=_FakeDb(user),
+                redis=redis,
+                _rate=None,
+            )
+        except auth_endpoints.UnauthorizedException as exc:
+            return exc.detail["code"]
+        return "ok"
+
+    return SimpleNamespace(new_challenge=new_challenge, answer=answer, redis=redis, user=user)
+
+
+@pytest.mark.asyncio
+async def test_last_wrong_code_ends_the_challenge(mfa_codes):
+    challenge = await mfa_codes.new_challenge()
+
+    answers = [await mfa_codes.answer(challenge, "000000") for _ in range(5)]
+
+    assert answers == ["INVALID_TOTP_CODE"] * 4 + ["MFA_CHALLENGE_LOCKED"]
+
+
+@pytest.mark.asyncio
+async def test_wrong_codes_count_across_challenges(mfa_codes):
+    first, second, spare = [await mfa_codes.new_challenge() for _ in range(3)]
+    for challenge in (first, first, first, second, second):
+        last = await mfa_codes.answer(challenge, "000000")
+
+    assert last == "MFA_CHALLENGE_LOCKED"
+    assert await mfa_codes.answer(spare, "123456") == "ACCOUNT_LOCKED"
+    with pytest.raises(auth_endpoints.UnauthorizedException) as exc_info:
+        await mfa_codes.new_challenge()
+    assert exc_info.value.detail["code"] == "ACCOUNT_LOCKED"
+    assert mfa_codes.redis.ttls[auth_endpoints._mfa_login_failures_key(mfa_codes.user.id)] == 3600
+
+
+@pytest.mark.asyncio
+async def test_right_code_clears_the_wrong_ones(mfa_codes):
+    challenge = await mfa_codes.new_challenge()
+    await mfa_codes.answer(challenge, "000000")
+
+    assert await mfa_codes.answer(challenge, "123456") == "ok"
+    assert auth_endpoints._mfa_login_failures_key(mfa_codes.user.id) not in mfa_codes.redis.values
