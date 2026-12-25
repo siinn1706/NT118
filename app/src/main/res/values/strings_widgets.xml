@@ -23,7 +23,6 @@
     <string name="widget_steps_desc">Số bước hôm nay và tiến độ so với mục tiêu</string>
     <string name="widget_steps_unit">bước</string>
     <string name="widget_steps_goal">Mục tiêu %1$s</string>
-    <string name="widget_steps_sync">Đồng bộ</string>
     <string name="widget_steps_sync_cd">Đồng bộ số bước hôm nay lên máy chủ</string>
 
     <!-- Hydration -->
@@ -41,7 +40,6 @@
     <string name="widget_dose_at">Lúc %1$s</string>
     <string name="widget_dose_snoozed_until">Đã hoãn tới %1$s</string>
     <string name="widget_dose_taken">Đã uống</string>
-    <string name="widget_dose_snooze">Hoãn 10\'</string>
     <string name="widget_dose_taken_cd">Đánh dấu đã uống %1$s</string>
     <string name="widget_dose_snooze_cd">Hoãn %1$s thêm 10 phút</string>
     <string name="widget_dose_later">Còn lại hôm nay</string>

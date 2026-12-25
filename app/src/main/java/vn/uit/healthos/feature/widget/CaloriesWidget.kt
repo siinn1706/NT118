@@ -5,13 +5,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.LocalContext
+import androidx.glance.LocalSize
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
+import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.provideContent
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Column
@@ -28,6 +31,8 @@ import kotlin.math.roundToInt
 /** Calories eaten today against the target (2x2), with a shortcut to photograph a meal. */
 class CaloriesWidget : GlanceAppWidget() {
 
+    override val sizeMode: SizeMode = SizeMode.Responsive(setOf(ICON_BUTTON, TEXT_BUTTON, FULL_BUTTON))
+
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val repository = widgetEntryPoint(context).todaySnapshotRepository()
         val initial = repository.today()
@@ -40,6 +45,12 @@ class CaloriesWidget : GlanceAppWidget() {
             }
         }
     }
+
+    companion object {
+        val ICON_BUTTON = DpSize(110.dp, 110.dp)
+        val TEXT_BUTTON = DpSize(150.dp, 110.dp)
+        val FULL_BUTTON = DpSize(190.dp, 110.dp)
+    }
 }
 
 class CaloriesWidgetReceiver : GlanceAppWidgetReceiver() {
@@ -49,6 +60,7 @@ class CaloriesWidgetReceiver : GlanceAppWidgetReceiver() {
 @Composable
 private fun CaloriesContent(metrics: TodayMetrics) {
     val context = LocalContext.current
+    val width = LocalSize.current.width
     val eaten = metrics.caloriesIn?.roundToInt()
     val target = metrics.calorieTarget
     val balance = when {
@@ -73,16 +85,19 @@ private fun CaloriesContent(metrics: TodayMetrics) {
                 }
                 Spacer(GlanceModifier.width(8.dp))
                 Column(modifier = GlanceModifier.defaultWeight()) {
-                    CaptionText(balance, maxLines = 2, color = WidgetColors.onPanel)
+                    CaptionText(balance, maxLines = if (width < CaloriesWidget.TEXT_BUTTON.width) 3 else 2, color = WidgetColors.onPanel)
                 }
             }
             Spacer(GlanceModifier.height(8.dp))
             PillButton(
-                text = context.getString(R.string.widget_calories_snap),
+                text = if (width >= CaloriesWidget.TEXT_BUTTON.width) context.getString(R.string.widget_calories_snap) else "",
                 onClick = openAppAction(WidgetIntents.Destination.MEAL_SNAP),
                 style = PillStyle.ACCENT,
                 modifier = GlanceModifier.fillMaxWidth(),
-                icon = R.drawable.widget_ic_camera,
+                icon = R.drawable.widget_ic_camera.takeIf {
+                    width !in CaloriesWidget.TEXT_BUTTON.width..<CaloriesWidget.FULL_BUTTON.width
+                },
+                contentDescription = context.getString(R.string.widget_calories_snap),
             )
         }
     }

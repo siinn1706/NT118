@@ -97,6 +97,7 @@ internal fun GlassPanel(
     onClick: Action?,
     modifier: GlanceModifier = GlanceModifier,
     padding: Dp = 12.dp,
+    verticalPadding: Dp = padding,
     contentAlignment: Alignment = Alignment.TopStart,
     content: @Composable () -> Unit,
 ) {
@@ -108,7 +109,7 @@ internal fun GlassPanel(
         panel = panel.cornerRadius(android.R.dimen.system_app_widget_background_radius)
     }
     if (onClick != null) panel = panel.clickable(onClick)
-    Box(modifier = panel.then(modifier).padding(padding), contentAlignment = contentAlignment) {
+    Box(modifier = panel.then(modifier).padding(horizontal = padding, vertical = verticalPadding), contentAlignment = contentAlignment) {
         content()
     }
 }
@@ -214,7 +215,10 @@ enum class PillStyle(@param:DrawableRes val background: Int) {
     SOS(R.drawable.widget_pill_sos_bg),
 }
 
-/** Capsule button with a >= 48dp touch target; an empty [text] gives an icon-only button, so pass [contentDescription]. */
+/**
+ * Capsule button with a >= 48dp touch target; an empty [text] gives an icon-only button, so pass [contentDescription].
+ * Two lines need nearly the whole button once the phone's text size is raised, so they get little padding.
+ */
 @Composable
 internal fun PillButton(
     text: String,
@@ -231,6 +235,11 @@ internal fun PillButton(
         PillStyle.SOS -> WidgetColors.onSos
     }
     val iconOnly = text.isEmpty()
+    val horizontalPadding = when {
+        iconOnly -> 0.dp
+        maxLines > 1 -> 8.dp
+        else -> 14.dp
+    }
     val baseSize = if (iconOnly) {
         GlanceModifier.size(MIN_TOUCH_TARGET)
     } else {
@@ -239,7 +248,7 @@ internal fun PillButton(
     var pill = baseSize
         .then(modifier)
         .background(ImageProvider(style.background))
-        .padding(horizontal = if (iconOnly) 0.dp else 14.dp, vertical = if (iconOnly) 0.dp else 8.dp)
+        .padding(horizontal = horizontalPadding, vertical = if (iconOnly || maxLines > 1) 0.dp else 8.dp)
         .clickable(onClick)
     if (contentDescription != null) pill = pill.semantics { this.contentDescription = contentDescription }
     Row(

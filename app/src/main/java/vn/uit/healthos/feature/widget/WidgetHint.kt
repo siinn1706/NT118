@@ -57,9 +57,9 @@ internal object WidgetHint {
     }
 }
 
-/** Draws [hint] as one muted line; draws nothing when there is none. */
+/** Draws [hint] as muted text; draws nothing when there is none. */
 @Composable
-internal fun HintLine(hint: WidgetHint.Hint?) {
+internal fun HintLine(hint: WidgetHint.Hint?, maxLines: Int = 1) {
     if (hint == null) return
     val context = LocalContext.current
     val text = when (hint) {
@@ -67,5 +67,5 @@ internal fun HintLine(hint: WidgetHint.Hint?) {
         is WidgetHint.Hint.WaterLeft -> context.getString(R.string.widget_hint_water_left, formatCount(hint.ml), hint.cups)
         is WidgetHint.Hint.StepsLeft -> context.getString(R.string.widget_hint_steps_left, formatCount(hint.steps), hint.minutes)
     }
-    CaptionText(text, maxLines = 1)
+    CaptionText(text, maxLines = maxLines)
 }
