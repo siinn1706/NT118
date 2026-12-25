@@ -245,6 +245,18 @@ class LoginBody(BaseModel):
     password: str = Field(min_length=1)
 
 
+class GoogleSignInBody(BaseModel):
+    """Google ID token from the Android app, plus the nonce it was requested with."""
+
+    id_token: str = Field(min_length=1, max_length=8192)
+    nonce: str = Field(
+        min_length=32,
+        max_length=128,
+        pattern=r"^[A-Za-z0-9_-]+$",
+        description="Random value whose lowercase hex SHA-256 the app passed to Google as the nonce",
+    )
+
+
 class MfaLoginRequired(BaseModel):
     mfa_required: Literal[True] = True
     challenge_id: str

@@ -3092,6 +3092,26 @@ components:
           type: array
       title: HTTPValidationError
       type: object
+    GoogleSignInBody:
+      description: Google ID token from the Android app, plus the nonce it was requested with.
+      properties:
+        id_token:
+          maxLength: 8192
+          minLength: 1
+          title: Id Token
+          type: string
+        nonce:
+          description: Random value whose lowercase hex SHA-256 the app passed to Google as the nonce
+          maxLength: 128
+          minLength: 32
+          pattern: ^[A-Za-z0-9_-]+$
+          title: Nonce
+          type: string
+      required:
+      - id_token
+      - nonce
+      title: GoogleSignInBody
+      type: object
     HealthGoalCreate:
       properties:
         deadline:
@@ -10998,6 +11018,78 @@ paths:
       security:
       - bearerAuth: []
       summary: Check Username
+      tags:
+      - Auth
+  /v1/auth/google:
+    post:
+      description: |-
+        Verify the ID token, then find, link by verified email or create the account.
+
+        Answers like `/login`: a token pair, or an MFA challenge when the account
+        has MFA on. A pending deletion is 403 with a restore ticket.
+      operationId: login_with_google_v1_auth_google_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GoogleSignInBody'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthLoginResponse'
+          description: Successful Response
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad request
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Too Many Requests
+        '500':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Internal server error
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+      summary: Sign in or sign up with a Google ID token (Android app)
       tags:
       - Auth
   /v1/auth/login:
