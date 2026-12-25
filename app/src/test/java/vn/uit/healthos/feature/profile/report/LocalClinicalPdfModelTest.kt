@@ -770,4 +770,17 @@ class LocalClinicalPdfModelTest {
         override suspend fun replaceIfCurrent(expectedRefreshToken: String, next: SessionTokens): Boolean = false
         override suspend fun clearIfCurrent(expectedRefreshToken: String?): Boolean = false
     }
+
+    @Test
+    fun `a long medicine name is shortened but its strength never is`() {
+        val oneUnitPerChar = { text: String -> text.length.toFloat() }
+
+        val title = LocalClinicalPdfRenderer.fitMedicationTitle("Metformin hydrochloride phóng thích kéo dài", "500 mg", 30f, oneUnitPerChar)
+
+        assertEquals("Metformin hydrochlor… · 500 mg", title)
+        assertTrue(title, title.endsWith("… · 500 mg"))
+        assertEquals("Panadol · 500 mg", LocalClinicalPdfRenderer.fitMedicationTitle("Panadol", "500 mg", 30f, oneUnitPerChar))
+        assertEquals("Panadol", LocalClinicalPdfRenderer.fitMedicationTitle("Panadol", null, 30f, oneUnitPerChar))
+        assertTrue(LocalClinicalPdfRenderer.fitMedicationTitle("Panadol", "x".repeat(40), 30f, oneUnitPerChar).startsWith("Panadol · x"))
+    }
 }
