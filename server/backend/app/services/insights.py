@@ -9,7 +9,7 @@ import uuid
 from collections import defaultdict
 
 import httpx
-from sqlalchemy import and_, select
+from sqlalchemy import and_, exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -468,13 +468,15 @@ async def get_health_report(
     legacy_reminders: list[Reminder] = []
     if not adherence_by_day:
         # Accounts that predate materialized occurrences only have the rule
-        # rows; fall back to their archive flag as a coarse single value.
+        # rows; fall back to their archive flag as a coarse single value. A
+        # reminder that has doses, none of them due yet, says nothing about adherence.
         legacy_reminders = list(
             (
                 await db.execute(
                     select(Reminder).where(
                         Reminder.user_id == user.id,
                         Reminder.type == ReminderTypeEnum.MEDICINE,
+                        ~exists().where(ReminderOccurrence.reminder_id == Reminder.id),
                     )
                 )
             ).scalars().all()

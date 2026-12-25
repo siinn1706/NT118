@@ -17,6 +17,7 @@ from zoneinfo import ZoneInfo
 import pytest
 import pytest_asyncio
 from sqlalchemy import delete, select
+from sqlalchemy.orm import selectinload
 
 from app.adapters.database import AsyncSessionLocal, engine
 # Force mapper configuration for User.health_goal relationship.
@@ -244,6 +245,34 @@ async def test_cross_user_get_returns_none(temp_user):
         assert (
             await med_svc.archive_plan(db, other, plan.id)
         ) is False
+
+
+async def test_health_report_has_no_adherence_before_the_first_dose_is_due(temp_user):
+    from app.services import insights as insight_svc
+
+    first_day = datetime.datetime.now(datetime.timezone.utc).date() + datetime.timedelta(days=2)
+    async with AsyncSessionLocal() as db:
+        plan = await med_svc.create_plan(
+            db, temp_user,
+            MedicationPlanCreateBody(name="Not due yet", dose_times=["08:00"], repeat="daily", start_date=first_day),
+        )
+        doses = (
+            await db.execute(
+                select(ReminderOccurrence)
+                .join(Reminder, Reminder.id == ReminderOccurrence.reminder_id)
+                .where(Reminder.medication_plan_id == plan.id)
+            )
+        ).scalars().all()
+        assert doses
+        user = (
+            await db.execute(select(User).options(selectinload(User.profile)).where(User.id == temp_user))
+        ).scalar_one()
+
+        report = await insight_svc.get_health_report(db, user, "7d", include_ai_summary=False)
+
+    medication = next(s for s in report["sections"] if s["category"] == "medication")
+    assert medication["data"] == []
+    assert medication["alerts"] == []
 
 
 async def test_marking_dose_done_reflects_in_adherence(temp_user):
