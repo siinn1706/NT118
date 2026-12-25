@@ -30,6 +30,7 @@ async def _cleanup_emails(emails: list[str]) -> None:
         for email in emails:
             user = (await db.execute(select(User).where(User.email == email))).scalar_one_or_none()
             if user:
+                await db.execute(delete(UserRole).where(UserRole.user_id == user.id))
                 await db.execute(delete(User).where(User.id == user.id))
         await db.commit()
     await engine.dispose()
