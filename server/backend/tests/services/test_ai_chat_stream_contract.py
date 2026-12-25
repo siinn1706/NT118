@@ -202,6 +202,41 @@ async def test_stream_worker_payload_uses_shared_personal_context_builder(monkey
 
 
 @pytest.mark.asyncio
+async def test_stream_passes_the_answered_message_to_the_payload_builder(monkeypatch):
+    user_message_id = uuid.uuid4()
+    captured: dict[str, object] = {}
+
+    async def fake_build_chat_request_payload(_db, _conv_id, _uid, _bid, **kwargs):
+        captured.update(kwargs)
+        return {"messages": [{"role": "user", "content": "hello"}]}
+
+    async def fake_finalize(*_args, **_kwargs):
+        return None
+
+    class _NoNetworkClient:
+        def __init__(self, *_args, **_kwargs):
+            raise RuntimeError("no network in this test")
+
+    monkeypatch.setattr(ai_chat_stream, "AsyncSessionLocal", lambda: _FakeSession())
+    monkeypatch.setattr(ai_chat_stream, "build_chat_request_payload", fake_build_chat_request_payload)
+    monkeypatch.setattr(ai_chat_stream, "_finalize_assistant", fake_finalize)
+    monkeypatch.setattr(ai_chat_stream.httpx, "AsyncClient", _NoNetworkClient)
+
+    async for _frame in ai_chat_stream.stream_assistant_response(
+        request=_FakeRequest(),
+        conversation_id=uuid.uuid4(),
+        user_id=uuid.uuid4(),
+        user_message_id=user_message_id,
+        prompt="hello",
+        assistant_sender_id=uuid.uuid4(),
+        locale="vi",
+    ):
+        pass
+
+    assert captured["latest_user_message_id"] == user_message_id
+
+
+@pytest.mark.asyncio
 async def test_stream_worker_payload_fallback_keeps_token_budget(monkeypatch):
     async def fake_prompt(locale: str) -> str:
         return f"prompt-{locale}"

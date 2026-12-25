@@ -198,18 +198,35 @@ async def _load_recent_history(
     user_id: uuid.UUID,
     bot_id: uuid.UUID,
     limit: int,
+    up_to_message_id: uuid.UUID | None = None,
 ) -> list[dict[str, Any]]:
-    """Pull the last ``limit`` messages, oldest-first, mapped to ``ChatTurn`` dicts."""
+    """Pull the last ``limit`` messages, oldest-first, mapped to ``ChatTurn`` dicts.
+
+    ``up_to_message_id`` is the message being answered. A retry reuses that message, so
+    the failed reply stored after it must stay out: the worker rejects a history that
+    does not end with a user turn.
+    """
+    filters = [
+        Message.conversation_id == conversation_id,
+        Message.deleted_at.is_(None),
+        Message.is_recalled.is_(False),
+        Message.content_type.in_(
+            [MessageContentTypeEnum.TEXT, MessageContentTypeEnum.IMAGE]
+        ),
+    ]
+    if up_to_message_id is not None:
+        answered_at = (
+            select(Message.created_at)
+            .where(
+                Message.id == up_to_message_id,
+                Message.conversation_id == conversation_id,
+            )
+            .scalar_subquery()
+        )
+        filters.append(Message.created_at <= answered_at)
     result = await db.execute(
         select(Message)
-        .where(
-            Message.conversation_id == conversation_id,
-            Message.deleted_at.is_(None),
-            Message.is_recalled.is_(False),
-            Message.content_type.in_(
-                [MessageContentTypeEnum.TEXT, MessageContentTypeEnum.IMAGE]
-            ),
-        )
+        .where(*filters)
         .order_by(Message.created_at.desc())
         .limit(limit)
     )
@@ -237,6 +254,7 @@ async def _build_chat_request_payload(
     *,
     locale_override: str | None = None,
     latest_user_message_content: str | None = None,
+    latest_user_message_id: uuid.UUID | None = None,
     latest_user_image_parts: list[dict[str, Any]] | None = None,
     vision_disabled_note: str | None = None,
 ) -> dict[str, Any]:
@@ -246,7 +264,12 @@ async def _build_chat_request_payload(
     non-streaming AI chat entrypoints.
     """
     history = await _load_recent_history(
-        db, conversation_id, user_id, bot_id, limit=settings.ai_context_max_messages
+        db,
+        conversation_id,
+        user_id,
+        bot_id,
+        limit=settings.ai_context_max_messages,
+        up_to_message_id=latest_user_message_id,
     )
     user = await _fetch_user_with_profile(db, user_id)
     locale = _normalize_locale(locale_override) or _locale_from_user(user)
@@ -332,12 +355,14 @@ async def build_chat_request_payload(
     *,
     locale_override: str | None = None,
     latest_user_message_content: str | None = None,
+    latest_user_message_id: uuid.UUID | None = None,
     latest_user_image_parts: list[dict[str, Any]] | None = None,
     vision_disabled_note: str | None = None,
 ) -> dict[str, Any]:
     kwargs: dict[str, Any] = {
         "locale_override": locale_override,
         "latest_user_message_content": latest_user_message_content,
+        "latest_user_message_id": latest_user_message_id,
     }
     if latest_user_image_parts:
         kwargs["latest_user_image_parts"] = latest_user_image_parts
