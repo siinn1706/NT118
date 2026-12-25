@@ -249,9 +249,7 @@ internal fun Modifier.glassSurface(
     ) {
         if (rendering == GlassRendering.Solid || backdrop == null) {
             solidGlass(shape, colors, tint, tintMode, layerBlock, materialize)
-        } else if (
-            (style.kind == GlassStyle.Kind.Material || seesOnlyAmbient) && materialize == null && exportedBackdrop == null
-        ) {
+        } else if (seesOnlyAmbient && materialize == null && exportedBackdrop == null) {
             contentMaterial(shape, colors, colors.fillFor(style.kind), tint, tintMode, layerBlock)
         } else {
             backdropGlass(
