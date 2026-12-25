@@ -263,9 +263,15 @@ fun SettingsScreen(
                 )
             }
 
-            if (BuildConfig.DEBUG) {
-                SectionHeader(title = stringResource(R.string.settings_about_section))
-                BentoCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = 4.dp)) {
+            SectionHeader(title = stringResource(R.string.settings_about_section))
+            BentoCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = 4.dp)) {
+                // The provider's licence asks for credit, so it stays visible in release builds too.
+                GlassListRow(
+                    title = stringResource(R.string.settings_weather_source_label),
+                    subtitle = stringResource(R.string.settings_weather_source_value),
+                    divider = BuildConfig.DEBUG,
+                )
+                if (BuildConfig.DEBUG) {
                     GlassListRow(
                         title = stringResource(R.string.settings_server_url_label),
                         subtitle = BuildConfig.HEALTHOS_BASE_URL,

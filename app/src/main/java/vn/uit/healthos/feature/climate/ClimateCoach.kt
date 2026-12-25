@@ -10,6 +10,8 @@ data class ClimateConditions(
     val usAqi: Int?,
     val pm25: Double?,
     val fetchedAtMs: Long,
+    /** Where the reading is for, or null when the phone could not name the place. */
+    val placeName: String? = null,
 )
 
 enum class OutdoorWarning {

@@ -138,7 +138,7 @@ class HomeViewModel @Inject constructor(
         observeLayout()
         observeCoach()
         // The climate repository keeps conditions for an hour, so this is usually served from memory.
-        viewModelScope.launch { climateFlow.value = climateRepository.getConditions(forceRefresh = false) }
+        viewModelScope.launch { loadClimate() }
     }
 
     /** The tab became visible: refetch only when the cached dashboard is missing or older than a minute. */
@@ -148,8 +148,13 @@ class HomeViewModel @Inject constructor(
         val result = homeRepository.refresh()
         // The profile has its own cache; fetch it only when that is not fresh either.
         if (!profileRepository.cachedProfile.first().isFresh(System.currentTimeMillis())) profileRepository.getProfile()
-        climateFlow.value = climateRepository.getConditions(forceRefresh = false)
+        loadClimate()
         return result
+    }
+
+    private suspend fun loadClimate(forceRefresh: Boolean = false) {
+        climateFlow.value = climateRepository.getConditions(forceRefresh)
+        viewModelScope.launch { climateRepository.namePlace()?.let { climateFlow.value = it } }
     }
 
     private fun observeLoad() {
@@ -277,7 +282,7 @@ class HomeViewModel @Inject constructor(
 
     fun onLocationPermissionGranted() {
         viewModelScope.launch {
-            climateFlow.value = climateRepository.getConditions(forceRefresh = true)
+            loadClimate(forceRefresh = true)
         }
     }
 
