@@ -40,6 +40,8 @@
     <string name="auth_toggle_password">Hiện hoặc ẩn mật khẩu</string>
     <string name="auth_forgot_password">Quên mật khẩu?</string>
     <string name="auth_sign_in_action">Đăng nhập</string>
+    <string name="auth_or">hoặc</string>
+    <string name="auth_google_action">Tiếp tục với Google</string>
     <string name="auth_no_account">Chưa có tài khoản?</string>
     <string name="auth_sign_up_link">Đăng ký ngay</string>
     <string name="auth_sign_up_title">Tạo tài khoản</string>

@@ -27,6 +27,12 @@ data class LoginBody(
 )
 
 @Serializable
+data class GoogleSignInBody(
+    @SerialName("id_token") val idToken: String,
+    val nonce: String,
+)
+
+@Serializable
 data class MfaLoginRequiredDto(
     @SerialName("mfa_required") val mfaRequired: Boolean = true,
     @SerialName("challenge_id") val challengeId: String,
@@ -103,6 +109,10 @@ data class WsTicketDto(
 interface AuthApi {
     @POST("v1/auth/login")
     suspend fun login(@Body body: LoginBody): DataEnvelope<JsonElement>
+
+    /** Signs in, or creates the account on first use; answers like [login]. */
+    @POST("v1/auth/google")
+    suspend fun loginWithGoogle(@Body body: GoogleSignInBody): DataEnvelope<JsonElement>
 
     @POST("v1/auth/login/mfa")
     suspend fun loginMfa(@Body body: MfaLoginVerifyBody): DataEnvelope<AuthTokenDto>

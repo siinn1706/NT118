@@ -1,5 +1,6 @@
 package vn.uit.healthos.feature.auth
 
+import android.app.Activity
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -82,6 +83,11 @@ data class AuthUiState(
     val resetConfirmPassword: String = "",
     val resetOtpVerified: Boolean = false,
     val resetToken: String? = null,
+    // Google
+    /** Whether this build can sign in with Google at all. */
+    val googleAvailable: Boolean = false,
+    /** [loading] was started by the Google button, so the spinner belongs there. */
+    val googleLoading: Boolean = false,
     // Shared status
     val loading: Boolean = false,
     val errorMessage: UiText? = null,
@@ -105,9 +111,10 @@ sealed interface AuthNavEvent {
 @HiltViewModel
 class AuthViewModel @Inject constructor(
     private val repository: AuthRepository,
+    private val googleSignIn: GoogleSignIn,
 ) : ViewModel() {
 
-    private val _state = MutableStateFlow(AuthUiState())
+    private val _state = MutableStateFlow(AuthUiState(googleAvailable = googleSignIn.isConfigured))
     val state: StateFlow<AuthUiState> = _state.asStateFlow()
 
     private val _events = Channel<AuthNavEvent>(Channel.BUFFERED)
@@ -116,6 +123,9 @@ class AuthViewModel @Inject constructor(
     private var cooldownJob: Job? = null
     private var emailCheckJob: Job? = null
     private var usernameCheckJob: Job? = null
+
+    /** The Google account of the current attempt; restoring a pending deletion signs in with it a second time. */
+    private var googleIdentity: GoogleIdentity? = null
 
     fun onIdentifierChange(value: String) {
         _state.update {
@@ -245,6 +255,7 @@ class AuthViewModel @Inject constructor(
 
     /** Resets stale forgot-password verification state when entering the forgot-password flow fresh. */
     fun startForgotPassword() {
+        googleIdentity = null
         _state.update {
             it.copy(
                 resetOtpVerified = false,
@@ -271,6 +282,7 @@ class AuthViewModel @Inject constructor(
             return
         }
 
+        googleIdentity = null
         _state.update {
             it.copy(
                 loading = true,
@@ -280,12 +292,42 @@ class AuthViewModel @Inject constructor(
                 fieldErrors = emptyMap(),
             )
         }
-        viewModelScope.launch { performSignIn(s.identifier, s.password) }
+        viewModelScope.launch { applySignIn(repository.login(s.identifier, s.password)) }
+    }
+
+    /** Shows Google's account sheet over [activity], then signs in or creates the account on first use. */
+    fun signInWithGoogle(activity: Activity) {
+        if (_state.value.loading) return
+        googleIdentity = null
+        _state.update {
+            it.copy(
+                loading = true,
+                googleLoading = true,
+                restoreTicket = null,
+                accountRestored = false,
+                errorMessage = null,
+                fieldErrors = emptyMap(),
+            )
+        }
+        viewModelScope.launch {
+            when (val result = googleSignIn.requestIdentity(activity)) {
+                is GoogleSignInResult.Success -> {
+                    googleIdentity = result.identity
+                    applySignIn(repository.loginWithGoogle(result.identity))
+                }
+                GoogleSignInResult.Cancelled -> Unit
+                GoogleSignInResult.Unavailable ->
+                    _state.update { it.copy(errorMessage = UiText.Res(R.string.error_google_no_account)) }
+                GoogleSignInResult.Failed ->
+                    _state.update { it.copy(errorMessage = UiText.Res(R.string.error_google_failed)) }
+            }
+            _state.update { it.copy(loading = false, googleLoading = false) }
+        }
     }
 
     /**
-     * Cancels the pending deletion, then signs in again with the credentials still on screen: restoring revokes
-     * every earlier token, so the server only issues a session on a new sign-in.
+     * Cancels the pending deletion, then signs in again with the same Google account or the credentials still on
+     * screen: restoring revokes every earlier token, so the server only issues a session on a new sign-in.
      */
     fun restoreAccount() {
         val s = _state.value
@@ -296,7 +338,10 @@ class AuthViewModel @Inject constructor(
             when (val result = repository.restoreAccount(ticket)) {
                 is ApiResult.Success -> {
                     _state.update { it.copy(restoreTicket = null, accountRestored = true) }
-                    performSignIn(s.identifier, s.password)
+                    applySignIn(
+                        googleIdentity?.let { repository.loginWithGoogle(it) }
+                            ?: repository.login(s.identifier, s.password),
+                    )
                 }
                 is ApiResult.Failure -> _state.update {
                     it.copy(
@@ -314,11 +359,12 @@ class AuthViewModel @Inject constructor(
         }
     }
 
-    private suspend fun performSignIn(identifier: String, password: String) {
-        when (val result = repository.login(identifier, password)) {
+    private suspend fun applySignIn(result: ApiResult<LoginOutcome>) {
+        when (result) {
             is ApiResult.Success -> {
                 when (val outcome = result.data) {
                     is LoginOutcome.SignedIn -> {
+                        googleIdentity = null
                         _state.update { it.copy(loading = false, password = "") }
                         emitPostAuthRoute(outcome.token.onboardingStatus)
                     }
@@ -350,6 +396,7 @@ class AuthViewModel @Inject constructor(
         viewModelScope.launch {
             when (val result = repository.verifyMfa(s.mfaChallengeId, s.mfaCode)) {
                 is ApiResult.Success -> {
+                    googleIdentity = null
                     _state.update { it.copy(loading = false, mfaCode = "", password = "") }
                     emitPostAuthRoute(result.data.onboardingStatus)
                 }
@@ -604,9 +651,10 @@ class AuthViewModel @Inject constructor(
             mapBackendFieldKey(rawKey, form) to "INVALID"
         }
         _state.update {
-            // Restoring signs in again with the typed password, so it needs one (MFA after a reset has none).
+            // Restoring signs in again, so it needs a Google account or a typed password (MFA after a reset has none).
+            val canSignInAgain = googleIdentity != null || it.password.isNotEmpty()
             val ticket = error.restoreTicket()
-                ?.takeIf { _ -> (form == AuthForm.SIGN_IN || form == AuthForm.MFA) && it.password.isNotEmpty() }
+                ?.takeIf { (form == AuthForm.SIGN_IN || form == AuthForm.MFA) && canSignInAgain }
             it.copy(
                 loading = false,
                 restoreTicket = ticket,

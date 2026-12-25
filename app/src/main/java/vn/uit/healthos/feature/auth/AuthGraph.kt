@@ -35,6 +35,7 @@ fun NavGraphBuilder.authGraph(
                 onIdentifierChange = viewModel::onIdentifierChange,
                 onPasswordChange = viewModel::onPasswordChange,
                 onSignIn = viewModel::signIn,
+                onGoogleSignIn = viewModel::signInWithGoogle,
                 onRestoreAccount = viewModel::restoreAccount,
                 onNavigateSignUp = {
                     viewModel.clearErrors()
@@ -59,6 +60,8 @@ fun NavGraphBuilder.authGraph(
                 onPasswordChange = viewModel::onSignUpPasswordChange,
                 onConfirmPasswordChange = viewModel::onSignUpConfirmPasswordChange,
                 onSubmit = viewModel::requestSignUpOtp,
+                onGoogleSignIn = viewModel::signInWithGoogle,
+                onRestoreAccount = viewModel::restoreAccount,
                 onBack = { navController.popBackStack() },
             )
         }

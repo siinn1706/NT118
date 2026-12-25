@@ -1,5 +1,8 @@
 package vn.uit.healthos.feature.auth
 
+import android.app.Activity
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.NoCredentialException
 import app.cash.turbine.test
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -51,7 +54,7 @@ class AuthViewModelTest {
                 LoginOutcome.SignedIn(sampleToken(onboardingStatus = "completed")),
             ),
         )
-        val vm = AuthViewModel(repo)
+        val vm = AuthViewModel(repo, FakeGoogleSignIn())
         vm.onIdentifierChange("alice@example.com")
         vm.onPasswordChange("Secret!123")
 
@@ -70,7 +73,7 @@ class AuthViewModelTest {
                 LoginOutcome.SignedIn(sampleToken(onboardingStatus = "pending")),
             ),
         )
-        val vm = AuthViewModel(repo)
+        val vm = AuthViewModel(repo, FakeGoogleSignIn())
         vm.onIdentifierChange("newuser@example.com")
         vm.onPasswordChange("Secret!123")
 
@@ -89,7 +92,7 @@ class AuthViewModelTest {
             ),
             mfaResult = ApiResult.Success(sampleToken(onboardingStatus = "completed")),
         )
-        val vm = AuthViewModel(repo)
+        val vm = AuthViewModel(repo, FakeGoogleSignIn())
         vm.onIdentifierChange("mfa@example.com")
         vm.onPasswordChange("Secret!123")
 
@@ -111,7 +114,7 @@ class AuthViewModelTest {
         val repo = FakeAuthRepository(
             loginResult = ApiResult.Failure(ApiError("INVALID_CREDENTIALS", "Sai thông tin đăng nhập", 401)),
         )
-        val vm = AuthViewModel(repo)
+        val vm = AuthViewModel(repo, FakeGoogleSignIn())
         vm.onIdentifierChange("alice@example.com")
         vm.onPasswordChange("wrong")
 
@@ -125,7 +128,7 @@ class AuthViewModelTest {
     @Test
     fun signInRejectsBlankInputsWithoutCallingRepository() = runTest {
         val repo = FakeAuthRepository()
-        val vm = AuthViewModel(repo)
+        val vm = AuthViewModel(repo, FakeGoogleSignIn())
 
         vm.signIn()
         advanceUntilIdle()
@@ -145,7 +148,7 @@ class AuthViewModelTest {
                 LoginOutcome.MfaRequired(challengeId = "ch-reset", expiresInSeconds = 300),
             ),
         )
-        val vm = AuthViewModel(repo)
+        val vm = AuthViewModel(repo, FakeGoogleSignIn())
         vm.onResetEmailChange("mfa@example.com")
         vm.events.test {
             vm.requestResetOtp()
@@ -178,7 +181,7 @@ class AuthViewModelTest {
             ),
             resetPasswordResult = ApiResult.Failure(ApiError("RESET_TOKEN_INVALID", "Invalid", 400)),
         )
-        val vm = AuthViewModel(repo)
+        val vm = AuthViewModel(repo, FakeGoogleSignIn())
         vm.onResetEmailChange("u@example.com")
         vm.requestResetOtp()
         advanceUntilIdle()
@@ -203,7 +206,7 @@ class AuthViewModelTest {
                 OtpVerifiedDto(email = "u@example.com", nextStep = "reset_password", resetToken = "ticket-123"),
             ),
         )
-        val vm = AuthViewModel(repo)
+        val vm = AuthViewModel(repo, FakeGoogleSignIn())
         vm.onResetEmailChange("u@example.com")
         vm.requestResetOtp()
         advanceUntilIdle()
@@ -223,7 +226,7 @@ class AuthViewModelTest {
 
     @Test
     fun malformedUsernameIsCalledInvalidInsteadOfTaken() = runTest {
-        val viewModel = AuthViewModel(FakeAuthRepository())
+        val viewModel = AuthViewModel(FakeAuthRepository(), FakeGoogleSignIn())
 
         for (name in listOf("1abc", "nam nguyen", "nguyễn", "a".repeat(31))) {
             viewModel.onUsernameChange(name)
@@ -254,7 +257,7 @@ class AuthViewModelTest {
                 ApiError("VALIDATION_ERROR", "Weak", 422, fieldErrors = mapOf("password" to "too weak")),
             ),
         )
-        val signUpVm = AuthViewModel(signUpRepo)
+        val signUpVm = AuthViewModel(signUpRepo, FakeGoogleSignIn())
         signUpVm.onDisplayNameChange("Alice")
         signUpVm.onUsernameChange("alice123")
         signUpVm.onEmailChange("alice@example.com")
@@ -270,7 +273,7 @@ class AuthViewModelTest {
                 ApiError("VALIDATION_ERROR", "Bad email", 422, fieldErrors = mapOf("email" to "invalid")),
             ),
         )
-        val resetEmailVm = AuthViewModel(resetEmailRepo)
+        val resetEmailVm = AuthViewModel(resetEmailRepo, FakeGoogleSignIn())
         resetEmailVm.onResetEmailChange("alice@example.com")
         resetEmailVm.requestResetOtp()
         advanceUntilIdle()
@@ -284,7 +287,7 @@ class AuthViewModelTest {
                 ApiError("VALIDATION_ERROR", "Bad password", 422, fieldErrors = mapOf("new_password" to "reused")),
             ),
         )
-        val resetPwVm = AuthViewModel(resetPwRepo)
+        val resetPwVm = AuthViewModel(resetPwRepo, FakeGoogleSignIn())
         resetPwVm.onResetEmailChange("alice@example.com")
         resetPwVm.requestResetOtp()
         advanceUntilIdle()
@@ -303,7 +306,7 @@ class AuthViewModelTest {
                 ApiError("VALIDATION_ERROR", "Invalid code", 422, fieldErrors = mapOf("code" to "expired")),
             ),
         )
-        val mfaVm = AuthViewModel(mfaRepo)
+        val mfaVm = AuthViewModel(mfaRepo, FakeGoogleSignIn())
         mfaVm.onIdentifierChange("alice@example.com")
         mfaVm.onPasswordChange("Strong!123")
         mfaVm.signIn()
@@ -318,7 +321,7 @@ class AuthViewModelTest {
                 ApiError("VALIDATION_ERROR", "Wrong OTP", 422, fieldErrors = mapOf("code" to "wrong")),
             ),
         )
-        val otpVm = AuthViewModel(otpRepo)
+        val otpVm = AuthViewModel(otpRepo, FakeGoogleSignIn())
         otpVm.onResetEmailChange("alice@example.com")
         otpVm.requestResetOtp()
         advanceUntilIdle()
@@ -332,7 +335,7 @@ class AuthViewModelTest {
     fun doubleSubmitIsIgnoredWhileLoading() = runTest {
         val gate = CompletableDeferred<ApiResult<LoginOutcome>>()
         val repo = FakeAuthRepository(loginDeferred = gate)
-        val vm = AuthViewModel(repo)
+        val vm = AuthViewModel(repo, FakeGoogleSignIn())
         vm.onIdentifierChange("alice@example.com")
         vm.onPasswordChange("Secret!123")
 
@@ -373,7 +376,7 @@ class AuthViewModelTest {
             mfaResult = ApiResult.Failure(pendingDeletion("ticket-2")),
             loginAfterRestore = ApiResult.Success(LoginOutcome.MfaRequired("ch-2", 300)),
         )
-        val vm = AuthViewModel(repo)
+        val vm = AuthViewModel(repo, FakeGoogleSignIn())
         vm.onIdentifierChange("alice@example.com")
         vm.onPasswordChange("Secret!123")
         vm.signIn()
@@ -429,7 +432,10 @@ class AuthViewModelTest {
 
     @Test
     fun resettingAPendingDeletionAccountPointsToTheNewPassword() = runTest {
-        val vm = AuthViewModel(FakeAuthRepository(resetPasswordResult = ApiResult.Failure(pendingDeletion("ticket-1"))))
+        val vm = AuthViewModel(
+            FakeAuthRepository(resetPasswordResult = ApiResult.Failure(pendingDeletion("ticket-1"))),
+            FakeGoogleSignIn(),
+        )
         vm.onResetEmailChange("user@example.com")
         vm.requestResetOtp()
         advanceUntilIdle()
@@ -445,8 +451,113 @@ class AuthViewModelTest {
         assertEquals(UiText.Res(R.string.error_account_pending_deletion_after_reset), vm.state.value.errorMessage)
     }
 
+    @Test
+    fun googleSignInSendsTheIdentityAndRoutesLikeAPasswordSignIn() = runTest {
+        val repo = FakeAuthRepository(
+            loginResult = ApiResult.Success(LoginOutcome.SignedIn(sampleToken("pending"))),
+        )
+        val vm = AuthViewModel(repo, FakeGoogleSignIn(GoogleSignInResult.Success(identity)))
+        assertTrue(vm.state.value.googleAvailable)
+
+        vm.events.test {
+            vm.signInWithGoogle(activity)
+            assertTrue(vm.state.value.googleLoading)
+            advanceUntilIdle()
+            assertEquals(AuthNavEvent.ToOnboarding, awaitItem())
+        }
+        assertEquals(listOf(identity), repo.googleLogins)
+        assertFalse(vm.state.value.loading)
+        assertFalse(vm.state.value.googleLoading)
+    }
+
+    @Test
+    fun closingTheGoogleSheetIsSilentButARealFailureIsNot() = runTest {
+        val expected = mapOf(
+            GoogleSignInResult.Cancelled to null,
+            GoogleSignInResult.Unavailable to UiText.Res(R.string.error_google_no_account),
+            GoogleSignInResult.Failed to UiText.Res(R.string.error_google_failed),
+        )
+        expected.forEach { (result, message) ->
+            val repo = FakeAuthRepository()
+            val vm = AuthViewModel(repo, FakeGoogleSignIn(result))
+            vm.signInWithGoogle(activity)
+            advanceUntilIdle()
+            assertEquals(message, vm.state.value.errorMessage)
+            assertFalse(vm.state.value.loading)
+            assertTrue(repo.googleLogins.isEmpty())
+        }
+    }
+
+    @Test
+    fun playServicesConfigurationErrorsAreNotMistakenForTheUserCancelling() {
+        assertEquals(
+            GoogleSignInResult.Failed,
+            GetCredentialCancellationException("[16] Account reauth failed.").toResult(),
+        )
+        listOf("[16] Cancelled by user.", "activity is cancelled by the user.").forEach {
+            assertEquals(GoogleSignInResult.Cancelled, GetCredentialCancellationException(it).toResult())
+        }
+        assertEquals(GoogleSignInResult.Unavailable, NoCredentialException().toResult())
+    }
+
+    @Test
+    fun googleAccountPendingDeletionRestoresWithoutAPassword() = runTest {
+        val repo = FakeAuthRepository(
+            loginResult = ApiResult.Failure(pendingDeletion("ticket-1")),
+            loginAfterRestore = ApiResult.Success(LoginOutcome.SignedIn(sampleToken("completed"))),
+        )
+        val vm = AuthViewModel(repo, FakeGoogleSignIn(GoogleSignInResult.Success(identity)))
+        vm.signInWithGoogle(activity)
+        advanceUntilIdle()
+        assertEquals("ticket-1", vm.state.value.restoreTicket)
+
+        vm.events.test {
+            vm.restoreAccount()
+            advanceUntilIdle()
+            assertEquals(AuthNavEvent.ToHome, awaitItem())
+        }
+        assertEquals(listOf(identity, identity), repo.googleLogins)
+        assertEquals(0, repo.loginCalls)
+    }
+
+    @Test
+    fun aPasswordSignInAfterGoogleRestoresWithThePassword() = runTest {
+        val repo = FakeAuthRepository(
+            loginResult = ApiResult.Failure(pendingDeletion("ticket-1")),
+            loginAfterRestore = ApiResult.Success(LoginOutcome.SignedIn(sampleToken("completed"))),
+        )
+        val vm = AuthViewModel(repo, FakeGoogleSignIn(GoogleSignInResult.Success(identity)))
+        vm.signInWithGoogle(activity)
+        advanceUntilIdle()
+        vm.onIdentifierChange("alice@example.com")
+        vm.onPasswordChange("Secret!123")
+        vm.signIn()
+        advanceUntilIdle()
+        vm.restoreAccount()
+        advanceUntilIdle()
+
+        assertEquals(1, repo.googleLogins.size)
+        assertEquals(2, repo.loginCalls)
+    }
+
+    @Test
+    fun nonceHashIsLowercaseHexLikeTheServerExpects() {
+        assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", sha256Hex("abc"))
+    }
+
+    private val identity = GoogleIdentity("id-token", "nonce")
+    private val activity = Activity()
+
+    private class FakeGoogleSignIn(
+        private val result: GoogleSignInResult = GoogleSignInResult.Cancelled,
+    ) : GoogleSignIn {
+        override val isConfigured = true
+        override suspend fun requestIdentity(activity: Activity) = result
+        override suspend fun forgetAccount() = Unit
+    }
+
     private fun TestScope.signInExpectingRestore(repo: FakeAuthRepository): AuthViewModel {
-        val vm = AuthViewModel(repo)
+        val vm = AuthViewModel(repo, FakeGoogleSignIn())
         vm.onIdentifierChange("alice@example.com")
         vm.onPasswordChange("Secret!123")
         vm.signIn()
@@ -471,6 +582,10 @@ class AuthViewModelTest {
         val events = mutableListOf<String>()
         val stubApi = object : AuthApi {
             override suspend fun login(body: LoginBody): DataEnvelope<JsonElement> = DataEnvelope(tokenElement)
+            override suspend fun loginWithGoogle(body: GoogleSignInBody): DataEnvelope<JsonElement> {
+                assertEquals(GoogleSignInBody("id-token", "nonce"), body)
+                return DataEnvelope(tokenElement)
+            }
             override suspend fun loginMfa(body: MfaLoginVerifyBody): DataEnvelope<AuthTokenDto> = DataEnvelope(token)
             override suspend fun requestOtp(body: RequestOtpBody): DataEnvelope<OtpRequestedDto> =
                 DataEnvelope(OtpRequestedDto())
@@ -502,6 +617,10 @@ class AuthViewModelTest {
         val expectedOrder = listOf("cleanup:u-1", "onboarding:pending", "signIn:u-1")
 
         assertTrue(repo.login("new@example.com", "Secret!123") is ApiResult.Success)
+        assertEquals(expectedOrder, events)
+
+        events.clear()
+        assertTrue(repo.loginWithGoogle(GoogleIdentity("id-token", "nonce")) is ApiResult.Success)
         assertEquals(expectedOrder, events)
 
         events.clear()
@@ -540,6 +659,7 @@ class AuthViewModelTest {
         private val loginAfterRestore: ApiResult<LoginOutcome> = ApiResult.Failure(ApiError("UNSET", "unset")),
     ) : AuthRepository {
         var loginCalls = 0
+        val googleLogins = mutableListOf<GoogleIdentity>()
         var restoredWith: String? = null
         var lastResetToken: String? = null
 
@@ -547,6 +667,11 @@ class AuthViewModelTest {
             loginCalls++
             if (restoredWith != null) return loginAfterRestore
             return loginDeferred?.await() ?: loginResult
+        }
+
+        override suspend fun loginWithGoogle(identity: GoogleIdentity): ApiResult<LoginOutcome> {
+            googleLogins += identity
+            return if (restoredWith != null) loginAfterRestore else loginResult
         }
 
         override suspend fun verifyMfa(challengeId: String, code: String): ApiResult<AuthTokenDto> = mfaResult

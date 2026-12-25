@@ -365,8 +365,11 @@ async def test_ws_conv_sync_non_member_forbidden(ws_db):
 @pytest.mark.asyncio
 async def test_group_conv_require_accept_non_creator_starts_pending(ws_db):
     """With GROUP_CONV_REQUIRE_ACCEPT=True, non-creator members start is_accepted=False."""
-    from app.core.config import settings
+    from app.core.config import get_settings
     from app.services.chat import create_group_conversation
+
+    # The service reads the cached settings, which another test may have rebuilt.
+    settings = get_settings()
 
     session, cleanup_ids = ws_db
     user_a, user_b, user_c = await _create_users(
@@ -404,8 +407,11 @@ async def test_group_conv_require_accept_non_creator_starts_pending(ws_db):
 @pytest.mark.asyncio
 async def test_group_conv_require_accept_false_all_accepted(ws_db):
     """With GROUP_CONV_REQUIRE_ACCEPT=False, all members start is_accepted=True (legacy)."""
-    from app.core.config import settings
+    from app.core.config import get_settings
     from app.services.chat import create_group_conversation
+
+    # The service reads the cached settings, which another test may have rebuilt.
+    settings = get_settings()
 
     session, cleanup_ids = ws_db
     user_a, user_b = await _create_users(session, cleanup_ids, "legacy_a", "legacy_b")

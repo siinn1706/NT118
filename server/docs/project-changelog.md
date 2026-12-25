@@ -6,15 +6,28 @@
 
 ## [Unreleased]
 
+### Added
+
+#### Google Sign-In for the Android App (2026-12-25)
+- **`POST /v1/auth/google`**: takes the Google ID token and nonce from the app, checks signature, audience, issuer, expiry, verified email and nonce against Google's keys, then signs in, links the account with the same email or creates one. MFA and pending deletion answer like `/login`. Core needs `GOOGLE_CLIENT_ID` (the web client id, already in the master env for the web); empty answers `503 GOOGLE_SIGN_IN_UNAVAILABLE`. The app is built with the same id as `GOOGLE_WEB_CLIENT_ID`.
+- **Accounts created through Google** get a username made from the display name. A name or avatar changed in HealthOS is no longer overwritten at the next Google sign-in, on the web too.
+
+### Security
+
+- **Password sign-in for Google accounts**: the placeholder password of an account created through Google was its Google account id, and `/login` accepted it. The placeholder is random now, and `/login` rejects accounts without a password until one is set through "Forgot password".
+
 ### Fixed
 
 #### Device Test Fixes (2026-12-24)
 - **SOS email status**: new `GET /v1/emergency/sos/{client_event_id}` reports what happened to the alert emails of the caller's own event; an unknown or foreign event is `404`. `POST /v1/emergency/sos` only means the emails were queued, so the app shows "sending" until this answers, and shows a failure when the mail server refuses them.
+- **AI chat knows today's meals**: the chat context now carries the local time and the meals logged today (time, name, calories; Asia/Ho_Chi_Minh day). It only had three-day totals, so "What did I eat today?" was answered with "no meals logged".
 - **Failed AI replies**: `MessageDTO` carries `status` (`pending`, `streaming`, `completed`, `stopped`, `failed`), so clients can hide answer actions on an apology.
 - **Meal photo analysis turned off**: when the AI worker runs without its food models, `/analyze` answers `503 ANALYSIS_DISABLED` and Core answers `503 MEAL_ANALYSIS_UNAVAILABLE` instead of returning an invented dish and calorie count.
 - **OpenAPI schema**: `/openapi.json` is served only with `DEBUG=true`, like `/docs`.
 - **AI exercise suggestions**: a worker slower than the dashboard's 2.75 s budget is no longer cancelled. Core still answers with the rule-based list, finishes the AI call in the background and serves it from the cache on the next request; one user has at most one such call running.
 - **One-click production start**: `start_PROD.bat` starts Docker, the LLM proxy, the production stack and the Cloudflare tunnel, checks both public hostnames and restarts the tunnel if it stops.
+- **Profile links on the web**: the emergency card nudges and the report sharing dialog open the profile page; the locale was added twice and led to a missing page.
+- **Seed admin removal**: `delete_seed_admin.py --confirm` removes the account's role grants first; the foreign key rejected the deletion of every admin before.
 - **Meal photo model**: AI worker images and the setup scripts fetch the YOLO checkpoint from the `h-nam01/FoodDetector` repository, pinned to a commit and checked against the same SHA-256, because the Google Drive file is gone.
 
 #### Round-3 Tester Fixes (2026-12-20)
