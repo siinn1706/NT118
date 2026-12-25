@@ -47,6 +47,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -80,6 +81,8 @@ import vn.uit.healthos.core.ui.asString
 import vn.uit.healthos.feature.safety.card.EmergencyCardActivity
 import vn.uit.healthos.feature.safety.card.NfcPayloadPolicy
 import vn.uit.healthos.feature.safety.card.NfcTagWriter
+import vn.uit.healthos.feature.safety.card.NfcValidationError
+import vn.uit.healthos.feature.safety.card.NfcValidationResult
 import vn.uit.healthos.feature.safety.card.NfcWriteFailureReason
 import vn.uit.healthos.feature.safety.card.NfcWriteResult
 import vn.uit.healthos.feature.safety.card.QrGenerator
@@ -121,25 +124,49 @@ fun SafetyScreen(
         !context.isGranted(Manifest.permission.ACCESS_FINE_LOCATION) &&
             !context.isGranted(Manifest.permission.ACCESS_COARSE_LOCATION)
     }
+    val notificationsMissing = remember(context, permissionRefresh) {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !context.isGranted(Manifest.permission.POST_NOTIFICATIONS)
+    }
     var fallNeedsNotifications by rememberSaveable { mutableStateOf(false) }
     var nfcUnsupportedNotice by rememberSaveable { mutableStateOf(false) }
-    var nfcExpiredNotice by rememberSaveable { mutableStateOf(false) }
+    var writeNfcOnceQrReady by remember { mutableStateOf(false) }
     var showNfcDisabledDialog by rememberSaveable { mutableStateOf(false) }
     var nfcWriteState by remember { mutableStateOf<NfcWriteDialogState>(NfcWriteDialogState.Closed) }
 
-    val canWriteNfc = remember(state.local.shareUrl, state.local.shareUrlExpiresAtMs, permissionRefresh) {
-        NfcPayloadPolicy.canEnableWriteButton(
+    val shareUrlCheck = remember(state.local.shareUrl, state.local.shareUrlExpiresAtMs, permissionRefresh) {
+        NfcPayloadPolicy.validateShareUrl(
             shareUrl = state.local.shareUrl,
             expiresAtMs = state.local.shareUrlExpiresAtMs,
         )
     }
+    // A tag holds the same link as the QR, so a missing or expired one is made first and the write continues with it.
+    // Only a link no other phone could open leaves nothing to write.
+    val shareUrlUnusable = (shareUrlCheck as? NfcValidationResult.Invalid)?.error == NfcValidationError.INVALID_URL
+    LaunchedEffect(writeNfcOnceQrReady, shareUrlCheck) {
+        if (writeNfcOnceQrReady && shareUrlCheck is NfcValidationResult.Valid) {
+            writeNfcOnceQrReady = false
+            nfcWriteState = NfcWriteDialogState.Waiting
+        }
+    }
 
-    // A manual SOS is armed whatever the answer: without SMS it still emails, without location it omits the map link.
+    // Asked for ahead of time from the SOS card, never when SOS is pressed: an alert must not wait behind dialogs.
+    // A refusal the system no longer asks about can only be changed in the app's settings page.
     val sosPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
-    ) {
+    ) { results ->
         permissionRefresh++
-        context.startActivity(SosCountdownActivity.manualSosIntent(context))
+        val activity = context.findActivity()
+        val blocked = results.any { (permission, granted) ->
+            !granted && activity?.shouldShowRequestPermissionRationale(permission) == false
+        }
+        if (blocked && results.values.none { it }) {
+            val intent = Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:${context.packageName}"),
+            )
+            runCatching { context.startActivity(intent) }
+        }
     }
 
     // Fall detection needs cancellable SOS alert notifications; SMS/location only degrade it.
@@ -158,7 +185,10 @@ fun SafetyScreen(
 
     state.incompleteProfilePrompt?.let { prompt ->
         GlassDialog(
-            onDismissRequest = onDismissIncompleteProfile,
+            onDismissRequest = {
+                writeNfcOnceQrReady = false
+                onDismissIncompleteProfile()
+            },
             title = stringResource(R.string.safety_incomplete_profile_title),
             message = stringResource(
                 if (prompt.missingFields.isEmpty()) {
@@ -169,6 +199,7 @@ fun SafetyScreen(
             ),
             dismissLabel = stringResource(R.string.safety_incomplete_profile_complete_action),
             onDismiss = {
+                writeNfcOnceQrReady = false
                 onDismissIncompleteProfile()
                 onEditContacts()
             },
@@ -282,7 +313,7 @@ fun SafetyScreen(
                     color = MaterialTheme.colorScheme.onErrorContainer,
                 )
                 Spacer(Modifier.height(12.dp))
-                if (smsMissing || locationMissing) {
+                if (smsMissing || locationMissing || notificationsMissing) {
                     if (smsMissing) {
                         Text(
                             text = stringResource(R.string.safety_sos_perm_sms_missing),
@@ -297,29 +328,24 @@ fun SafetyScreen(
                             color = MaterialTheme.colorScheme.onErrorContainer,
                         )
                     }
+                    if (notificationsMissing) {
+                        Text(
+                            text = stringResource(R.string.safety_sos_perm_notifications_missing),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                    }
                     PlainButton(
-                        text = stringResource(R.string.safety_sos_perm_open_settings),
-                        onClick = {
-                            val intent = Intent(
-                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                Uri.parse("package:${context.packageName}"),
-                            )
-                            runCatching { context.startActivity(intent) }
-                        },
+                        text = stringResource(R.string.safety_sos_perm_grant),
+                        onClick = { sosPermissionLauncher.launch(context.missingPermissions(sosPermissions())) },
                         color = MaterialTheme.colorScheme.onErrorContainer,
                     )
                     Spacer(Modifier.height(4.dp))
                 }
                 PrimaryButton(
                     text = stringResource(R.string.safety_trigger_sos_action),
-                    onClick = {
-                        val missing = context.missingPermissions(sosPermissions())
-                        if (missing.isEmpty()) {
-                            context.startActivity(SosCountdownActivity.manualSosIntent(context))
-                        } else {
-                            sosPermissionLauncher.launch(missing)
-                        }
-                    },
+                    // Without SMS it still emails, without location it omits the map link.
+                    onClick = { context.startActivity(SosCountdownActivity.manualSosIntent(context)) },
                     leadingIcon = Icons.Rounded.Sos,
                     destructive = true,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
@@ -460,7 +486,10 @@ fun SafetyScreen(
                     AdaptiveColumns(modifier = Modifier.fillMaxWidth(), maxColumns = 2, horizontalSpacing = 10.dp) {
                         PrimaryButton(
                             text = stringResource(R.string.safety_mint_qr_action),
-                            onClick = onMintQrToken,
+                            onClick = {
+                                writeNfcOnceQrReady = false
+                                onMintQrToken()
+                            },
                             loading = state.mintingToken,
                             leadingIcon = Icons.Rounded.QrCode2,
                         )
@@ -476,26 +505,36 @@ fun SafetyScreen(
                         text = stringResource(R.string.safety_nfc_write_action),
                         onClick = {
                             nfcUnsupportedNotice = false
-                            nfcExpiredNotice = false
-                            val stillValid = NfcPayloadPolicy.canEnableWriteButton(
+                            val linkReady = NfcPayloadPolicy.canEnableWriteButton(
                                 shareUrl = state.local.shareUrl,
                                 expiresAtMs = state.local.shareUrlExpiresAtMs,
                             )
-                            if (!stillValid) {
-                                nfcExpiredNotice = true
-                                return@SecondaryButton
-                            }
                             val adapter = NfcAdapter.getDefaultAdapter(context)
                             when {
                                 adapter == null -> nfcUnsupportedNotice = true
                                 !adapter.isEnabled -> showNfcDisabledDialog = true
-                                else -> nfcWriteState = NfcWriteDialogState.Waiting
+                                linkReady -> nfcWriteState = NfcWriteDialogState.Waiting
+                                else -> {
+                                    // Re-reads the clock, so a link that ran out while this screen was open counts too.
+                                    permissionRefresh++
+                                    writeNfcOnceQrReady = true
+                                    onMintQrToken()
+                                }
                             }
                         },
-                        enabled = canWriteNfc,
+                        enabled = !shareUrlUnusable && !state.mintingToken,
                         leadingIcon = Icons.Rounded.Nfc,
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    if (shareUrlCheck is NfcValidationResult.Invalid) {
+                        Text(
+                            text = stringResource(
+                                if (shareUrlUnusable) R.string.safety_nfc_hint_link_unusable else R.string.safety_nfc_hint_needs_qr,
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
 
                     if (nfcUnsupportedNotice) {
                         GlassBanner(
@@ -505,13 +544,6 @@ fun SafetyScreen(
                         )
                     }
 
-                    if (nfcExpiredNotice) {
-                        GlassBanner(
-                            message = stringResource(R.string.safety_nfc_error_missing_or_expired),
-                            tone = GlassBannerTone.Warning,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
 
                     Row(
                         modifier = Modifier

@@ -633,6 +633,28 @@ class MedLabelParserTest {
     }
 
     @Test
+    fun `misread accents on uong are repaired and the pack count is read`() {
+        val result = MedLabelParser.parse(
+            "AMOXICILLIN 500mg\nViên nang\nUông 1 viên lúc 07:30 và 19:30\nUổng sau ăn. Số lượng: 20 viên",
+        )
+        assertEquals("Uống 1 viên, Uống sau ăn", result.instructions)
+        assertEquals(20, result.supplyUnits)
+        assertEquals(listOf("07:30", "19:30"), result.doseTimes)
+    }
+
+    @Test
+    fun `only a count of units is a pack count`() {
+        fun supply(line: String) = MedLabelParser.parse("Paracetamol 500mg\n$line").supplyUnits
+
+        assertEquals(30, supply("SL: 30"))
+        assertEquals(12, supply("So luong 12 goi"))
+        assertEquals(null, supply("Số lượng: 2 hộp"))
+        assertEquals(null, supply("SL: 2 x 10 viên"))
+        assertEquals(null, supply("SL: 1 viên/lần"))
+        assertEquals(null, supply("Uống 2 viên"))
+    }
+
+    @Test
     fun `pharmacy opening hours are not dose times`() {
         assertEquals(
             emptyList<String>(),

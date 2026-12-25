@@ -679,5 +679,6 @@ class ChatViewModel internal constructor(
             resolveApiImageUrl(it.url, BuildConfig.HEALTHOS_BASE_URL)
         },
         isEmergency = EmergencyDetector.isEmergencyMessage(this),
+        isError = status == "failed",
     )
 }

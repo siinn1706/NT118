@@ -3,7 +3,8 @@
 The AI worker exposes ``/health/ready``:
 
   * 200 when a detection backend is available OR meal analysis is intentionally
-    disabled (``AI_FOOD_ANALYSIS_ENABLED=false`` low-resource deployment).
+    disabled (``AI_FOOD_ANALYSIS_ENABLED=false`` low-resource deployment); the
+    body's ``food_analysis_enabled`` tells the two apart.
   * 503 with ``detail.reason`` when food analysis is enabled but no YOLO /
     primary detector can serve a request.
 
@@ -58,3 +59,11 @@ async def assert_ai_worker_ready_for_meal_analysis() -> None:
             if isinstance(detail, dict):
                 reason = detail.get("reason") or detail.get("message")
         raise _unavailable(reason or "AI worker reports detection backend not ready.")
+
+    # A low-resource deployment stays ready for chat with photo analysis off.
+    try:
+        ready_body = response.json()
+    except ValueError:
+        return
+    if isinstance(ready_body, dict) and ready_body.get("food_analysis_enabled") is False:
+        raise _unavailable("Meal photo analysis is turned off on this server.")

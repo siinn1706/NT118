@@ -562,7 +562,7 @@ private fun HealthReportExportDialog(
 private fun formatFileSizeLabel(bytes: Long): String {
     val safe = bytes.coerceAtLeast(0L)
     return when {
-        safe >= 1024L * 1024L -> String.format(java.util.Locale.US, "%.1f MB", safe / (1024.0 * 1024.0))
+        safe >= 1024L * 1024L -> String.format(java.util.Locale.forLanguageTag("vi"), "%.1f MB", safe / (1024.0 * 1024.0))
         safe >= 1024L -> "${(safe / 1024L).coerceAtLeast(1L)} KB"
         else -> "$safe B"
     }

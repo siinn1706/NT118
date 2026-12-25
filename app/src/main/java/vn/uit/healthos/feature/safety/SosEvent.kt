@@ -72,7 +72,33 @@ data class SosContactRow(
 
 /** Outcome reported by the backend for SOS alert email delivery. */
 @Serializable
-enum class SosEmailDelivery { PENDING, QUEUED, UNAVAILABLE }
+enum class SosEmailDelivery {
+    PENDING,
+
+    /** The server accepted the alert; whether any email left is not known yet. */
+    QUEUED,
+    UNAVAILABLE,
+    SENT,
+
+    /** Some emails failed or broke off after they were handed over. */
+    UNCONFIRMED,
+    FAILED,
+
+    /** No contact known to the server has an email address. */
+    SKIPPED,
+    ;
+
+    val isFinal: Boolean get() = this != PENDING && this != QUEUED && this != UNAVAILABLE
+}
+
+/** The final outcome behind a delivery report's state, or null while the server is still sending. */
+internal fun sosEmailOutcomeOf(state: String): SosEmailDelivery? = when (state) {
+    "sent" -> SosEmailDelivery.SENT
+    "unconfirmed" -> SosEmailDelivery.UNCONFIRMED
+    "failed" -> SosEmailDelivery.FAILED
+    "skipped" -> SosEmailDelivery.SKIPPED
+    else -> null
+}
 
 internal fun sosEmailDeliveryOf(delivery: String?): SosEmailDelivery =
     if (delivery == SosEmailResultDto.DELIVERY_UNAVAILABLE) {
@@ -224,10 +250,15 @@ object SosEvents {
         it.copy(emailQueued = true)
     }
 
-    /** Records the server's email delivery status even if dispatch already moved to DONE. */
+    /**
+     * Records the server's email delivery status even if dispatch already moved to DONE. A repeated "accepted" answer
+     * never hides a final outcome.
+     */
     fun recordEmailDelivery(current: SosEvent?, id: String, delivery: SosEmailDelivery): SosEvent? =
         current.ifTarget(id) { event ->
             if (event.phase != SosPhase.DISPATCHING && event.phase != SosPhase.DONE) {
+                event
+            } else if (event.emailDelivery.isFinal && !delivery.isFinal) {
                 event
             } else {
                 event.copy(emailDelivery = delivery)

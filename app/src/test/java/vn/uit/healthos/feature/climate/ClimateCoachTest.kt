@@ -32,6 +32,19 @@ class ClimateCoachTest {
     }
 
     @Test
+    fun airBetween101And150IsFlaggedForSensitiveGroupsOnly() {
+        fun adviceFor(aqi: Int?) = ClimateCoach.evaluate(
+            ClimateConditions(27.0, 28.0, uvIndex = 4.0, usAqi = aqi, pm25 = 40.0, fetchedAtMs = 1L),
+            weightKg = 60.0,
+        )
+        assertEquals(
+            listOf(false, false, true, true, false),
+            listOf(null, 100, 101, 150, 151).map { adviceFor(it).sensitiveAir },
+        )
+        assertEquals(OutdoorWarning.NONE, adviceFor(150).outdoorWarning)
+    }
+
+    @Test
     fun highUvAndHighAqiTriggersCombinedWarning() {
         val conditions = ClimateConditions(31.0, 32.0, uvIndex = 9.5, usAqi = 180, pm25 = 95.0, fetchedAtMs = 1L)
         val advice = ClimateCoach.evaluate(conditions, weightKg = 60.0)

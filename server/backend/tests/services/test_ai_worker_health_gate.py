@@ -49,6 +49,22 @@ async def test_gate_passes_on_200(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.asyncio
+async def test_gate_raises_503_when_worker_is_ready_but_analysis_is_off(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    body = {"status": "ok", "food_analysis_enabled": False}
+    monkeypatch.setattr(
+        ai_worker_health.httpx,
+        "AsyncClient",
+        lambda timeout: _StubAsyncClient(response=_StubResponse(200, body)),
+    )
+    with pytest.raises(ApiException) as exc_info:
+        await ai_worker_health.assert_ai_worker_ready_for_meal_analysis()
+    assert exc_info.value.status_code == 503
+    assert exc_info.value.detail["code"] == "MEAL_ANALYSIS_UNAVAILABLE"
+
+
+@pytest.mark.asyncio
 async def test_gate_raises_503_when_worker_returns_503(monkeypatch: pytest.MonkeyPatch) -> None:
     body = {"detail": {"status": "not_ready", "reason": "YOLO model missing"}}
     monkeypatch.setattr(

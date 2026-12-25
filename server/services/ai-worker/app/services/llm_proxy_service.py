@@ -688,7 +688,9 @@ async def generate_exercise_suggestions(
             'Chỉ trả về JSON object thuần dạng {"suggestions": [...]}.'
         ),
         temperature=0.4,
-        max_tokens=1024,
+        # Some models spend hidden reasoning tokens from the same budget; a tight
+        # limit cuts the JSON off or leaves it empty.
+        max_tokens=4096,
     )
     # `complete_json` requests `response_format=json_object`, so compliant
     # providers return an object; a bare array is still accepted.

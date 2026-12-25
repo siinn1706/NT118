@@ -113,6 +113,7 @@ class SafetyViewModelTest {
         override suspend fun listTokens() = DataEnvelope(emptyList<EmergencyShareTokenDto>())
         override suspend fun revokeToken(tokenId: String) = revokeHandler(tokenId)
         override suspend fun sendSosEmail(body: SosEmailRequestBody) = DataEnvelope(SosEmailResultDto())
+        override suspend fun getSosDelivery(eventId: String): DataEnvelope<SosDeliveryReportDto> = error("unused")
     }
 
     private fun httpConflict(code: String, message: String, detailsJson: String = "null"): HttpException {
