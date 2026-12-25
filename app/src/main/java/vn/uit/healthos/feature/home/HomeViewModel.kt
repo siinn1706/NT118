@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -123,6 +124,7 @@ class HomeViewModel @Inject constructor(
 
     private val climateFlow = MutableStateFlow<ClimateConditions?>(null)
     private val profileWeightFlow = MutableStateFlow<Double?>(null)
+    private var aiExercisesJob: Job? = null
 
     private val loader = CacheFirstLoader(
         scope = viewModelScope,
@@ -146,6 +148,10 @@ class HomeViewModel @Inject constructor(
 
     private suspend fun fetchDashboard(): ApiResult<Unit> {
         val result = homeRepository.refresh()
+        if (result is ApiResult.Success) {
+            aiExercisesJob?.cancel()
+            aiExercisesJob = viewModelScope.launch { homeRepository.awaitAiExercises() }
+        }
         // The profile has its own cache; fetch it only when that is not fresh either.
         if (!profileRepository.cachedProfile.first().isFresh(System.currentTimeMillis())) profileRepository.getProfile()
         loadClimate()
