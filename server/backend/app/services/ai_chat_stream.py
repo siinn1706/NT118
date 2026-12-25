@@ -388,6 +388,7 @@ async def _upstream_token_stream(
     assistant_sender_id: uuid.UUID | None,
     image_parts: list[dict[str, Any]] | None = None,
     vision_ignored_count: int = 0,
+    user_message_id: uuid.UUID | None = None,
 ) -> AsyncGenerator[UpstreamStreamEvent, None]:
     """Proxy AI Worker chat SSE deltas into the Core SSE contract."""
     payload_kwargs: dict[str, Any] = {
@@ -396,6 +397,7 @@ async def _upstream_token_stream(
         "conversation_id": conversation_id,
         "assistant_sender_id": assistant_sender_id,
         "locale": locale,
+        "user_message_id": user_message_id,
     }
     if image_parts:
         payload_kwargs["image_parts"] = image_parts
@@ -445,6 +447,7 @@ async def _build_stream_worker_payload(
     locale: str,
     image_parts: list[dict[str, Any]] | None = None,
     vision_ignored_count: int = 0,
+    user_message_id: uuid.UUID | None = None,
 ) -> dict:
     effective_images = list(image_parts or [])
     ignored_count = max(0, int(vision_ignored_count))
@@ -459,6 +462,7 @@ async def _build_stream_worker_payload(
                 kwargs: dict[str, Any] = {
                     "locale_override": locale,
                     "latest_user_message_content": prompt,
+                    "latest_user_message_id": user_message_id,
                 }
                 if effective_images:
                     kwargs["latest_user_image_parts"] = effective_images
@@ -673,7 +677,7 @@ async def stream_assistant_response(
         },
     )
 
-    stream_kwargs: dict[str, Any] = {}
+    stream_kwargs: dict[str, Any] = {"user_message_id": user_message_id}
     if image_parts:
         stream_kwargs["image_parts"] = image_parts
     if vision_ignored_count > 0:
