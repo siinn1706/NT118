@@ -44,7 +44,7 @@ fun ClimateCard(
         .format(DateTimeFormatter.ofPattern("HH:mm"))
 
     BentoCard(modifier = modifier.fillMaxWidth()) {
-        // The source and time stay at the end of the title line only while both fit unbroken; otherwise they wrap
+        // The place and time stay at the end of the title line only while both fit unbroken; otherwise they wrap
         // under the title.
         AdaptiveRow(modifier = Modifier.fillMaxWidth(), minFlexibleFraction = 1f, verticalSpacing = 2.dp) {
             Row(
@@ -60,7 +60,7 @@ fun ClimateCard(
                 Text(stringResource(R.string.climate_title), style = MaterialTheme.typography.titleSmall)
             }
             Text(
-                text = stringResource(R.string.climate_source_time, timeText),
+                text = conditions.placeName?.let { stringResource(R.string.climate_place_time, it, timeText) } ?: timeText,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
