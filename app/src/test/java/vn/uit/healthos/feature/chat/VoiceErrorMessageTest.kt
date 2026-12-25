@@ -9,6 +9,17 @@ import vn.uit.healthos.R
 class VoiceErrorMessageTest {
 
     @Test
+    fun googleRecognizerIsUsedOnlyWhenThePhoneSelectedNone() {
+        val google = "com.google.android.tts/com.google.RecognitionService"
+        val installed = listOf("com.example.assistant/.RecognitionService", google)
+
+        assertEquals(google, recognizerToUse(selected = null, installed = installed))
+        assertEquals(google, recognizerToUse(selected = "", installed = installed))
+        assertNull(recognizerToUse(selected = "com.example.assistant/.RecognitionService", installed = installed))
+        assertNull(recognizerToUse(selected = null, installed = installed.take(1)))
+    }
+
+    @Test
     fun clientErrorBeforeListeningStartedNamesTheMissingService() {
         assertEquals(
             R.string.chat_voice_no_service,
