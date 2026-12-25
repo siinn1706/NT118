@@ -93,10 +93,13 @@ data class SosEmailResultDto(
     val delivery: String? = null,
 ) {
     companion object {
-        const val DELIVERY_QUEUED = "queued"
         const val DELIVERY_UNAVAILABLE = "unavailable"
     }
 }
+
+/** What became of the emails of an SOS the server accepted. */
+@Serializable
+data class SosDeliveryReportDto(val state: String)
 
 interface SosApi {
     @GET("v1/users/me/emergency-profile")
@@ -116,6 +119,9 @@ interface SosApi {
 
     @POST("v1/emergency/sos")
     suspend fun sendSosEmail(@Body body: SosEmailRequestBody): DataEnvelope<SosEmailResultDto>
+
+    @GET("v1/emergency/sos/{eventId}")
+    suspend fun getSosDelivery(@Path("eventId") eventId: String): DataEnvelope<SosDeliveryReportDto>
 }
 
 @Module

@@ -38,7 +38,9 @@ import vn.uit.healthos.core.ui.CacheFirstLoader
 import vn.uit.healthos.core.ui.IncomingSharedImage
 import vn.uit.healthos.core.ui.UiText
 import vn.uit.healthos.core.ui.normalizeDecimalInput
+import vn.uit.healthos.feature.coach.CoachMomentSelector
 import java.io.File
+import java.time.LocalTime
 import java.time.ZoneId
 import javax.inject.Inject
 import kotlin.math.roundToInt
@@ -223,7 +225,9 @@ data class MealsUiState(
     val draftError: UiText? = null,
     // Manual entry
     val manualName: String = "",
-    val manualMealType: String = "lunch",
+    val manualMealType: String = mealTypeAround(LocalTime.now()),
+    /** The user picked [manualMealType]; until then it follows the time of day. */
+    val manualMealTypeChosen: Boolean = false,
     val manualCaloriesText: String = "",
     val manualNotes: String = "",
     val manualItems: List<EditableMealItem> = emptyList(),
@@ -571,7 +575,14 @@ class MealsViewModel @Inject constructor(
 
     // Manual entry actions
     fun onManualNameChange(v: String) = _state.update { it.copy(manualName = v, errorMessage = null) }
-    fun onManualMealTypeChange(v: String) = _state.update { it.copy(manualMealType = v) }
+    fun onManualMealTypeChange(v: String) =
+        _state.update { it.copy(manualMealType = v, manualMealTypeChosen = true) }
+
+    /** The form opened: preselect the meal around now unless the user already picked one for this entry. */
+    fun onManualEntryOpened() = _state.update {
+        if (it.manualMealTypeChosen) it else it.copy(manualMealType = mealTypeAround(LocalTime.now()))
+    }
+
     fun onManualCaloriesChange(v: String) {
         val cleaned = normalizeDecimalInput(v)
         _state.update { s ->
@@ -706,6 +717,7 @@ class MealsViewModel @Inject constructor(
                             manualNotes = "",
                             manualItems = emptyList(),
                             manualBaseItems = emptyList(),
+                            manualMealTypeChosen = false,
                         )
                     }
                     loader.refresh(userRequested = false)
@@ -720,6 +732,7 @@ class MealsViewModel @Inject constructor(
                             manualNotes = "",
                             manualItems = emptyList(),
                             manualBaseItems = emptyList(),
+                            manualMealTypeChosen = false,
                             infoMessage = UiText.Res(R.string.meals_info_saved_offline),
                         )
                     }
@@ -731,65 +744,71 @@ class MealsViewModel @Inject constructor(
             }
         }
     }
+}
 
-    private fun buildDraftFromResult(
-        mealId: String?,
-        photoPreview: MealPhotoPreview?,
-        nr: NutritionResultDto?,
-    ): AnalysisDraftUi {
-        val baseCalories = nr?.calories ?: 0.0
-        val parsedPortions = nr?.portionOptions.orEmpty().mapIndexedNotNull { idx, obj ->
-            val label = obj["label"]?.jsonPrimitive?.contentOrNull
-                ?: obj["name"]?.jsonPrimitive?.contentOrNull
-                ?: obj["size"]?.jsonPrimitive?.contentOrNull
-                ?: return@mapIndexedNotNull null
-            val mult = obj["multiplier"]?.jsonPrimitive?.doubleOrNull
-                ?: obj["factor"]?.jsonPrimitive?.doubleOrNull
-                ?: 1.0
-            val kcal = obj["calories"]?.jsonPrimitive?.doubleOrNull
-                ?: obj["kcal"]?.jsonPrimitive?.doubleOrNull
-                ?: (baseCalories * mult)
-            PortionOptionUi(label = label, calories = kcal, multiplier = mult)
-        }
-        val parsedItems = nr?.ingredients.orEmpty().mapIndexedNotNull { idx, obj ->
-            val name = obj["name"]?.jsonPrimitive?.contentOrNull
-                ?: obj["ingredient_name"]?.jsonPrimitive?.contentOrNull
-                ?: return@mapIndexedNotNull null
-            val grams = obj["grams"]?.jsonPrimitive?.doubleOrNull ?: 100.0
-            val kcal = obj["kcal"]?.jsonPrimitive?.doubleOrNull
-                ?: obj["calories"]?.jsonPrimitive?.doubleOrNull
-                ?: 0.0
-            EditableMealItem(
-                id = "ai-$idx",
-                name = name,
-                grams = grams,
-                calories = kcal,
-                proteinG = obj["protein_g"]?.jsonPrimitive?.doubleOrNull ?: 0.0,
-                carbsG = obj["carbs_g"]?.jsonPrimitive?.doubleOrNull ?: 0.0,
-                fatG = obj["fat_g"]?.jsonPrimitive?.doubleOrNull ?: 0.0,
-            )
-        }
-        val baseProtein = nr?.proteinG ?: 0.0
-        val baseCarbs = nr?.carbsG ?: 0.0
-        val baseFat = nr?.fatG ?: 0.0
-        return AnalysisDraftUi(
-            mealId = mealId,
-            photoPreview = photoPreview,
-            dishName = nr?.dishName.orEmpty().ifBlank { "Món ăn nhận diện" },
-            mealType = nr?.mealType ?: "lunch",
-            caloriesText = baseCalories.roundToInt().toString(),
-            proteinG = baseProtein,
-            carbsG = baseCarbs,
-            fatG = baseFat,
-            portionOptions = parsedPortions,
-            items = parsedItems,
-            warnings = nr?.warnings.orEmpty(),
-            rawNutrition = nr,
-            baseCalories = baseCalories,
-            baseProteinG = baseProtein,
-            baseCarbsG = baseCarbs,
-            baseFatG = baseFat,
-            baseItems = parsedItems,
+/** The meal type most likely meant at [time], split at the same hours the coach uses. */
+internal fun mealTypeAround(time: LocalTime): String = CoachMomentSelector.slotAround(time).name.lowercase()
+
+/** The editable draft for an analysis result; [now] fills in the meal type when the server did not name one. */
+internal fun buildDraftFromResult(
+    mealId: String?,
+    photoPreview: MealPhotoPreview?,
+    nr: NutritionResultDto?,
+    now: LocalTime = LocalTime.now(),
+): AnalysisDraftUi {
+    val baseCalories = nr?.calories ?: 0.0
+    val parsedPortions = nr?.portionOptions.orEmpty().mapIndexedNotNull { idx, obj ->
+        val label = obj["label"]?.jsonPrimitive?.contentOrNull
+            ?: obj["name"]?.jsonPrimitive?.contentOrNull
+            ?: obj["size"]?.jsonPrimitive?.contentOrNull
+            ?: return@mapIndexedNotNull null
+        val mult = obj["multiplier"]?.jsonPrimitive?.doubleOrNull
+            ?: obj["factor"]?.jsonPrimitive?.doubleOrNull
+            ?: obj["scale"]?.jsonPrimitive?.doubleOrNull
+            ?: 1.0
+        val kcal = obj["calories"]?.jsonPrimitive?.doubleOrNull
+            ?: obj["kcal"]?.jsonPrimitive?.doubleOrNull
+            ?: (baseCalories * mult)
+        PortionOptionUi(label = label, calories = kcal, multiplier = mult)
+    }
+    val parsedItems = nr?.ingredients.orEmpty().mapIndexedNotNull { idx, obj ->
+        val name = obj["name"]?.jsonPrimitive?.contentOrNull
+            ?: obj["ingredient_name"]?.jsonPrimitive?.contentOrNull
+            ?: return@mapIndexedNotNull null
+        val grams = obj["grams"]?.jsonPrimitive?.doubleOrNull ?: 100.0
+        val kcal = obj["kcal"]?.jsonPrimitive?.doubleOrNull
+            ?: obj["calories"]?.jsonPrimitive?.doubleOrNull
+            ?: 0.0
+        EditableMealItem(
+            id = "ai-$idx",
+            name = name,
+            grams = grams,
+            calories = kcal,
+            proteinG = obj["protein_g"]?.jsonPrimitive?.doubleOrNull ?: 0.0,
+            carbsG = obj["carbs_g"]?.jsonPrimitive?.doubleOrNull ?: 0.0,
+            fatG = obj["fat_g"]?.jsonPrimitive?.doubleOrNull ?: 0.0,
         )
     }
+    val baseProtein = nr?.proteinG ?: 0.0
+    val baseCarbs = nr?.carbsG ?: 0.0
+    val baseFat = nr?.fatG ?: 0.0
+    return AnalysisDraftUi(
+        mealId = mealId,
+        photoPreview = photoPreview,
+        dishName = nr?.dishName.orEmpty().ifBlank { "Món ăn nhận diện" },
+        mealType = nr?.mealType ?: mealTypeAround(now),
+        caloriesText = baseCalories.roundToInt().toString(),
+        proteinG = baseProtein,
+        carbsG = baseCarbs,
+        fatG = baseFat,
+        portionOptions = parsedPortions,
+        items = parsedItems,
+        warnings = nr?.warnings.orEmpty(),
+        rawNutrition = nr,
+        baseCalories = baseCalories,
+        baseProteinG = baseProtein,
+        baseCarbsG = baseCarbs,
+        baseFatG = baseFat,
+        baseItems = parsedItems,
+    )
 }

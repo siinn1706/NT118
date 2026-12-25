@@ -257,9 +257,15 @@ private fun SosCountdownContent(
                         textAlign = TextAlign.Center,
                     )
                     DispatchDetails(event)
-                    if (event.emailDelivery == SosEmailDelivery.UNAVAILABLE) {
+                    val emailNotice = when (event.emailDelivery) {
+                        SosEmailDelivery.UNAVAILABLE -> R.string.safety_sos_email_unavailable_notice
+                        SosEmailDelivery.FAILED -> R.string.safety_sos_email_failed_notice
+                        SosEmailDelivery.UNCONFIRMED -> R.string.safety_sos_email_unconfirmed_notice
+                        else -> null
+                    }
+                    if (emailNotice != null) {
                         Text(
-                            text = stringResource(R.string.safety_sos_email_unavailable_notice),
+                            text = stringResource(emailNotice),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center,
@@ -416,10 +422,14 @@ private fun emailStatusLabel(contact: SosContactRow, event: SosEvent): String =
 internal fun emailStatusLabelRes(contact: SosContactRow, event: SosEvent): Int = when {
     contact.email.isNullOrBlank() -> R.string.safety_status_skipped
     event.emailDelivery == SosEmailDelivery.UNAVAILABLE -> R.string.safety_status_email_unavailable
+    event.emailDelivery == SosEmailDelivery.SENT -> R.string.safety_status_sent
+    event.emailDelivery == SosEmailDelivery.UNCONFIRMED -> R.string.safety_status_email_unconfirmed
+    event.emailDelivery == SosEmailDelivery.FAILED -> R.string.safety_status_failed
+    event.emailDelivery == SosEmailDelivery.SKIPPED -> R.string.safety_status_skipped
     event.emailQueued || event.emailDelivery == SosEmailDelivery.QUEUED -> R.string.safety_status_email_queued
     else -> R.string.safety_status_email_pending
 }
 
-/** True when a completed SOS has neither confirmed SMS nor a server-queued email alert. */
+/** True when a completed SOS has neither a sent SMS nor an email the mail server took; "accepted" is not proof. */
 internal fun isSosDeliveryUnconfirmed(event: SosEvent): Boolean =
-    event.phase == SosPhase.DONE && event.smsSentCount == 0 && event.emailDelivery != SosEmailDelivery.QUEUED
+    event.phase == SosPhase.DONE && event.smsSentCount == 0 && event.emailDelivery != SosEmailDelivery.SENT

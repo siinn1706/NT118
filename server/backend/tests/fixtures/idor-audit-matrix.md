@@ -68,6 +68,7 @@ REST endpoints with path parameters audited for caller-scoped ownership checks.
 | devices | GET | /devices/{device_id}/sync-state | app.api.v1.endpoints.devices.get_sync_state | ConnectedDevice.user_id == current_user.id | 404 | yes | |
 | devices | PUT | /devices/{device_id}/sync-state | app.api.v1.endpoints.devices.put_sync_state | ConnectedDevice.user_id == current_user.id | 404 | yes | |
 | emergency | POST | /emergency/sos | app.api.v1.endpoints.emergency_sos.send_sos_alert | N/A-no-resource-id | 200 | yes | Caller-scoped contacts and verified card_url |
+| emergency | GET | /emergency/sos/{client_event_id} | app.api.v1.endpoints.emergency_sos.get_sos_delivery | N/A-caller-scoped-key | 404 | yes | Redis key includes the caller's user id |
 | emergency | DELETE | /users/me/emergency-profile/tokens/{token_id} | app.api.v1.endpoints.emergency.revoke_emergency_token | EmergencyShareToken.user_id == current_user.id | 404 | yes | |
 | friends | DELETE | /friends/requests/{request_id} | app.api.v1.endpoints.friends.cancel_request | Friendship.requester_id == current_user.id | 404 | yes | |
 | friends | POST | /friends/requests/{request_id}/accept | app.api.v1.endpoints.friends.accept_request | Friendship.addressee_id == current_user.id | 404 | yes | |

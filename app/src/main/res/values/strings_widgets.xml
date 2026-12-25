@@ -10,8 +10,8 @@
     <string name="widget_vital_name">Chỉ số sức khỏe</string>
     <string name="widget_vital_desc">Điểm sức khỏe hôm nay từ bước chân, nước uống, calo và nhịp tim</string>
     <string name="widget_vital_good">Tốt</string>
-    <string name="widget_vital_watch">Cần chú ý</string>
-    <string name="widget_vital_alert">Cảnh báo</string>
+    <string name="widget_vital_watch">Ổn</string>
+    <string name="widget_vital_alert">Còn xa mục tiêu</string>
     <string name="widget_vital_empty">Chưa có dữ liệu hôm nay</string>
     <string name="widget_vital_score_cd">Chỉ số sức khỏe %1$d trên 100</string>
     <string name="widget_metric_steps">Bước</string>
@@ -29,6 +29,7 @@
     <string name="widget_hydration_name">Nước uống</string>
     <string name="widget_hydration_desc">Lượng nước hôm nay và nút thêm nhanh một cốc</string>
     <string name="widget_hydration_value">%1$s / %2$s ml</string>
+    <string name="widget_hydration_amount">%1$s ml</string>
     <string name="widget_hydration_add">+1 cốc</string>
     <string name="widget_hydration_add_cd">Thêm một cốc nước 250 ml</string>
 

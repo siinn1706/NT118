@@ -236,6 +236,22 @@ class TodaySnapshotRepository @Inject constructor(
         return StoredClimate(temp, warning, at).takeIf { it.isFresh(nowMs) }
     }
 
+    /** Keeps the name of the last place on this phone, because some phones' geocoders fail more often than not. */
+    suspend fun rememberPlaceName(latitude: Double, longitude: Double, name: String) {
+        store.edit { prefs ->
+            prefs[KEY_PLACE_LATITUDE] = latitude
+            prefs[KEY_PLACE_LONGITUDE] = longitude
+            prefs[KEY_PLACE_NAME] = name
+        }
+    }
+
+    /** The remembered name, only for exactly the (rounded) coordinates it was found for. */
+    suspend fun storedPlaceName(latitude: Double, longitude: Double): String? {
+        val prefs = store.data.first()
+        val samePlace = prefs[KEY_PLACE_LATITUDE] == latitude && prefs[KEY_PLACE_LONGITUDE] == longitude
+        return prefs[KEY_PLACE_NAME].takeIf { samePlace }
+    }
+
     private fun observeHydrationTarget(): Flow<Int> =
         store.data.map { it[KEY_HYDRATION_TARGET] ?: DEFAULT_HYDRATION_TARGET_ML }.distinctUntilChanged()
 
@@ -256,6 +272,9 @@ class TodaySnapshotRepository @Inject constructor(
         val KEY_CLIMATE_TEMP = doublePreferencesKey("climate_apparent_temp_c")
         val KEY_CLIMATE_WARNING = stringPreferencesKey("climate_outdoor_warning")
         val KEY_CLIMATE_AT = longPreferencesKey("climate_fetched_at_ms")
+        val KEY_PLACE_LATITUDE = doublePreferencesKey("climate_place_latitude")
+        val KEY_PLACE_LONGITUDE = doublePreferencesKey("climate_place_longitude")
+        val KEY_PLACE_NAME = stringPreferencesKey("climate_place_name")
         val DEFAULT_HYDRATION_TARGET_ML = ClimateCoach.evaluate(null, null).totalHydrationTargetMl
     }
 }

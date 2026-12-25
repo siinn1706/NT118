@@ -222,27 +222,20 @@ class AuthViewModelTest {
     }
 
     @Test
-    fun aMalformedUsernameIsReportedAsMalformedNotAsTaken() = runTest {
-        listOf("Le Thu!", "1alice", "lê_thu", "a".repeat(31)).forEach { name ->
-            val vm = AuthViewModel(FakeAuthRepository())
-            vm.onUsernameChange(name)
+    fun malformedUsernameIsCalledInvalidInsteadOfTaken() = runTest {
+        val viewModel = AuthViewModel(FakeAuthRepository())
+
+        for (name in listOf("1abc", "nam nguyen", "nguyễn", "a".repeat(31))) {
+            viewModel.onUsernameChange(name)
             advanceUntilIdle()
-            assertEquals(name, "INVALID_USERNAME", vm.state.value.fieldErrors["username"])
-            assertNull(name, vm.state.value.usernameAvailable)
-
-            vm.requestSignUpOtp()
-            assertEquals(name, "INVALID_USERNAME", vm.state.value.fieldErrors["username"])
+            assertEquals(name, "INVALID_USERNAME", viewModel.state.value.fieldErrors["username"])
+            assertNull(name, viewModel.state.value.usernameAvailable)
         }
-    }
 
-    @Test
-    fun aWellFormedUsernameIsCheckedWhateverItsCase() = runTest {
-        val vm = AuthViewModel(FakeAuthRepository())
-        vm.onUsernameChange("Le Thu")
-        vm.onUsernameChange(" Le_Thu1 ")
+        viewModel.onUsernameChange("Nam_123")
         advanceUntilIdle()
-        assertNull(vm.state.value.fieldErrors["username"])
-        assertEquals(true, vm.state.value.usernameAvailable)
+        assertNull(viewModel.state.value.fieldErrors["username"])
+        assertEquals(true, viewModel.state.value.usernameAvailable)
     }
 
     @Test

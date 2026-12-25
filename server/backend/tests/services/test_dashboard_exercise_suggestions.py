@@ -19,6 +19,14 @@ class _FakeRedis:
         self.store: dict[str, str] = {}
         self.get_calls: list[str] = []
         self.setex_calls: list[tuple[str, int, str]] = []
+        self.claims: dict[str, int] = {}
+
+    async def set(self, key: str, value: str, *, nx: bool, ex: int) -> bool | None:
+        assert nx
+        if key in self.claims:
+            return None
+        self.claims[key] = ex
+        return True
 
     async def get(self, key: str) -> str | None:
         self.get_calls.append(key)
@@ -160,6 +168,50 @@ async def test_exercise_suggestions_slow_ai_times_out_and_returns_rule_fallback(
     assert [item.id for item in result] == ["rule-timeout"]
     assert result[0].source == "rule"
     assert redis.setex_calls == []
+
+    # The slow answer is not thrown away: it is ready for the next request.
+    await asyncio.gather(*dashboard._exercise_ai_tasks)
+    later = await dashboard.get_exercise_suggestions(
+        db=AsyncMock(),
+        user_id=user_id,
+        user=object(),
+        locale="vi",
+    )
+    assert [item.id for item in later] == ["too-late"]
+    assert later[0].source == "ai"
+
+
+@pytest.mark.asyncio
+async def test_exercise_suggestions_ask_ai_once_while_an_answer_is_pending(monkeypatch):
+    redis = _FakeRedis()
+    user_id = uuid.uuid4()
+    _patch_redis(monkeypatch, redis)
+    _patch_context(monkeypatch)
+    calls = 0
+
+    async def broken_ai(*_args: Any, **_kwargs: Any) -> list[ExerciseSuggestionDTO]:
+        nonlocal calls
+        calls += 1
+        raise RuntimeError("worker unavailable")
+
+    async def fake_rule(*_args: Any, **_kwargs: Any) -> list[ExerciseSuggestionDTO]:
+        return [_suggestion("rule", source="rule")]
+
+    monkeypatch.setattr(dashboard, "_call_ai_worker_exercise", broken_ai)
+    monkeypatch.setattr(dashboard, "_rule_based_exercise_suggestions", fake_rule)
+
+    for _ in range(3):
+        result = await dashboard.get_exercise_suggestions(
+            db=AsyncMock(),
+            user_id=user_id,
+            user=object(),
+            locale="vi",
+        )
+        assert [item.id for item in result] == ["rule"]
+
+    assert calls == 1
+    claim_ttl = redis.claims[f"ai:exercise:{user_id}:vi:generating"]
+    assert claim_ttl > dashboard.settings.ai_worker_timeout_seconds
 
 
 @pytest.mark.asyncio

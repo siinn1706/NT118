@@ -129,7 +129,7 @@ private fun HydrationRow(metrics: TodayMetrics) {
                             formatCount(metrics.hydrationTargetMl),
                         )
                     } else {
-                        "${formatCount(metrics.hydrationMl)} ml"
+                        context.getString(R.string.widget_hydration_amount, formatCount(metrics.hydrationMl))
                     },
                     fontSize = 14.sp,
                 )

@@ -37,6 +37,8 @@
     <string name="settings_add_widget_subtitle">Ghim widget HealthOS lên màn hình chính</string>
     <string name="settings_add_widget_hint">Chọn một widget để ghim lên màn hình chính.</string>
     <string name="settings_add_widget_unsupported">Trình khởi chạy này không cho ứng dụng ghim widget. Hãy nhấn giữ màn hình chính, chọn Widget rồi tìm HealthOS.</string>
+    <string name="settings_add_widget_ignored">Màn hình chính không phản hồi. Trên Xiaomi, hãy cho HealthOS quyền “Lối tắt màn hình chính” rồi thử lại, hoặc nhấn giữ màn hình chính và chọn Widget.</string>
+    <string name="settings_add_widget_open_app_settings">Mở cài đặt ứng dụng</string>
     <string name="settings_add_widget_failed">Không ghim được widget này. Hãy thử thêm từ màn hình chính.</string>
 
     <!-- Health Connect Hub -->

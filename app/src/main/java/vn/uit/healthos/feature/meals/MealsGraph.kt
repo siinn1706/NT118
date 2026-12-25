@@ -92,6 +92,7 @@ fun NavGraphBuilder.mealsGraph(navController: NavController) {
         val viewModel = sharedMealsViewModel(navController, entry)
         val state by viewModel.state.collectAsStateWithLifecycle()
         MealsEventEffect(viewModel, navController)
+        LaunchedEffect(viewModel) { viewModel.onManualEntryOpened() }
         ManualEntryScreen(
             state = state,
             onNameChange = viewModel::onManualNameChange,

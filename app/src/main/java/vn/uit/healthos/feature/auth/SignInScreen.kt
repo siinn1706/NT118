@@ -166,7 +166,7 @@ internal fun AuthErrorBanner(message: String, modifier: Modifier = Modifier) {
 internal fun authFieldErrorText(code: String): String = when (code) {
     "EMPTY" -> stringResource(R.string.auth_error_required)
     "TOO_SHORT" -> stringResource(R.string.auth_error_username_short)
-    "INVALID_USERNAME" -> stringResource(R.string.auth_error_invalid_username)
+    "INVALID_USERNAME" -> stringResource(R.string.auth_error_username_invalid)
     "TAKEN" -> stringResource(R.string.auth_error_already_taken)
     "INVALID_EMAIL" -> stringResource(R.string.auth_error_invalid_email)
     "WEAK_PASSWORD" -> stringResource(R.string.auth_error_weak_password)

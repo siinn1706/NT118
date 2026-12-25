@@ -22,15 +22,19 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
 import vn.uit.healthos.core.data.outbox.OutboxRepository
 import vn.uit.healthos.core.data.outbox.OutboxRetention
 import vn.uit.healthos.core.data.session.AppPreferencesRepository
 import vn.uit.healthos.core.data.session.SessionTokens
 import vn.uit.healthos.core.data.session.TokenStore
+import vn.uit.healthos.core.network.ApiResult
+import vn.uit.healthos.core.network.apiCall
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -54,6 +58,7 @@ class SosController internal constructor(
     private val nowMs: () -> Long,
     workerDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val smsFailover: SmsFailover = SmsFailover.None,
+    private val fetchEmailOutcome: suspend (String) -> SosEmailDelivery? = { null },
 ) {
     /** Re-sends a contact's SOS SMS on the other SIM after the radio reported the first SIM unusable. */
     internal interface SmsFailover {
@@ -100,6 +105,8 @@ class SosController internal constructor(
         tokenStore: TokenStore,
         appPreferences: AppPreferencesRepository,
         smsSender: SmsSender,
+        sosApi: SosApi,
+        json: Json,
     ) : this(
         store = store,
         dispatchEvent = { eventId -> dispatcher.dispatch(eventId) },
@@ -134,6 +141,12 @@ class SosController internal constructor(
                 onParts: (Int) -> Unit,
             ): SmsLaunchResult = smsSender.send(eventId, phone, text, onParts, attempt = attempt, onlySubId = subId)
         },
+        fetchEmailOutcome = { eventId ->
+            when (val result = apiCall(json) { sosApi.getSosDelivery(eventId).data }) {
+                is ApiResult.Success -> sosEmailOutcomeOf(result.data.state)
+                is ApiResult.Failure -> null
+            }
+        },
     )
 
     private val scope = CoroutineScope(SupervisorJob() + workerDispatcher)
@@ -156,6 +169,31 @@ class SosController internal constructor(
                         clearForeignEvent(newUserId)
                     }
                 }
+        }
+        scope.launch {
+            store.event
+                .map { event -> event?.takeIf { it.awaitsEmailOutcome() }?.id }
+                .distinctUntilChanged()
+                .collectLatest { eventId -> if (eventId != null) followEmailDelivery(eventId) }
+        }
+    }
+
+    private fun SosEvent.awaitsEmailOutcome(): Boolean =
+        emailDelivery == SosEmailDelivery.QUEUED && nowMs() - armedAtMs < EMAIL_OUTCOME_KEPT_MS
+
+    /**
+     * The server answers "accepted" before it sends anything, so ask it what really happened. Bounded: without an
+     * answer the event keeps saying that the email is not confirmed.
+     */
+    private suspend fun followEmailDelivery(eventId: String) {
+        repeat(EMAIL_OUTCOME_CHECKS) {
+            delay(EMAIL_OUTCOME_INTERVAL_MS)
+            val outcome = fetchEmailOutcome(eventId) ?: return@repeat
+            val updated = store.update { SosEvents.recordEmailDelivery(it, eventId, outcome) }
+            if (updated?.id == eventId && updated.phase == SosPhase.DONE) {
+                sideEffects.updateNotificationIfActive(updated)
+            }
+            return
         }
     }
 
@@ -531,6 +569,13 @@ class SosController internal constructor(
         const val RESULT_UNKNOWN = Int.MIN_VALUE
         const val WAKE_LOCK_TAG = "healthos:sos"
         const val WAKE_LOCK_TIMEOUT_MS = 10 * 60_000L
+
+        /** Together two minutes: the server retries a failing mail server for up to about a minute per contact. */
+        const val EMAIL_OUTCOME_INTERVAL_MS = 3_000L
+        const val EMAIL_OUTCOME_CHECKS = 40
+
+        /** The server forgets an outcome after a day. */
+        const val EMAIL_OUTCOME_KEPT_MS = 24 * 60 * 60_000L
     }
 }
 

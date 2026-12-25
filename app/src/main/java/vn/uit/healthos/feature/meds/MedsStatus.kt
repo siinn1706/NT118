@@ -1,6 +1,9 @@
 package vn.uit.healthos.feature.meds
 
+import java.time.Instant
 import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 /**
  * Backend `ReminderOccurrenceStatusEnum` values. A dose is [isOpen] while its alarm may still ring and the user can
@@ -29,6 +32,13 @@ enum class DoseStatus(val wire: String, val isOpen: Boolean) {
 const val REFILL_WARNING_DAYS = 7
 
 private const val DAY_MS = 24 * 3600_000L
+
+/** The projected refill date as "dd/MM/yyyy" on this phone's calendar, or null when there is none. */
+fun supplyRunsOutLabel(nextRefillEstimatedAt: String?, zone: ZoneId = ZoneId.systemDefault()): String? =
+    nextRefillEstimatedAt?.let(::parseIsoMillis)
+        ?.let { Instant.ofEpochMilli(it).atZone(zone).format(SUPPLY_DATE_FORMAT) }
+
+private val SUPPLY_DATE_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy")
 
 /**
  * Whole days of supply left according to the backend projection (`next_refill_estimated_at`), or null when no

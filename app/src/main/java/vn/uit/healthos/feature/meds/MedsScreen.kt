@@ -2,8 +2,6 @@ package vn.uit.healthos.feature.meds
 
 import vn.uit.healthos.core.designsystem.component.LargeTitleHeader
 import vn.uit.healthos.core.designsystem.component.GlassToolbarItem
-import vn.uit.healthos.core.designsystem.component.GlassToolbarMenuItem
-import vn.uit.healthos.core.designsystem.component.GlassMenuItem
 import vn.uit.healthos.core.designsystem.component.PlainButton
 import vn.uit.healthos.core.designsystem.component.SecondaryButton
 import vn.uit.healthos.core.designsystem.glass.glassInset
@@ -33,7 +31,6 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Medication
-import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Snooze
@@ -96,30 +93,12 @@ fun MedsScreen(
                     onClick = onRefresh,
                     busy = state.refreshing,
                 )
-                GlassToolbarMenuItem(
+                // The notification permission has its own card right below, so this only ever adds a plan.
+                GlassToolbarItem(
                     icon = Icons.Rounded.Add,
-                    contentDescription = stringResource(R.string.meds_add_menu),
-                    menuTitle = stringResource(R.string.meds_add_menu),
-                ) { close ->
-                    GlassMenuItem(
-                        label = stringResource(R.string.meds_add_plan_action),
-                        icon = Icons.Rounded.Medication,
-                        onClick = {
-                            close()
-                            onAddPlan()
-                        },
-                    )
-                    if (!notificationPermission.granted) {
-                        GlassMenuItem(
-                            label = stringResource(R.string.meds_enable_notifications_action),
-                            icon = Icons.Rounded.NotificationsActive,
-                            onClick = {
-                                close()
-                                notificationPermission.request()
-                            },
-                        )
-                    }
-                }
+                    contentDescription = stringResource(R.string.meds_add_plan_action),
+                    onClick = onAddPlan,
+                )
             },
         )
         BackgroundRefreshBar(

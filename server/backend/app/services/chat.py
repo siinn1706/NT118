@@ -194,6 +194,7 @@ def _build_message_dto(
         reactions=_build_reaction_dtos(msg.reactions),
         is_pinned=bool(pinned_ids and msg.id in pinned_ids),
         ai_metadata=getattr(msg, "ai_metadata", None),
+        status=msg.status or "completed",  # type: ignore[arg-type]
         created_at=msg.created_at,
         edited_at=msg.edited_at,
     )

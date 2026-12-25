@@ -16,7 +16,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.database import AsyncSessionLocal, engine
-from app.adapters.redis_client import close_redis
+from app.adapters.redis_client import close_redis, get_redis
 from app.core.security import create_access_token
 from app.main import app
 from app.models.audit import AuditEventTypeEnum, AuditLog
@@ -45,6 +45,7 @@ from app.models.core import (
 from app.models.emergency import EmergencyShareToken
 from app.models.health_goal import HealthGoal
 from app.models.social import Friendship, FriendshipStatusEnum
+from app.schemas.emergency import SosAlertResult
 from app.services import emergency_sos as sos_svc
 from app.services.emergency_profile import prepare_token_secret
 from tests._helpers.matrix_loader import REST_MATRIX_PATH, RestMatrixRow, load_rest_matrix
@@ -328,7 +329,11 @@ async def _seed_emergency(db: AsyncSession, owner: User) -> dict[str, uuid.UUID 
     )
     db.add(token)
     await db.commit()
-    return {"token_id": token.id}
+    client_event_id = f"sos_{uuid.uuid4().hex[:16]}"
+    await sos_svc.claim_event(
+        await get_redis(), owner.id, client_event_id, SosAlertResult(emailed=1)
+    )
+    return {"token_id": token.id, "client_event_id": client_event_id}
 
 
 _SEEDERS = {
@@ -701,12 +706,13 @@ async def test_sos_rejects_other_users_card_url_and_uses_only_callers_contacts(
     await db.commit()
 
     delivered: list[tuple[list[str], object]] = []
+
+    def record_delivery(recipients, email, **_kwargs) -> dict[str, int]:
+        delivered.append(([r.email for r in recipients], email))
+        return {"sent": len(recipients), "failed": 0, "maybe_sent": 0}
+
     monkeypatch.setattr(sos_svc, "is_smtp_configured", lambda: True)
-    monkeypatch.setattr(
-        sos_svc,
-        "deliver",
-        lambda recipients, email, **_kwargs: delivered.append(([r.email for r in recipients], email)),
-    )
+    monkeypatch.setattr(sos_svc, "deliver", record_delivery)
 
     resp = await client_b.post(
         "/v1/emergency/sos",

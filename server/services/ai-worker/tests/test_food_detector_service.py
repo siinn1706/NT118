@@ -107,13 +107,13 @@ def test_generic_fallback_returns_low_confidence_estimate(monkeypatch: Any) -> N
     result = service.detect_food_nutrition(Image.new("RGB", (2, 2), color="white"))
 
     assert result.source == "generic-photo-estimate"
-    assert result.dish_name == "Photo meal"
+    assert result.dish_name == "Món ăn chưa nhận diện"
     assert result.calories == 250.0
     assert result.confidence == 0.25
     assert result.calorie_min is not None
     assert result.calorie_max is not None
     assert result.warnings == [
-        "Low-confidence fallback estimate; confirm food name and portion before saving.",
+        "Không nhận diện được món; số calo chỉ là giá trị tạm. Hãy sửa tên món và khẩu phần trước khi lưu.",
     ]
 
 

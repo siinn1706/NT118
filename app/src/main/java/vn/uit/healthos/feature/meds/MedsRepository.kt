@@ -43,7 +43,7 @@ import javax.inject.Singleton
 internal fun mergeAdherence(known: Map<String, Int>, fetched: List<Pair<String, AdherenceDto?>>): Map<String, Int> {
     val loaded = fetched.mapNotNull { (id, adherence) -> adherence?.let { id to it } }
     return known - loaded.map { it.first }.toSet() +
-        loaded.filter { (_, adherence) -> adherence.scheduled > 0 }.associate { (id, adherence) -> id to adherence.percent }
+        loaded.mapNotNull { (id, adherence) -> adherence.percentIfDue?.let { id to it } }
 }
 
 /** The medication plans and their adherence as the server last returned them. */

@@ -182,7 +182,7 @@
         AI_YOLO_GDRIVE_FILE_ID: ${AI_YOLO_GDRIVE_FILE_ID:-1n9tMmb2P5rAlIJsZrBB1wtjRmCKFreZc}
         AI_YOLO_MODEL_SHA256: ${AI_YOLO_MODEL_SHA256:-2e4a0cd266c5b723d67e5d5e9528114d87178cb453bab2f449beb0b19fd90465}
         AI_YOLO_MODEL_PATH: ${AI_YOLO_MODEL_PATH:-models/yolov10/YOLOv10b_VietFood67_SGD_new_bigger.pt}
-        AI_YOLO_MIRROR_URL: ${AI_YOLO_MIRROR_URL:-}
+        AI_YOLO_MIRROR_URL: ${AI_YOLO_MIRROR_URL:-https://media.githubusercontent.com/media/h-nam01/FoodDetector/4afefbee693e0e9a6771d65ca1f8f291034e2cf9/model/yolov10/YOLOv10b_VietFood67_SGD_new_bigger.pt}
     restart: unless-stopped
     env_file:
       - ../../services/ai-worker/.env

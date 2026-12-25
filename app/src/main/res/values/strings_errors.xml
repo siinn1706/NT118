@@ -18,6 +18,7 @@
     <string name="error_restore_expired">Phiên khôi phục đã hết hạn. Hãy đăng nhập lại.</string>
     <string name="error_account_not_found_email">Không có tài khoản nào dùng email này.</string>
     <string name="error_email_taken">Email đã được sử dụng.</string>
+    <string name="error_meal_analysis_unavailable">Máy chủ chưa bật phân tích ảnh món ăn. Hãy nhập món thủ công.</string>
     <string name="error_username_taken">Tên đăng nhập đã được sử dụng.</string>
     <string name="error_current_password_invalid">Mật khẩu hiện tại không đúng.</string>
     <string name="error_password_unchanged">Mật khẩu mới phải khác mật khẩu hiện tại.</string>

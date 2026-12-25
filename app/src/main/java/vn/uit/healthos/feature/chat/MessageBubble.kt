@@ -64,6 +64,7 @@ data class ChatMessageUi(
 @Composable
 fun MessageBubble(
     message: ChatMessageUi,
+    canRetry: Boolean,
     isSpeaking: Boolean,
     onToggleSpeak: () -> Unit,
     onCreateReminder: () -> Unit,
@@ -133,20 +134,36 @@ fun MessageBubble(
                     Spacer(Modifier.height(8.dp))
                 }
 
-                val formatted = remember(message.content) { renderSimpleMarkdown(message.content) }
-                Text(
-                    text = when {
-                        message.content.isNotBlank() -> formatted
-                        message.isStreaming -> AnnotatedString(stringResource(R.string.chat_thinking))
-                        message.isError -> AnnotatedString(stringResource(R.string.chat_reply_failed))
-                        !message.isUser -> AnnotatedString(stringResource(R.string.chat_empty_reply))
-                        else -> formatted
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+                if (message.content.isNotBlank()) {
+                    val blocks = remember(message.content) { splitMarkdownBlocks(message.content) }
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        blocks.forEach { block ->
+                            when (block) {
+                                is MarkdownBlock.Paragraph -> Text(
+                                    text = remember(block.text) { renderSimpleMarkdown(block.text) },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                                is MarkdownBlock.Table -> MarkdownTable(block)
+                            }
+                        }
+                    }
+                } else if (message.isStreaming || message.isError || !message.isUser) {
+                    Text(
+                        text = stringResource(
+                            when {
+                                message.isStreaming -> R.string.chat_thinking
+                                message.isError -> R.string.chat_reply_failed
+                                else -> R.string.chat_empty_reply
+                            },
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
                 if (message.isError) {
                     Text(
-                        text = stringResource(R.string.chat_reply_failed_label),
+                        text = stringResource(
+                            if (canRetry) R.string.chat_reply_failed_label else R.string.chat_reply_failed_label_no_retry,
+                        ),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.error,
                         modifier = Modifier.padding(top = 4.dp),

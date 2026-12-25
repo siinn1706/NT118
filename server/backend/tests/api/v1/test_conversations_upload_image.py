@@ -322,6 +322,7 @@ def test_build_message_dto_rewrites_chat_image_key_to_api_path():
         is_recalled=False,
         reactions=[],
         ai_metadata=None,
+        status="completed",
         created_at=__import__("datetime").datetime.now(__import__("datetime").timezone.utc),
         edited_at=None,
     )

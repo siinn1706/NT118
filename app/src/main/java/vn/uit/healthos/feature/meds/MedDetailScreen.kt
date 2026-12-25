@@ -169,51 +169,65 @@ fun MedDetailScreen(
                     style = MaterialTheme.typography.labelLarge.tabular(),
                     color = MaterialTheme.colorScheme.primary,
                 )
+                plan.refillSupplyUnits?.let { units ->
+                    val runsOutOn = supplyRunsOutLabel(plan.nextRefillEstimatedAt)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = if (runsOutOn != null) {
+                            stringResource(R.string.meds_supply_with_date, units, runsOutOn)
+                        } else {
+                            stringResource(R.string.meds_supply, units)
+                        },
+                        style = MaterialTheme.typography.bodyMedium.tabular(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
 
             state.selectedAdherence?.let { adh ->
                 SectionHeader(title = stringResource(R.string.meds_adherence_section, adh.periodDays))
-                if (adh.scheduled == 0) {
+                val adherencePercent = adh.percentIfDue
+                if (adherencePercent == null) {
                     BentoCard(modifier = Modifier.fillMaxWidth()) {
                         Text(
-                            text = stringResource(R.string.meds_adherence_none),
+                            text = stringResource(R.string.meds_adherence_none_due),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                } else {
-                    val adherenceDescription = stringResource(
-                        R.string.meds_adherence_chart_cd,
-                        adh.periodDays,
-                        adh.percent,
-                        adh.taken,
-                        adh.skipped,
-                        adh.missed,
-                        adh.scheduled,
+                    return@let
+                }
+                val adherenceDescription = stringResource(
+                    R.string.meds_adherence_chart_cd,
+                    adh.periodDays,
+                    adherencePercent,
+                    adh.taken,
+                    adh.skipped,
+                    adh.missed,
+                    adh.scheduled,
+                )
+                BentoCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics(mergeDescendants = true) { contentDescription = adherenceDescription },
+                ) {
+                    Text(
+                        text = "$adherencePercent%",
+                        style = MaterialTheme.typography.displaySmall.tabular(),
+                        color = if (adherencePercent >= 80) LocalVitalColors.current.good else LocalVitalColors.current.watch,
                     )
-                    BentoCard(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .semantics(mergeDescendants = true) { contentDescription = adherenceDescription },
-                    ) {
-                        Text(
-                            text = "${adh.percent}%",
-                            style = MaterialTheme.typography.displaySmall.tabular(),
-                            color = if (adh.percent >= 80) LocalVitalColors.current.good else LocalVitalColors.current.watch,
-                        )
-                        Text(
-                            text = stringResource(R.string.meds_adherence_counts, adh.taken, adh.scheduled),
-                            style = MaterialTheme.typography.bodyMedium.tabular(),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        AdherenceBreakdownBar(
-                            taken = adh.taken,
-                            skipped = adh.skipped,
-                            missed = adh.missed,
-                            pending = adh.pending + adh.snoozedPending,
-                        )
-                    }
+                    Text(
+                        text = stringResource(R.string.meds_adherence_counts, adh.taken, adh.scheduled),
+                        style = MaterialTheme.typography.bodyMedium.tabular(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    AdherenceBreakdownBar(
+                        taken = adh.taken,
+                        skipped = adh.skipped,
+                        missed = adh.missed,
+                        pending = adh.pending + adh.snoozedPending,
+                    )
                 }
             }
 

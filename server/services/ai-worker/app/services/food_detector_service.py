@@ -53,7 +53,7 @@ def _raw_from_yolo_item(
         calorie_min=calorie_min,
         calorie_max=calorie_max,
         portion_estimate="medium",
-        warnings=["Legacy YOLO nutrition estimate; confirm portion before saving."],
+        warnings=["Dinh dưỡng chỉ là ước tính; hãy kiểm tra khẩu phần trước khi lưu."],
     )
 
 
@@ -90,7 +90,7 @@ def _with_calorieclip_range(image: Image.Image, primary: RawFoodNutrition) -> Ra
         estimate = estimate_with_calorieclip(image, primary.dish_name)
     except Exception as exc:  # pragma: no cover - model runtime path
         estimate = None
-        warnings.append("CalorieCLIP unavailable; range derived from detector model.")
+        warnings.append("Khoảng calo chỉ dựa trên một mô hình nhận diện.")
         _LOGGER.warning("food_detection_crosscheck_failed source=calorieclip reason=%s", exc)
 
     if estimate is None:
@@ -128,7 +128,7 @@ def _detect_with_generic_estimate(image: Image.Image) -> RawFoodNutrition:
         settings.ai_calorie_range_ratio,
     )
     result = RawFoodNutrition(
-        dish_name="Photo meal",
+        dish_name="Món ăn chưa nhận diện",
         serving_type="1 photo estimate",
         calories=calories,
         confidence=0.25,
@@ -137,7 +137,7 @@ def _detect_with_generic_estimate(image: Image.Image) -> RawFoodNutrition:
         calorie_max=calorie_max,
         portion_estimate="medium",
         warnings=[
-            "Low-confidence fallback estimate; confirm food name and portion before saving.",
+            "Không nhận diện được món; số calo chỉ là giá trị tạm. Hãy sửa tên món và khẩu phần trước khi lưu.",
         ],
     )
     _LOGGER.info(

@@ -154,10 +154,10 @@ class AuthViewModel @Inject constructor(
         }
         usernameCheckJob?.cancel()
         val trimmed = value.trim()
-        if (trimmed.length >= MIN_USERNAME_LENGTH && !isValidUsername(trimmed)) {
+        if (trimmed.length >= 3 && !isValidUsername(trimmed)) {
             // The server answers "not available" for a malformed name too, which would read as "already taken".
             _state.update { it.copy(fieldErrors = it.fieldErrors + ("username" to "INVALID_USERNAME")) }
-        } else if (trimmed.length >= MIN_USERNAME_LENGTH) {
+        } else if (trimmed.length >= 3) {
             usernameCheckJob = viewModelScope.launch {
                 delay(400)
                 when (val res = repository.checkUsernameAvailable(trimmed)) {
@@ -364,7 +364,7 @@ class AuthViewModel @Inject constructor(
         val errors = mutableMapOf<String, String>()
         if (s.displayName.isBlank()) errors["name"] = "EMPTY"
         when {
-            s.username.trim().length < MIN_USERNAME_LENGTH -> errors["username"] = "TOO_SHORT"
+            s.username.trim().length < 3 -> errors["username"] = "TOO_SHORT"
             !isValidUsername(s.username.trim()) -> errors["username"] = "INVALID_USERNAME"
             s.usernameAvailable == false -> errors["username"] = "TAKEN"
         }
@@ -666,7 +666,7 @@ class AuthViewModel @Inject constructor(
         }
     }
 
-    /** The server's rule: 3 to 30 letters, digits or underscores, starting with a letter (case is ignored). */
+    /** The server's own rule: it lower-cases the name, then wants 3-30 of a-z, 0-9 and "_", starting with a letter. */
     private fun isValidUsername(username: String): Boolean = USERNAME_REGEX.matches(username.lowercase())
 
     private fun isValidEmail(email: String): Boolean {
@@ -676,7 +676,6 @@ class AuthViewModel @Inject constructor(
     }
 
     private companion object {
-        const val MIN_USERNAME_LENGTH = 3
         val USERNAME_REGEX = Regex("^[a-z][a-z0-9_]{2,29}$")
     }
 }

@@ -330,3 +330,24 @@ class SosAlertResult(BaseModel):
 
 class SosAlertResponse(DataResponse[SosAlertResult]):
     ...
+
+
+SosDeliveryState = Literal["pending", "sent", "unconfirmed", "failed", "skipped"]
+
+
+class SosDeliveryReport(BaseModel):
+    """What became of the emails of one accepted SOS.
+
+    `pending`: still being sent. `sent`: the mail server took every email.
+    `failed`: no email left. `unconfirmed`: some emails failed, or broke off
+    after the message was handed over. `skipped`: no contact has an email.
+    """
+
+    state: SosDeliveryState
+    sent: int = 0
+    failed: int = 0
+    maybe_sent: int = 0
+
+
+class SosDeliveryReportResponse(DataResponse[SosDeliveryReport]):
+    ...

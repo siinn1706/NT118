@@ -10,6 +10,8 @@ data class ParsedMedLabel(
     val form: String = "tablet",
     val doseTimes: List<String> = emptyList(),
     val instructions: String = "",
+    /** Units in the pack when the label states a count ("Số lượng: 20 viên"). */
+    val supplyUnits: Int? = null,
     val confidence: Float = 0f,
 ) {
     val hasUsefulData: Boolean
@@ -111,6 +113,15 @@ object MedLabelParser {
     private const val DOSE_AMOUNT = """(?:\d+\s+\d+\s*/\s*[1-9]\d*|\d+\s*/\s*[1-9]\d*|\d+(?:[.,]\d+)?|[½¼¾])"""
     private val TRAILING_PUNCTUATION = Regex("""[\s\-:,;/|()]+$""")
     private val LEADING_PUNCTUATION = Regex("""^[\s\-:,;/|]+""")
+
+    // "Số lượng: 20 viên", "SL 20". Boxes and blisters are not dose units, and "1 viên/lần" or "500mg" is no pack count.
+    private val SUPPLY_REGEX = Regex(
+        """\b(?:so\s*luong|sl|qty|quantity)\s*[:.=]?\s*(\d{1,4})\b""" +
+            """(?!\s*(?:(?:hop|vi|chai|lo|tuyp|mg|mcg|g|ml|lan|x)\b|[%×/]|[.,]\d|[a-z]+\s*/))""",
+    )
+
+    // A Vietnamese word, to repair "uống" when OCR misreads its accents ("Uông", "Uổng").
+    private val WORD_REGEX = Regex("""\p{L}+""")
 
     private val DATE_REGEX = Regex("""\b\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b|\b\d{1,2}[./-]\d{4}\b""")
     private val PHONE_DIGIT_RUN = Regex("""(?:\+?\d[\d\s.\-()]{7,}\d)""")
@@ -385,6 +396,7 @@ object MedLabelParser {
             form = form,
             doseTimes = doseTimes,
             instructions = instructions,
+            supplyUnits = extractSupplyUnits(lines),
             confidence = confidence,
         )
     }
@@ -704,12 +716,28 @@ object MedLabelParser {
                 val norm = foldVietnamese(part)
                 if (norm.isNotBlank() && seenFolded.none { it.contains(norm) || norm.contains(it) }) {
                     seenFolded += norm
-                    snippets += part
+                    snippets += repairDrinkWord(part)
                 }
             }
         }
 
         return snippets.joinToString(", ").take(160)
+    }
+
+    private fun extractSupplyUnits(lines: List<ParsedLine>): Int? =
+        lines.firstNotNullOfOrNull { SUPPLY_REGEX.find(it.folded)?.groupValues?.get(1)?.toIntOrNull()?.takeIf { n -> n > 0 } }
+
+    /** In an instruction "uong" can only be "uống"; text printed without any accents is left as it is. */
+    private fun repairDrinkWord(part: String): String {
+        if (part.all { it.code < 128 }) return part
+        return WORD_REGEX.replace(part) { match ->
+            when {
+                foldVietnamese(match.value) != "uong" -> match.value
+                match.value.all(Char::isUpperCase) -> "UỐNG"
+                match.value.first().isUpperCase() -> "Uống"
+                else -> "uống"
+            }
+        }
     }
 
     /**
