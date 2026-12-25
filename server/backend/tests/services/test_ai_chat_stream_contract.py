@@ -293,6 +293,10 @@ async def test_chat_payload_locale_override_drives_rag_and_system_prompt(monkeyp
         captured["context_user"] = fetched_user
         return {"profile": {"bmi": 24.2}}
 
+    async def fake_today_context(_db, context_user_id):
+        captured["today_user_id"] = context_user_id
+        return {"meals_logged": 1}
+
     def fake_classify(text):
         captured["classified_text"] = text
         return SimpleNamespace(
@@ -324,6 +328,7 @@ async def test_chat_payload_locale_override_drives_rag_and_system_prompt(monkeyp
     monkeypatch.setattr(ai_chat_orchestrator, "classify_by_rules", fake_classify)
     monkeypatch.setattr(ai_chat_context, "build_system_prompt", fake_system_prompt)
     monkeypatch.setattr(ai_chat_context, "build_user_context", fake_user_context)
+    monkeypatch.setattr(ai_chat_context, "build_today_context", fake_today_context)
     monkeypatch.setattr(
         ai_chat_orchestrator.medical_rag,
         "retrieve_medical_context",
@@ -341,7 +346,11 @@ async def test_chat_payload_locale_override_drives_rag_and_system_prompt(monkeyp
 
     assert payload["locale"] == "vi"
     assert payload["system_prompt"] == "system-vi"
-    assert payload["user_context"] == {"profile": {"bmi": 24.2}}
+    assert payload["user_context"] == {
+        "profile": {"bmi": 24.2},
+        "today": {"meals_logged": 1},
+    }
+    assert captured["today_user_id"] == user_id
     assert payload["safety_context"]["level"] == "routine"
     assert payload["rag_context"]["sources"][0]["title"] == "High blood pressure"
     assert captured["classified_text"] == "Huyết áp của tôi cao thì sao?"

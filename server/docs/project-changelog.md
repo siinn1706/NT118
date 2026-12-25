@@ -10,6 +10,7 @@
 
 #### Device Test Fixes (2026-12-24)
 - **SOS email status**: new `GET /v1/emergency/sos/{client_event_id}` reports what happened to the alert emails of the caller's own event; an unknown or foreign event is `404`. `POST /v1/emergency/sos` only means the emails were queued, so the app shows "sending" until this answers, and shows a failure when the mail server refuses them.
+- **AI chat knows today's meals**: the chat context now carries the local time and the meals logged today (time, name, calories; Asia/Ho_Chi_Minh day). It only had three-day totals, so "What did I eat today?" was answered with "no meals logged".
 - **Failed AI replies**: `MessageDTO` carries `status` (`pending`, `streaming`, `completed`, `stopped`, `failed`), so clients can hide answer actions on an apology.
 - **Meal photo analysis turned off**: when the AI worker runs without its food models, `/analyze` answers `503 ANALYSIS_DISABLED` and Core answers `503 MEAL_ANALYSIS_UNAVAILABLE` instead of returning an invented dish and calorie count.
 - **OpenAPI schema**: `/openapi.json` is served only with `DEBUG=true`, like `/docs`.
