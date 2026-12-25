@@ -35,7 +35,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AttachFile
@@ -105,6 +104,7 @@ import vn.uit.healthos.core.designsystem.component.GlassSpinner
 import vn.uit.healthos.core.designsystem.component.GlassTextField
 import vn.uit.healthos.core.designsystem.component.LargeTitleHeader
 import vn.uit.healthos.core.designsystem.component.SecondaryButton
+import vn.uit.healthos.core.designsystem.component.SyncedBasicTextField
 import vn.uit.healthos.core.designsystem.glass.GlassStyle
 import vn.uit.healthos.core.designsystem.glass.GlassTokens
 import vn.uit.healthos.core.designsystem.glass.LocalBottomChromeInset
@@ -360,6 +360,7 @@ fun ChatScreen(
                     val speaking = speakingMessageId == msg.id
                     MessageBubble(
                         message = msg,
+                        canRetry = state.retryAvailable && msg.id == state.messages.last().id,
                         isSpeaking = speaking,
                         onToggleSpeak = {
                             if (speaking) {
@@ -402,28 +403,9 @@ fun ChatScreen(
                     .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 8.dp + bottomInset),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                val err = state.errorMessage?.asString()
-                    ?: voiceError?.let { stringResource(it) }
-                    ?: if (state.retryAvailable) stringResource(R.string.chat_stream_failed) else null
-                if (err != null) {
-                    GlassBanner(
-                        message = err,
-                        tone = GlassBannerTone.Error,
-                        actionLabel = if (state.retryAvailable && !state.isStreaming) {
-                            stringResource(R.string.action_retry)
-                        } else {
-                            null
-                        },
-                        onAction = if (state.retryAvailable && !state.isStreaming) onRetryLast else null,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                } else if (state.infoMessage != null) {
-                    GlassBanner(
-                        message = state.infoMessage.asString(),
-                        tone = GlassBannerTone.Success,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
+                // In a composable of its own: with the banner inline here, clearing it rebuilt the composer below, which
+                // dropped the press that had just cleared it.
+                ComposerBanner(state = state, voiceError = voiceError, onRetryLast = onRetryLast)
 
                 Composer(
                     state = state,
@@ -467,6 +449,29 @@ fun ChatScreen(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun ComposerBanner(state: ChatUiState, voiceError: Int?, onRetryLast: () -> Unit) {
+    val error = state.errorMessage?.asString()
+        ?: voiceError?.let { stringResource(it) }
+        ?: if (state.retryAvailable) stringResource(R.string.chat_stream_failed) else null
+    if (error != null) {
+        val canRetry = state.retryAvailable && !state.isStreaming
+        GlassBanner(
+            message = error,
+            tone = GlassBannerTone.Error,
+            actionLabel = if (canRetry) stringResource(R.string.action_retry) else null,
+            onAction = if (canRetry) onRetryLast else null,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    } else if (state.infoMessage != null) {
+        GlassBanner(
+            message = state.infoMessage.asString(),
+            tone = GlassBannerTone.Success,
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 
@@ -763,7 +768,9 @@ private fun HoldToTalkMicButton(
                         val event = awaitPointerEvent()
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
                         if (!change.pressed) {
-                            released = true
+                            // A gesture the system cancels also ends as "not pressed", already consumed. Nobody let go,
+                            // so it must not send what was heard.
+                            released = !change.isConsumed
                             break
                         }
                         change.consume()
@@ -798,7 +805,7 @@ private fun ComposerField(value: String, onValueChange: (String) -> Unit, modifi
     val scheme = MaterialTheme.colorScheme
     val label = stringResource(R.string.chat_input_label)
     val placeholder = stringResource(R.string.chat_input_placeholder)
-    BasicTextField(
+    SyncedBasicTextField(
         value = value,
         onValueChange = onValueChange,
         maxLines = 4,
@@ -807,12 +814,12 @@ private fun ComposerField(value: String, onValueChange: (String) -> Unit, modifi
         modifier = modifier
             .heightIn(min = GlassTokens.MinTouchTarget)
             .semantics { contentDescription = label },
-        decorationBox = { inner ->
+        decorationBox = { text, inner ->
             Box(
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
-                if (value.isEmpty()) {
+                if (text.isEmpty()) {
                     // One line: a hint that wraps makes the empty field look taller than what it holds. The full
                     // text stays available to TalkBack through the field label.
                     Text(

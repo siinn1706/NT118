@@ -133,7 +133,10 @@ data class AdherenceDto(
     @SerialName("snoozed_pending") val snoozedPending: Int = 0,
     val pending: Int = 0,
     val percent: Int = 0,
-)
+) {
+    /** Null while no dose has come due yet: the server then sends 0, which would read as "missed everything". */
+    val percentIfDue: Int? get() = percent.takeIf { scheduled > 0 }
+}
 
 @Serializable
 data class ReminderOccurrenceDto(

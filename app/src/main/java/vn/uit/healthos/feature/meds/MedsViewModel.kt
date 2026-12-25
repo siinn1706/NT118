@@ -399,6 +399,7 @@ class MedsViewModel @Inject constructor(
                                 form = parsed.form,
                                 instructions = parsed.instructions.ifBlank { s.form.instructions },
                                 doseTimes = parsed.doseTimes.ifEmpty { s.form.doseTimes },
+                                refillSupplyText = parsed.supplyUnits?.toString() ?: s.form.refillSupplyText,
                             ),
                             showScanSheet = false,
                             scanningLabel = false,

@@ -222,6 +222,23 @@ class AuthViewModelTest {
     }
 
     @Test
+    fun malformedUsernameIsCalledInvalidInsteadOfTaken() = runTest {
+        val viewModel = AuthViewModel(FakeAuthRepository())
+
+        for (name in listOf("1abc", "nam nguyen", "nguyễn", "a".repeat(31))) {
+            viewModel.onUsernameChange(name)
+            advanceUntilIdle()
+            assertEquals(name, "INVALID_USERNAME", viewModel.state.value.fieldErrors["username"])
+            assertNull(name, viewModel.state.value.usernameAvailable)
+        }
+
+        viewModel.onUsernameChange("Nam_123")
+        advanceUntilIdle()
+        assertNull(viewModel.state.value.fieldErrors["username"])
+        assertEquals(true, viewModel.state.value.usernameAvailable)
+    }
+
+    @Test
     fun backendFieldErrorsMapToActiveScreenKeys() = runTest {
         val signUpRepo = FakeAuthRepository(
             requestSignupOtpResult = ApiResult.Failure(

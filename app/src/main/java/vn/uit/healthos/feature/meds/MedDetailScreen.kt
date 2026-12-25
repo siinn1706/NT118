@@ -169,14 +169,38 @@ fun MedDetailScreen(
                     style = MaterialTheme.typography.labelLarge.tabular(),
                     color = MaterialTheme.colorScheme.primary,
                 )
+                plan.refillSupplyUnits?.let { units ->
+                    val runsOutOn = supplyRunsOutLabel(plan.nextRefillEstimatedAt)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = if (runsOutOn != null) {
+                            stringResource(R.string.meds_supply_with_date, units, runsOutOn)
+                        } else {
+                            stringResource(R.string.meds_supply, units)
+                        },
+                        style = MaterialTheme.typography.bodyMedium.tabular(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
 
             state.selectedAdherence?.let { adh ->
                 SectionHeader(title = stringResource(R.string.meds_adherence_section, adh.periodDays))
+                val adherencePercent = adh.percentIfDue
+                if (adherencePercent == null) {
+                    BentoCard(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = stringResource(R.string.meds_adherence_none_due),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    return@let
+                }
                 val adherenceDescription = stringResource(
                     R.string.meds_adherence_chart_cd,
                     adh.periodDays,
-                    adh.percent,
+                    adherencePercent,
                     adh.taken,
                     adh.skipped,
                     adh.missed,
@@ -188,9 +212,9 @@ fun MedDetailScreen(
                         .semantics(mergeDescendants = true) { contentDescription = adherenceDescription },
                 ) {
                     Text(
-                        text = "${adh.percent}%",
+                        text = "$adherencePercent%",
                         style = MaterialTheme.typography.displaySmall.tabular(),
-                        color = if (adh.percent >= 80) LocalVitalColors.current.good else LocalVitalColors.current.watch,
+                        color = if (adherencePercent >= 80) LocalVitalColors.current.good else LocalVitalColors.current.watch,
                     )
                     Text(
                         text = stringResource(R.string.meds_adherence_counts, adh.taken, adh.scheduled),

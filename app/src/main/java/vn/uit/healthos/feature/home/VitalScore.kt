@@ -10,7 +10,8 @@ import kotlin.math.abs
  * Computes a 0..1 health score for the Vital Orb from weighted daily progress:
  * - Steps progress (weight 0.35): steps / stepGoal, capped at 1.0
  * - Hydration progress (weight 0.25): hydrationMl / hydrationTargetMl, capped at 1.0
- * - Calories adherence (weight 0.25): 1.0 within ±10% of TDEE, tapering smoothly down to 0 at ±60%
+ * - Calories adherence (weight 0.25): 1.0 within ±10% of TDEE, tapering smoothly down to 0 at ±60%. While the day is
+ *   still below target this can only raise the score, so logging breakfast is never punished; going over counts fully.
  * - Resting heart rate (weight 0.15): 1.0 in 50..85 bpm, tapering down outside that range
  *
  * Missing signals are omitted and the remaining weights re-normalized so partial data still yields a fair score.
@@ -42,16 +43,6 @@ object VitalScore {
             totalWeight += 0.25
         }
 
-        if (caloriesConsumed != null && caloriesConsumed > 0 && calorieTarget != null && calorieTarget > 0) {
-            val relDiff = abs(caloriesConsumed - calorieTarget) / calorieTarget.toDouble()
-            val c = when {
-                relDiff <= 0.10 -> 1.0
-                relDiff >= 0.60 -> 0.0
-                else -> 1.0 - (relDiff - 0.10) / 0.50
-            }
-            weightedSum += c * 0.25
-            totalWeight += 0.25
-        }
 
         if (restingHeartRateBpm != null && restingHeartRateBpm > 0) {
             val hr = when {
@@ -61,6 +52,20 @@ object VitalScore {
             }
             weightedSum += hr * 0.15
             totalWeight += 0.15
+        }
+
+        if (caloriesConsumed != null && caloriesConsumed > 0 && calorieTarget != null && calorieTarget > 0) {
+            val relDiff = abs(caloriesConsumed - calorieTarget) / calorieTarget.toDouble()
+            val c = when {
+                relDiff <= 0.10 -> 1.0
+                relDiff >= 0.60 -> 0.0
+                else -> 1.0 - (relDiff - 0.10) / 0.50
+            }
+            val overTarget = caloriesConsumed > calorieTarget
+            if (overTarget || totalWeight <= 0.0 || c >= weightedSum / totalWeight) {
+                weightedSum += c * 0.25
+                totalWeight += 0.25
+            }
         }
 
         if (totalWeight <= 0.0) return null

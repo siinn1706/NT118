@@ -538,3 +538,72 @@ async def test_sos_deliver_retries_only_pre_data_and_replay_stays_200(client, au
     replay = await client.post("/v1/emergency/sos", json=sos_body("evt-retry-smtp-1"))
     assert replay.status_code == 200
     assert replay.json()["data"]["delivery"] == "queued"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("failing", "state", "counts"),
+    [
+        ({}, "sent", (2, 0, 0)),
+        ({"me@example.com": "pre", "chi@example.com": "pre"}, "failed", (0, 2, 0)),
+        ({"chi@example.com": "pre"}, "unconfirmed", (1, 1, 0)),
+        ({"me@example.com": "post", "chi@example.com": "post"}, "unconfirmed", (0, 0, 2)),
+    ],
+)
+async def test_sos_delivery_report_tells_what_really_happened(
+    client, audits, monkeypatch, failing, state, counts
+):
+    def fake_send_email(to_email, *_args, **_kwargs):
+        if failing.get(to_email) == "pre":
+            raise sos_svc.email_client.SmtpPreDataError("SMTPAuthenticationError")
+        if failing.get(to_email) == "post":
+            raise sos_svc.email_client.SmtpPostDataError("disconnect after DATA")
+
+    monkeypatch.setattr(sos_svc.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(sos_svc.email_client, "send_email", fake_send_email)
+
+    accepted = await client.post("/v1/emergency/sos", json=sos_body("evt-report-0001"))
+    assert accepted.json()["data"]["delivery"] == "queued"
+    res = await client.get("/v1/emergency/sos/evt-report-0001")
+
+    assert res.status_code == 200
+    sent_count, failed_count, maybe_count = counts
+    assert res.json()["data"] == {
+        "state": state,
+        "sent": sent_count,
+        "failed": failed_count,
+        "maybe_sent": maybe_count,
+    }
+
+
+@pytest.mark.asyncio
+async def test_sos_delivery_report_is_pending_until_the_emails_are_done(client, monkeypatch):
+    async def still_sending(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr(sos_svc, "deliver_and_report", still_sending)
+    await client.post("/v1/emergency/sos", json=sos_body("evt-report-0002"))
+
+    res = await client.get("/v1/emergency/sos/evt-report-0002")
+
+    assert res.json()["data"]["state"] == "pending"
+
+
+@pytest.mark.asyncio
+async def test_sos_delivery_report_without_email_contacts_is_skipped(client, profile):
+    profile.emergency_contacts = None
+    await client.post("/v1/emergency/sos", json=sos_body("evt-report-0003"))
+
+    res = await client.get("/v1/emergency/sos/evt-report-0003")
+
+    assert res.json()["data"]["state"] == "skipped"
+
+
+@pytest.mark.asyncio
+async def test_sos_delivery_report_belongs_to_the_caller(client, me):
+    await client.post("/v1/emergency/sos", json=sos_body("evt-report-0004"))
+    me.id = uuid.uuid4()
+
+    res = await client.get("/v1/emergency/sos/evt-report-0004")
+
+    assert res.status_code == 404

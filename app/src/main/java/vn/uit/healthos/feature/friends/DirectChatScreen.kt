@@ -19,7 +19,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
@@ -59,6 +58,7 @@ import vn.uit.healthos.core.designsystem.component.GlassBanner
 import vn.uit.healthos.core.designsystem.component.GlassBannerTone
 import vn.uit.healthos.core.designsystem.component.GlassSpinner
 import vn.uit.healthos.core.designsystem.component.PlainButton
+import vn.uit.healthos.core.designsystem.component.SyncedBasicTextField
 import vn.uit.healthos.core.designsystem.glass.GlassStyle
 import vn.uit.healthos.core.designsystem.glass.GlassTokens
 import vn.uit.healthos.core.designsystem.glass.LocalBottomChromeInset
@@ -276,7 +276,7 @@ private fun Composer(input: String, peerName: String, onInputChange: (String) ->
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            BasicTextField(
+            SyncedBasicTextField(
                 value = input,
                 onValueChange = onInputChange,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = scheme.onSurface),
@@ -290,14 +290,14 @@ private fun Composer(input: String, peerName: String, onInputChange: (String) ->
                     .weight(1f)
                     .heightIn(min = GlassTokens.MinTouchTarget)
                     .semantics { contentDescription = fieldLabel },
-                decorationBox = { inner ->
+                decorationBox = { text, inner ->
                     Box(
                         modifier = Modifier
                             .glassInset(RoundedCornerShape(22.dp))
                             .padding(horizontal = 16.dp, vertical = 12.dp),
                         contentAlignment = Alignment.CenterStart,
                     ) {
-                        if (input.isEmpty()) {
+                        if (text.isEmpty()) {
                             // One line: a wrapping hint makes the empty field look taller than what it holds.
                             Text(
                                 text = stringResource(R.string.dm_input_placeholder, peerName),
