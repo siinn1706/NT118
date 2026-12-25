@@ -50,6 +50,7 @@ async def _create_admin_user() -> tuple[uuid.UUID, str]:
 
 async def _cleanup(uid: uuid.UUID) -> None:
     async with AsyncSessionLocal() as db:
+        await db.execute(delete(UserRole).where(UserRole.user_id == uid))
         await db.execute(delete(User).where(User.id == uid))
         await db.commit()
     await engine.dispose()

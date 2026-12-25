@@ -13,6 +13,8 @@ export default defineConfig({
     exclude: ['e2e/**', 'node_modules/**', 'dist/**', 'scripts/**'],
     testTimeout: 20000,
     pool: 'forks',
+    // next-intl imports next/navigation without the extension Node's ESM loader requires.
+    server: { deps: { inline: ['next-intl'] } },
     maxWorkers: 4,
   },
   resolve: {

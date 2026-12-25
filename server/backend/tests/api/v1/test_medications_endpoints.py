@@ -474,6 +474,10 @@ async def test_history_rejects_invalid_window(authed_client):
 
 @pytest.mark.asyncio
 async def test_history_returns_plan_owned_dose_rows(persisted_user):
+    # Doses are only created from today on, so the window follows the clock.
+    now = datetime.datetime.now(datetime.timezone.utc)
+    range_from = now - datetime.timedelta(days=1)
+    range_to = now + datetime.timedelta(days=3)
     fake = _FakeRedis()
     app.dependency_overrides[get_redis] = lambda: fake
 
@@ -491,15 +495,15 @@ async def test_history_returns_plan_owned_dose_rows(persisted_user):
                     "strength": "500 mg",
                     "dose_times": ["08:00"],
                     "repeat": "daily",
-                    "start_date": "2026-05-30",
+                    "start_date": now.date().isoformat(),
                     "tzid": "Asia/Ho_Chi_Minh",
                 },
             )
             history_res = await client.get(
                 "/v1/medications/history",
                 params={
-                    "from": "2026-05-29T00:00:00+00:00",
-                    "to": "2026-06-02T00:00:00+00:00",
+                    "from": range_from.isoformat(),
+                    "to": range_to.isoformat(),
                 },
             )
     finally:
@@ -517,8 +521,7 @@ async def test_history_returns_plan_owned_dose_rows(persisted_user):
     scheduled_at = datetime.datetime.fromisoformat(
         row["scheduled_at"].replace("Z", "+00:00")
     )
-    assert datetime.datetime(2026, 5, 29, tzinfo=datetime.timezone.utc) <= scheduled_at
-    assert scheduled_at < datetime.datetime(2026, 6, 2, tzinfo=datetime.timezone.utc)
+    assert range_from <= scheduled_at < range_to
 
 
 @pytest.mark.asyncio

@@ -102,8 +102,13 @@ async def test_default_seed_updates_conflicting_default_code_to_canonical_values
 
     await subscription_service.seed_default_subscription_plans(db, commit=False)
     await db.commit()
+    # The upsert bypasses the session, which would otherwise return the object it already holds.
     updated = (
-        await db.execute(select(SubscriptionPlan).where(SubscriptionPlan.code == "free"))
+        await db.execute(
+            select(SubscriptionPlan)
+            .where(SubscriptionPlan.code == "free")
+            .execution_options(populate_existing=True)
+        )
     ).scalar_one()
 
     assert updated.name_vi == "Miễn phí"
@@ -171,7 +176,7 @@ async def test_legacy_user_without_subscription_resolves_to_virtual_free_without
 async def test_new_oauth_user_gets_real_free_subscription(pg_db):
     db, user_ids, _plan_codes = pg_db
     await subscription_service.seed_default_subscription_plans(db, commit=False)
-    email = f"oauth-sub-{uuid.uuid4().hex[:8]}@test.local"
+    email = f"oauth-sub-{uuid.uuid4().hex[:8]}@example.com"
 
     user = await auth_service.get_or_create_user_from_oauth(
         OAuthProfile(

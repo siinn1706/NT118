@@ -62,6 +62,7 @@ export const PUBLIC_PATHS = [
   "/",
   "/about",
   "/articles",
+  "/articles/[articleId]",
   "/dev/kitchensink",
   "/e/[token]",
   "/forgot-password",
