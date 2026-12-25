@@ -51,7 +51,6 @@ from app.schemas.visit_briefs import (
 from app.services.audit import audit
 from app.services.question_bank import list_canonical, template_to_question_item
 from app.services.triage_engine import (
-    DISCLAIMER_VERSION,
     SymptomInput,
     TriageInput,
     TriageOutput,
@@ -64,7 +63,7 @@ from app.services.triage_rules import TriageBucketEnum
 MAX_SYMPTOMS_PER_BRIEF = 5
 MAX_QUESTIONS_PER_SET = 10
 
-# Stretch P6 — auto-create a "Bring your brief" reminder this many hours
+# Auto-create a "Bring your brief" reminder this many hours
 # before the appointment when a brief is attached. Set to 0 to disable
 # (tests use this; production keeps the default).
 PRE_VISIT_REMINDER_LEAD_HOURS = 24
@@ -326,7 +325,7 @@ async def create_brief(
     body: VisitBriefCreateBody,
     request: Optional[Request] = None,
 ) -> VisitBrief:
-    # Review fix T1 — clone-from-source flow. Load the source brief first
+    # Clone-from-source flow. Load the source brief first
     # (must be owned by the same user) so we can pull visit_type/title from
     # it if the body omits them, copy its symptoms + question_set, and bump
     # `revision`. The source brief is untouched.
@@ -450,7 +449,7 @@ async def archive_brief(
         return brief
     brief.status = VisitBriefStatusEnum.ARCHIVED.value
     brief.archived_at = datetime.datetime.now(datetime.timezone.utc)
-    # Stretch P6 — clean up any auto-created reminders so the user doesn't
+    # Clean up any auto-created reminders so the user doesn't
     # get pinged about a brief they archived.
     for link in brief.appointment_links:
         if link.is_active:
@@ -627,7 +626,7 @@ async def recompute_triage(
     request: Optional[Request] = None,
 ) -> TriageOutcome:
     brief = await _load_owned_brief(db, user_id=user_id, brief_id=brief_id)
-    # Review fix L3: refuse to recompute on archived briefs. The triage_outcomes
+    # Refuse to recompute on archived briefs. The triage_outcomes
     # table is append-only and a script could otherwise spam rows for an
     # archived brief that no FE surface even renders.
     if brief.status == VisitBriefStatusEnum.ARCHIVED.value:
@@ -725,7 +724,7 @@ async def attach_to_appointment(
                 db, appointment_id=appt.id, keep_link_id=existing.id
             )
             await db.flush()
-        # Stretch P6 — even on reactivation, ensure the auto-reminder is in
+        # Even on reactivation, ensure the auto-reminder is in
         # place (it might have been cleaned up while the link was inactive).
         await _ensure_pre_visit_reminder(db, user_id=user_id, brief=brief, appt=appt)
         return existing
@@ -741,7 +740,7 @@ async def attach_to_appointment(
     db.add(link)
     await db.flush()
 
-    # Stretch P6 — auto-create the "Bring your brief" reminder. Best-effort:
+    # Auto-create the "Bring your brief" reminder. Best-effort:
     # if the lead-time math fails (e.g. appointment in the past) we silently
     # skip rather than failing the whole attach.
     await _ensure_pre_visit_reminder(db, user_id=user_id, brief=brief, appt=appt)
@@ -749,7 +748,7 @@ async def attach_to_appointment(
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Stretch P6 — auto-create + clean up the "Bring your brief" reminder
+# Auto-create + clean up the "Bring your brief" reminder
 # ─────────────────────────────────────────────────────────────────────────────
 
 
@@ -798,7 +797,7 @@ async def _ensure_pre_visit_reminder(
     if appt.doctor_name:
         title = f"Bring your visit brief — {appt.doctor_name}"
 
-    # Review fix M7: explicitly write the reminder in UTC so the existing
+    # Explicitly write the reminder in UTC so the existing
     # reminder beat (which interprets `time_of_day` against the row's `tzid`)
     # fires at the absolute moment we computed. Previously the row defaulted
     # to `tzid="Asia/Ho_Chi_Minh"` while `time_of_day` was UTC time-of-day,
@@ -895,7 +894,7 @@ async def detach_link(
     if link.is_active:
         link.is_active = False
         link.detached_at = datetime.datetime.now(datetime.timezone.utc)
-        # Stretch P6 — clean up the auto-created reminder so the user
+        # Clean up the auto-created reminder so the user
         # doesn't receive a "bring your brief" nudge for a detached pairing.
         await _deactivate_pre_visit_reminder(
             db,

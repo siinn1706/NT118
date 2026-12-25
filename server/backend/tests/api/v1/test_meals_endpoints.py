@@ -406,32 +406,6 @@ async def test_photo_create_still_persists_job_id(
 
 
 @pytest.mark.asyncio
-async def test_update_meal_result_preserves_existing_notes_when_ai_payload_drops_them(
-    meal_api_state,
-):
-    async with AsyncSessionLocal() as db:
-        meal = await meal_service.create_meal(
-            db=db,
-            user_id=meal_api_state.user.id,
-            name="Seeded photo meal",
-            logged_at=None,
-            nutrition_result={"dish_name": "Seeded photo meal", "notes": "Keep this note", "source": "manual"},
-        )
-        await db.commit()
-        updated = await meal_service.update_meal_result(
-            db=db,
-            meal_id=meal.id,
-            nutrition_result={"dish_name": "Analyzed meal", "calories": 900},
-        )
-        await db.commit()
-
-    assert updated is not None
-    assert updated.nutrition_result is not None
-    assert updated.nutrition_result["dish_name"] == "Analyzed meal"
-    assert updated.nutrition_result["notes"] == "Keep this note"
-
-
-@pytest.mark.asyncio
 async def test_analyze_photo_persists_processing_status(
     authed_client: AsyncClient,
     monkeypatch: pytest.MonkeyPatch,

@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import datetime
 import logging
-from typing import Iterable, Optional
+from typing import Optional
 
 try:
     from zoneinfo import ZoneInfo

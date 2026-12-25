@@ -37,7 +37,7 @@ async def log_security_event(
             so the audit row is durable even if the caller crashes
             afterward. Pass False from endpoints that own a multi-step
             transaction (e.g. the HC ingest path) and want to issue a
-            single commit at the end — see code-review §M4.
+            single commit at the end.
 
     Returns:
         Created AuditLog entry

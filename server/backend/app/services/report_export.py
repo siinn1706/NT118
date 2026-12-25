@@ -1,4 +1,4 @@
-"""B7 P10 — Report PDF export service.
+"""Report PDF export service.
 
 Tracks PDF report jobs. The rendered blob is streamed to clients through the
 authenticated `/reports/export-pdf/{id}/file` route; object-storage URLs are
@@ -6,7 +6,6 @@ never handed out because storage is only reachable inside the deployment.
 """
 from __future__ import annotations
 
-import logging
 import uuid
 from typing import Optional
 
@@ -14,8 +13,6 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.core import ReportExportRequest
-
-logger = logging.getLogger(__name__)
 
 
 async def request_report_export(

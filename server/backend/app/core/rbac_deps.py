@@ -1,8 +1,6 @@
 """FastAPI dependencies for RBAC: require_role, require_permission, is_admin_user."""
 from __future__ import annotations
 
-import uuid
-
 from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -11,20 +9,6 @@ from app.core.security import get_current_user
 from app.exceptions import ForbiddenException
 from app.models.core import User
 from app.services import rbac as rbac_service
-
-
-async def get_current_user_roles(
-    user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-) -> list[str]:
-    return await rbac_service.list_user_roles(db, user.id)
-
-
-async def get_current_user_permissions(
-    user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-) -> set[str]:
-    return await rbac_service.list_user_permissions(db, user.id)
 
 
 def require_role(code: str):

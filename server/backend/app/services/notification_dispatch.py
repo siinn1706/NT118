@@ -259,13 +259,11 @@ def _dispatch_email(notification: NormalizedNotification) -> ChannelResult:
     channel = "email"
     try:
         from app.adapters import email_client
-        from app.core.config import settings
 
         if not notification.recipient_email:
             return ChannelResult(channel=channel, status="skipped", reason="missing_recipient_email")
 
-        smtp_ready = bool(settings.smtp_host and settings.smtp_user and settings.smtp_password)
-        if not smtp_ready:
+        if not email_client.is_smtp_configured():
             return ChannelResult(channel=channel, status="skipped", reason="smtp_not_configured")
 
         email_client.send_email(

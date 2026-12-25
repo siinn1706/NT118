@@ -1,4 +1,4 @@
-"""B7 P3 — OAuth linked-accounts service.
+"""OAuth linked-accounts service.
 
 Distinct from sign-in (handled by `services/auth.get_or_create_user_from_oauth`).
 This service powers the **authenticated** "Settings → Linked Accounts" flow:

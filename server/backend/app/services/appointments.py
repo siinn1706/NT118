@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import datetime
 import uuid
-from typing import Iterable
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -18,7 +17,7 @@ from app.schemas.appointments import (
 )
 
 
-# B7 — explicit transition table.
+# Explicit transition table.
 # Keys are the *current* status; values are the set of valid next states.
 # `RESCHEDULED` and `CANCELLED` are terminal here (rescheduling spawns a new
 # appointment row in the create flow; the old one stays as `RESCHEDULED`).
@@ -59,10 +58,6 @@ def is_valid_transition(current: AppointmentStatusEnum, target: AppointmentStatu
     return target in _TRANSITIONS.get(current, frozenset())
 
 
-def valid_next_statuses(current: AppointmentStatusEnum) -> Iterable[AppointmentStatusEnum]:
-    return _TRANSITIONS.get(current, frozenset())
-
-
 def _resolved_status(
     status: AppointmentStatusEnum,
     appointment_date: datetime.datetime,
@@ -71,9 +66,9 @@ def _resolved_status(
 
     Explicit terminal/in-progress states are preserved as-is. The coarse
     BOOKED / SCHEDULED / UPCOMING bucket gets the time-based downgrade to
-    COMPLETED for past dates — restores the pre-B7 behavior so the FE's
-    "upcoming" filter doesn't show appointments whose date already elapsed
-    (B7 review P3-2). New code that wants the literal persisted value
+    COMPLETED for past dates so the FE's
+    "upcoming" filter doesn't show appointments whose date already elapsed.
+    New code that wants the literal persisted value
     (e.g., the audit log) should read `Appointment.status` directly.
     """
     if status in (
@@ -86,7 +81,7 @@ def _resolved_status(
         return status
     now = datetime.datetime.now(datetime.timezone.utc)
     if appointment_date < now:
-        # B7 review P3-2 — past-due BOOKED / SCHEDULED / UPCOMING all roll
+        # Past-due BOOKED / SCHEDULED / UPCOMING all roll
         # forward to COMPLETED for display. The DB row keeps its literal
         # value; this is purely a derived view for the FE.
         return AppointmentStatusEnum.COMPLETED

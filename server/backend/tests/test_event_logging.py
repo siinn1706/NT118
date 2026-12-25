@@ -1,4 +1,4 @@
-"""Tests for Phase 3: event_logging helpers."""
+"""Tests for the event_logging helpers."""
 from __future__ import annotations
 
 import json

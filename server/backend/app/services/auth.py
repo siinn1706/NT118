@@ -19,7 +19,6 @@ from app.services.account_status import is_active_ban
 
 # ─── Constants ─────────────────────────────────────────────────────────────────
 MAX_FAILED_ATTEMPTS = 5
-LOCKOUT_DURATION_MINUTES = 15
 ESCALATING_LOCKOUT = [15, 30, 60, 120]  # minutes for consecutive lockouts
 
 
@@ -158,7 +157,7 @@ class UserPendingDeletion(Exception):
 
     The endpoint catches this and returns 403 with `ACCOUNT_PENDING_DELETION`
     so the BFF can route the user to a "restore your account" prompt instead
-    of minting a JWT they can't use anyway (see B7 review P0-3).
+    of minting a JWT they can't use anyway.
     """
 
     def __init__(self, user_id: uuid.UUID, purge_at):
@@ -216,7 +215,7 @@ async def get_or_create_user_from_oauth(
         )
         user = result.scalar_one_or_none()
 
-    # B7 review P0-3 — soft-deleted users must NOT receive a fresh JWT via
+    # Soft-deleted users must NOT receive a fresh JWT via
     # OAuth re-sign-in during their grace period. Surface a typed exception so
     # the endpoint can route the user to a "restore your account" prompt.
     if user is not None and user.deleted_at is not None:

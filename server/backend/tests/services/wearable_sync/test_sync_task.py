@@ -9,7 +9,7 @@ we cover the two helpers whose logic is meaningful in isolation:
     leaves the existing one untouched (Google often omits it).
 
   * ``_mark_error`` — proves the device row gets the right error code
-    without touching tokens (matches the M2 fix pattern in health_sync).
+    without touching tokens (matches the failure path in health_sync).
 
 We patch the Fernet helper to a passthrough so these tests don't need
 ``FERNET_KEY`` configured at import time.
@@ -158,7 +158,7 @@ async def test_refresh_missing_access_token_raises(
 @pytest.mark.asyncio
 async def test_mark_error_sets_status_without_touching_tokens():
     """The error fields should change; the token ciphertext should not.
-    Mirrors the M2 fix in health_sync — a transient failure must never
+    Mirrors the failure path in health_sync — a transient failure must never
     cost us a working token."""
     device = _FakeDevice()
     original_access = device.access_token_encrypted

@@ -113,7 +113,7 @@ class WearableProviderEnum(str, Enum):
 class AppointmentStatusEnum(str, Enum):
     """Appointment lifecycle states.
 
-    State machine (B7):
+    State machine:
         booked → scheduled → upcoming → in_progress → completed
         any   → cancelled  (terminal, except via rescheduled flow)
         any   → rescheduled (creates a new booked row, marks current as rescheduled)
@@ -162,15 +162,6 @@ class MedicationPlanStatusEnum(str, Enum):
     PAUSED = "paused"
     COMPLETED = "completed"
     CANCELLED = "cancelled"
-
-
-class MedicationFormEnum(str, Enum):
-    TABLET = "tablet"
-    CAPSULE = "capsule"
-    LIQUID = "liquid"
-    INJECTION = "injection"
-    DROPS = "drops"
-    OTHER = "other"
 
 
 class OnboardingStatusEnum(str, Enum):
@@ -257,7 +248,7 @@ class User(Base):
         server_default=text("false"),
     )
 
-    # B7 P9 — Soft delete with grace period.
+    # Soft delete with grace period.
     # `deleted_at` flips during the user-initiated DELETE flow; `purge_at`
     # is set 30d in the future. The daily Celery beat hard-purges users
     # whose `purge_at <= now()` and anonymizes their audit trail.
@@ -273,7 +264,7 @@ class User(Base):
     )
     deletion_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
 
-    # B7 P0 (post-review) — explicit "this user has set a real password" flag.
+    # Explicit "this user has set a real password" flag.
     # Replaces the broken `_looks_like_oauth_placeholder` heuristic. Set:
     #   * True on email/password registration, password reset, password change.
     #   * False on OAuth-only provisioning (where `hashed_password` is just
@@ -286,7 +277,7 @@ class User(Base):
         server_default=text("true"),
     )
 
-    # B7 P1-5 (post-review) — global per-user JWT cutoff. Any token with
+    # Global per-user JWT cutoff. Any token with
     # `iat < tokens_invalidated_at` is rejected by `get_current_user`.
     # Used by deletion + force-logout flows to truly "revoke all sessions"
     # rather than only blacklisting the caller's current JWT.
@@ -943,7 +934,7 @@ class PrescriptionAsset(Base):
         nullable=False,
         index=True,
     )
-    # B7 review P1-6 — column is nullable (FK uses SET NULL on cascade), so
+    # Column is nullable (FK uses SET NULL on cascade), so
     # the mapped type must match. Otherwise mypy/Pyright flag the mismatch
     # and runtime callers see `str(asset.uploaded_by) == "None"` after a purge.
     uploaded_by: Mapped[uuid.UUID | None] = mapped_column(
@@ -1016,7 +1007,7 @@ class ReminderOccurrenceStatusEnum(str, Enum):
 
     pending → fired → done | skipped | snoozed
     pending → missed (catch-up sweep when an occurrence wasn't fired in time)
-    pending|snoozed → cancelled (medication paused / archived; review M5 — kept
+    pending|snoozed → cancelled (medication paused / archived — kept
         separate from `skipped` so adherence math doesn't penalize the user
         for *system*-cancelled doses they never opted to skip).
 
@@ -1038,7 +1029,7 @@ class ReminderOccurrenceStatusEnum(str, Enum):
 class Reminder(Base):
     """Reminder schedule (the rule).
 
-    B7: kept additive. Old `remind_time` (string "HH:MM") and `done` (bool)
+    Kept additive. Old `remind_time` (string "HH:MM") and `done` (bool)
     columns survive for backwards compatibility — `done` is now only used as a
     "did the user globally archive this rule" flag; per-occurrence state lives
     in `reminder_occurrences`.
@@ -1083,7 +1074,7 @@ class Reminder(Base):
         nullable=False,
         server_default=text("false"),
     )
-    # ── B7 P5 schedule fields ─────────────────────────────────────────────
+    # ── Schedule fields ─────────────────────────────────────────────
     tzid: Mapped[str] = mapped_column(
         String(64),
         nullable=False,
@@ -1278,7 +1269,7 @@ class MedicationPlan(Base):
         nullable=True,
         index=True,
     )
-    # Refill-alert crossing-detection (review H6). Stores the lowest threshold
+    # Refill-alert crossing-detection. Stores the lowest threshold
     # we've already notified the user about *for the current supply cycle*.
     # Reset to NULL on `log_refill`. The daily beat fires whenever
     # `days_remaining <= ALERT_THRESHOLDS[i]` AND
@@ -1335,7 +1326,7 @@ class MessageContentTypeEnum(str, Enum):
 
 
 class MessageStatusEnum(str, Enum):
-    """B7 P6 — message lifecycle, used primarily for AI streaming.
+    """Message lifecycle, used primarily for AI streaming.
 
     Non-AI direct/group messages get persisted as `completed` immediately.
     """
@@ -1513,7 +1504,7 @@ class Message(Base):
         nullable=False,
         server_default=text("false"),
     )
-    # B7 P6 — lifecycle for AI streaming. Non-streaming sends are `completed`.
+    # Lifecycle for AI streaming. Non-streaming sends are `completed`.
     status: Mapped[str] = mapped_column(
         String(16),
         nullable=False,
@@ -1710,13 +1701,8 @@ class UserPreference(Base):
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# B7 P3 — OAuth linked accounts
+# OAuth linked accounts
 # ─────────────────────────────────────────────────────────────────────────────
-
-
-class OAuthProviderEnum(str, Enum):
-    GOOGLE = "google"
-    GITHUB = "github"
 
 
 class OAuthAccount(Base):
@@ -1767,24 +1753,8 @@ class OAuthAccount(Base):
     user: Mapped["User"] = relationship(foreign_keys=[user_id])
 
 
-# ─────────────────────────────────────────────────────────────────────────────
-# B7 P2 — Ingredient catalog (replaces the FE-only static dataset)
-# ─────────────────────────────────────────────────────────────────────────────
-
-
-class IngredientCategoryEnum(str, Enum):
-    GRAIN = "grain"
-    MEAT = "meat"
-    SEAFOOD = "seafood"
-    VEGETABLE = "vegetable"
-    FRUIT = "fruit"
-    DAIRY = "dairy"
-    OIL_SAUCE = "oil_sauce"
-    OTHER = "other"
-
-
 class DataExportStatusEnum(str, Enum):
-    """B7 P8 — lifecycle of a user data-export job."""
+    """Lifecycle of a user data-export job."""
 
     PENDING = "pending"
     RUNNING = "running"
@@ -1841,7 +1811,7 @@ class DataExportRequest(Base):
 
 
 class ReportExportRequest(Base):
-    """B7 P10 — one row per PDF report export job.
+    """One row per PDF report export job.
 
     Distinct from `data_export_requests` because the parameters and ownership
     semantics differ: a report export is a *snapshot* of a chosen window

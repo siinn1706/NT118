@@ -1,7 +1,6 @@
 """Shared fixtures for contract tests."""
 from __future__ import annotations
 
-import os
 import sys
 
 import pytest
@@ -27,9 +26,6 @@ def live_schema() -> dict:
     """Generate live OpenAPI schema by calling app.openapi() directly (no DB)."""
     if str(_BACKEND_ROOT) not in sys.path:
         sys.path.insert(0, str(_BACKEND_ROOT))
-
-    # Guard against accidental lifespan / DB connection.
-    os.environ.setdefault("OPENAPI_DUMP_NO_DB", "1")
 
     from scripts.dump_openapi import build_schema  # noqa: WPS433
     return build_schema()

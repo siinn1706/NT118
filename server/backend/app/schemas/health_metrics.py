@@ -2,27 +2,12 @@ from __future__ import annotations
 
 import datetime
 import uuid
-from enum import Enum
 from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.models.core import MetricTypeEnum, WearableSourceEnum
 from app.schemas.common import DataResponse, PaginatedResponse
-
-
-# ── Enums ────────────────────────────────────────────────────────
-
-class AggregationPeriod(str, Enum):
-    DAILY = "daily"
-    WEEKLY = "weekly"
-    MONTHLY = "monthly"
-
-
-class ComparisonPeriod(str, Enum):
-    D7 = "7d"
-    D30 = "30d"
-    D90 = "90d"
 
 
 # ── Request Schemas ───────────────────────────────────────────────

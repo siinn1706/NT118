@@ -676,12 +676,12 @@ def test_public_emergency_card_dto_has_no_email_or_dob_field():
     )
 
 
-# ─── Phase 3 review-fix tests ────────────────────────────────────────────────
+# ─── Public card and token hardening ────────────────────────────────────────────────
 
 
 # Lightweight mock async session for the mint_token unit tests. The real
 # DB-backed integration test that exercises SELECT … FOR UPDATE concurrency
-# (T-01) lives outside this file because it needs a real Postgres; the
+# lives outside this file because it needs a real Postgres; the
 # coverage here verifies the in-process invariants.
 
 
@@ -733,13 +733,13 @@ def _stub_user():
     return user
 
 
-# ── T-04 — render-failure-no-orphan: prepare_token_secret runs in pure ──
+# ── Render-failure-no-orphan: prepare_token_secret runs in pure ──
 # memory, the endpoint can render BEFORE calling mint_token. If render
 # raises, mint_token is never called and no row is added.
 
 
 def test_prepare_token_secret_is_pure_in_memory():
-    """T-04 — token preparation must produce hash + share URL with no DB
+    """Token preparation must produce hash + share URL with no DB
     side effects so the endpoint can validate render success first.
     """
     plaintext, digest, share_url = prepare_token_secret()
@@ -758,7 +758,7 @@ def test_prepare_token_secret_each_call_is_unique():
     assert a != b
 
 
-# ── T-01 — mint cap enforcement (in-process) ──
+# ── Mint cap enforcement (in-process) ──
 # Real concurrent FOR UPDATE coverage requires a Postgres integration test
 # (the SQLite/in-memory async DB doesn't honor row locks). Here we cover
 # the cap-comparison branch.
@@ -766,7 +766,7 @@ def test_prepare_token_secret_each_call_is_unique():
 
 @pytest.mark.asyncio
 async def test_mint_token_refuses_at_cap():
-    """T-01 — mint_token raises TooManyActiveTokens when the active count
+    """mint_token raises TooManyActiveTokens when the active count
     is already at the limit, even without concurrent contention.
     """
     user = _stub_user()
@@ -874,11 +874,11 @@ async def test_mint_token_accepts_low_completeness_with_ack():
     assert row.token_hash == digest
 
 
-# ── T-02 — sanity-cap threshold-crossing arithmetic ──
+# ── Sanity-cap threshold-crossing arithmetic ──
 
 
 def test_sanity_cap_crosses_at_exact_threshold():
-    """T-02 — the public endpoint fires the owner notification ONCE when
+    """The public endpoint fires the owner notification ONCE when
     `token.access_count == TOKEN_SANITY_CAP_READS` (cleanly crossing the
     threshold in a single hit). Below or above the threshold, no notification.
     """
@@ -890,11 +890,11 @@ def test_sanity_cap_crosses_at_exact_threshold():
     assert (TOKEN_SANITY_CAP_READS + 1) != TOKEN_SANITY_CAP_READS
 
 
-# ── T-03 — garbage X-Forwarded-For does not share a bucket ──
+# ── Garbage X-Forwarded-For does not share a bucket ──
 
 
 def test_garbage_xff_returns_none_so_no_shared_bucket():
-    """T-03 — H4 fix. Unparseable IPs return None from `truncate_ip`; the
+    """Unparseable IPs return None from `truncate_ip`; the
     public endpoint then refuses (400) instead of pooling them all into a
     single shared rate-limit bucket.
     """
@@ -906,11 +906,11 @@ def test_garbage_xff_returns_none_so_no_shared_bucket():
     # that's None the endpoint raises 400 (verified via integration tests).
 
 
-# ── T-05 — is_published=false short-circuit ──
+# ── is_published=false short-circuit ──
 
 
 def test_unpublished_profile_returns_no_card_via_visibility():
-    """T-05 — the public endpoint short-circuits to 410 when the profile
+    """The public endpoint short-circuits to 410 when the profile
     has `is_published=False`. The derive function itself doesn't check
     publish state (visibility is a separate concern); the endpoint does.
     The test here just confirms the endpoint expectation.
@@ -922,11 +922,11 @@ def test_unpublished_profile_returns_no_card_via_visibility():
     assert field.annotation is bool
 
 
-# ── T-06 — audit dedup window arithmetic ──
+# ── Audit dedup window arithmetic ──
 
 
 def test_audit_dedup_uses_24h_window():
-    """T-06 — the `_is_first_in_window` helper compares against the last
+    """The `_is_first_in_window` helper compares against the last
     24h. We don't have a DB here, but we can confirm the cutoff arithmetic
     matches the documented 24h window.
     """
@@ -935,11 +935,11 @@ def test_audit_dedup_uses_24h_window():
     assert (now - cutoff).total_seconds() == 24 * 3600
 
 
-# ── T-07 — hash-only storage ──
+# ── Hash-only storage ──
 
 
 def test_token_hash_does_not_contain_plaintext():
-    """T-07 — SHA-256 of the plaintext yields a fixed-length hex digest
+    """SHA-256 of the plaintext yields a fixed-length hex digest
     that does NOT contain the plaintext as a substring. This is the
     invariant the DB relies on: even a leaked DB dump cannot recover the
     plaintext from `token_hash`.
@@ -951,7 +951,7 @@ def test_token_hash_does_not_contain_plaintext():
 
 
 def test_mint_token_only_stores_hash_not_plaintext():
-    """T-07 — mint_token writes `token_hash` and never the plaintext to
+    """mint_token writes `token_hash` and never the plaintext to
     the row. Inspect the added EmergencyShareToken to confirm.
     """
     import asyncio
@@ -985,11 +985,11 @@ def test_mint_token_only_stores_hash_not_plaintext():
             )
 
 
-# ── T-08 — public DTO never echoes back the plaintext token ──
+# ── Public DTO never echoes back the plaintext token ──
 
 
 def test_derive_card_dto_never_contains_token_field():
-    """T-08 — strengthen the schema-level blocklist to also confirm the
+    """Strengthen the schema-level blocklist to also confirm the
     derived DTO never has any field whose name or value relates to the
     token. New fields added to the public DTO must not include token data.
     """
@@ -1010,11 +1010,11 @@ def test_derive_card_dto_never_contains_token_field():
         )
 
 
-# ── T-09 — medication blocklist ──
+# ── Medication blocklist ──
 
 
 def test_medications_strip_schedule_prescriber_clinic():
-    """T-09 — a medication plan with full clinical metadata yields a
+    """A medication plan with full clinical metadata yields a
     public DTO that contains ONLY name + strength. Schedule, prescriber,
     clinic, instructions, and refill data must never reach the wire.
     """
@@ -1045,16 +1045,16 @@ def test_medications_strip_schedule_prescriber_clinic():
         assert needle not in blob, f"Medication DTO leaked: {needle!r}"
 
 
-# ── T-10 — migration upgrade/downgrade hygiene ──
+# ── Migration upgrade/downgrade hygiene ──
 # Skipped: requires a live Postgres DB. Pattern documented for the
 # integration test suite — out of scope for these in-process unit tests.
 
 
-# ── T-11 — wallet PDF graceful degrade ──
+# ── Wallet PDF graceful degrade ──
 
 
 def test_wallet_pdf_returns_none_on_missing_weasyprint(monkeypatch):
-    """T-11 — when WeasyPrint cannot be imported (Cairo/Pango missing on
+    """When WeasyPrint cannot be imported (Cairo/Pango missing on
     dev hosts), `render_wallet_card_pdf` returns None instead of raising.
     The mint endpoint catches None and serves the response without the
     wallet-PDF download button.
@@ -1085,7 +1085,7 @@ def test_wallet_pdf_returns_none_on_missing_weasyprint(monkeypatch):
 
 
 def test_emergency_access_log_token_id_is_nullable_post_027():
-    """F4 — migration 027 made `token_id` nullable + SET NULL so logs
+    """Migration 027 made `token_id` nullable + SET NULL so logs
     survive token deletion AND user purge. Verify the ORM model matches.
     """
     from app.models.emergency import EmergencyAccessLog
@@ -1100,7 +1100,7 @@ def test_emergency_access_log_token_id_is_nullable_post_027():
 
 
 def test_emergency_profile_update_drops_unknown_visibility_keys():
-    """M1 — a forged PATCH with unknown `field_visibility` keys is
+    """A forged PATCH with unknown `field_visibility` keys is
     silently sanitized rather than 4xx'd, so old clients keep working
     but the JSONB column doesn't get polluted with attacker-chosen keys.
     """

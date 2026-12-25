@@ -1,4 +1,4 @@
-"""Sanity tests for the seeded question_templates JSON (P1).
+"""Sanity tests for the seeded question_templates JSON.
 
 The actual DB seeding is exercised by Alembic; here we just verify the JSON
 file shape so a typo or regression breaks before migrations run, not after.

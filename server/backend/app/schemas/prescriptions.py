@@ -1,4 +1,4 @@
-"""B7 P4 — Prescription assets schemas.
+"""Prescription assets schemas.
 
 Note: list/details responses NEVER include the signed URL. Clients always make
 a separate per-asset call to mint a fresh 5-minute URL — keeps URLs out of

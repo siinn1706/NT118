@@ -80,62 +80,6 @@ def is_password_blacklisted(password: str) -> bool:
     return password.lower() in PASSWORD_BLACKLIST
 
 
-def get_password_strength_score(password: str) -> int:
-    """Calculate password strength score (0-5).
-
-    Args:
-        password: The password to score
-
-    Returns:
-        Score from 0 (weak) to 5 (strong)
-    """
-    if not password:
-        return 0
-
-    score = 0
-
-    # Length scoring
-    if len(password) >= 8:
-        score += 1
-    if len(password) >= 12:
-        score += 1
-    if len(password) >= 16:
-        score += 1
-
-    # Character diversity
-    if re.search(r"[a-z]", password):
-        score += 1
-    if re.search(r"[A-Z]", password):
-        score += 1
-    if re.search(r"\d", password):
-        score += 1
-    if re.search(r"[!@#$%^&*()_+\-=\[\]{}|;:,.<>?]", password):
-        score += 1
-
-    # Penalties
-    if re.search(r"(.)\1{2,}", password):  # Repeated characters
-        score -= 1
-    if re.search(r"^[a-z]+$", password):  # Only letters
-        score -= 1
-    if re.search(r"^[0-9]+$", password):  # Only numbers
-        score -= 1
-
-    return max(0, min(5, score))
-
-
-def get_password_strength_label(score: int) -> str:
-    """Get Vietnamese label for strength score."""
-    labels = {
-        0: "Very weak",
-        1: "Weak",
-        2: "Fair",
-        3: "Good",
-        4: "Strong",
-        5: "Very strong",
-    }
-    return labels.get(score, "Yếu")
-
-
 def validate_password(password: str) -> Tuple[bool, List[str]]:
     """Full password validation including blacklist.
 
@@ -152,7 +96,7 @@ def validate_password(password: str) -> Tuple[bool, List[str]]:
         errors.append("This password is too common. Please choose a different one.")
 
     # Check complexity
-    is_valid, complexity_errors = validate_password_strength(password)
+    _, complexity_errors = validate_password_strength(password)
     errors.extend(complexity_errors)
 
     return len(errors) == 0, errors

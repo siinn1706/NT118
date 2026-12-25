@@ -1,4 +1,4 @@
-"""B7 P8 — Pydantic schemas for the GDPR-style data export pipeline."""
+"""Pydantic schemas for the GDPR-style data export pipeline."""
 from __future__ import annotations
 
 import datetime

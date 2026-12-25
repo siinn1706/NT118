@@ -2,13 +2,12 @@
 from __future__ import annotations
 
 import json
-import logging
 import uuid
 from datetime import datetime, timezone
 from typing import Optional
 
 from fastapi import HTTPException, status
-from sqlalchemy import select, update, delete
+from sqlalchemy import select, delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.core import Plan, PlanStatusEnum
@@ -19,8 +18,6 @@ from app.schemas.plans import (
     encode_plan_cursor,
     decode_plan_cursor,
 )
-
-logger = logging.getLogger(__name__)
 
 _DEFAULT_PER_PAGE = 20
 _MAX_PER_PAGE = 100

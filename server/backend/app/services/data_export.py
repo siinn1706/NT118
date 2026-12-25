@@ -1,4 +1,4 @@
-"""B7 P8 — Data export service.
+"""Data export service.
 
 Public API:
   * `request_export(db, user_id)` — creates a `data_export_requests` row in
@@ -12,7 +12,6 @@ Rate limiting is enforced at the endpoint level (1 export per 24h per user).
 from __future__ import annotations
 
 import datetime
-import logging
 import uuid
 from typing import Optional
 
@@ -24,8 +23,6 @@ from app.adapters.storage import (
     get_presigned_get_url,
 )
 from app.models.core import DataExportRequest, DataExportStatusEnum
-
-logger = logging.getLogger(__name__)
 
 
 # 1 active export per 24h. The endpoint surfaces 429 if the user has a

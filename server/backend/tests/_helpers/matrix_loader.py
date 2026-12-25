@@ -1,8 +1,8 @@
-"""Parse Phase 1 IDOR audit matrix markdown files into test parameters."""
+"""Parse IDOR audit matrix markdown files into test parameters."""
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 
 _FIXTURES_DIR = Path(__file__).resolve().parents[1] / "fixtures"

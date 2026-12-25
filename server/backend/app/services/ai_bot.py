@@ -20,9 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.models.core import (
-    Conversation,
     ConversationMember,
-    ConversationTypeEnum,
     User,
 )
 
@@ -87,18 +85,6 @@ async def ensure_ai_bot_member(
         )
         await db.flush()
     return bot_id
-
-
-async def is_ai_conversation(  # idor-ok: membership gate enforced by caller before this is reached
-    db: AsyncSession,
-    conversation_id: uuid.UUID,
-) -> bool:
-    """Return True if the conversation row has ``type = AI``."""
-    result = await db.execute(
-        select(Conversation.type).where(Conversation.id == conversation_id)
-    )
-    conv_type = result.scalar_one_or_none()
-    return conv_type == ConversationTypeEnum.AI
 
 
 def _reset_cache_for_tests() -> None:

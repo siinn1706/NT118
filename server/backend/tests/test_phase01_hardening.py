@@ -1,4 +1,4 @@
-"""Phase 1 hardening & security regression tests."""
+"""Hardening & security regression tests."""
 from __future__ import annotations
 
 import datetime
@@ -18,7 +18,6 @@ from app.adapters import storage
 from app.api.v1 import chat_rest
 from app.api.v1.endpoints import (
     conversations as conversations_ep,
-    dashboard as dashboard_ep,
     devices as devices_ep,
     health_metrics as health_metrics_ep,
     meals as meals_ep,
@@ -32,7 +31,7 @@ from app.adapters.database import get_db
 from app.adapters.redis_client import get_redis
 from app.exceptions import ApiException
 from app.main import _metrics_guard, app
-from app.models.core import ConversationTypeEnum, Meal, MealStatusEnum, MetricTypeEnum
+from app.models.core import ConversationTypeEnum, Meal, MealStatusEnum
 from app.schemas.auth import (
     RequestOtpBody,
     ResetPasswordBody,
@@ -40,7 +39,7 @@ from app.schemas.auth import (
     VerifyOtpBody,
 )
 from app.schemas.chat import MarkReadBody, MessageDTO, SendMessageBody
-from app.schemas.preferences import SleepScheduleUpdate, UserPreferenceUpdate
+from app.schemas.preferences import UserPreferenceUpdate
 from app.services import coach_nudge, dashboard as dashboard_svc, dashboard_ai_advice, otp as otp_svc
 from app.services.idempotency import IdempotencyOutcome, IdempotencyResult
 from app.tasks import meal_analysis

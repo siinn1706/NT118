@@ -1,4 +1,4 @@
-"""Unit tests for the account-deletion service (B7 review P0-2 / P1-7)."""
+"""Unit tests for the account-deletion service."""
 from __future__ import annotations
 
 import datetime
@@ -73,7 +73,7 @@ async def test_password_user_with_wrong_password_is_rejected():
 
 @pytest.mark.asyncio
 async def test_oauth_only_user_is_rejected_without_otp():
-    """B7 review P0-2 — OAuth-only users used to be locked out entirely.
+    """OAuth-only users used to be locked out entirely.
     Now they can delete IFF the caller has verified an OTP first."""
     user = _make_user(has_password=False)
     with pytest.raises(IdentityCheckFailed, match="one-time code"):

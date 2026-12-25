@@ -1,4 +1,4 @@
-"""B7 P9 — Account soft-delete + restore + (Celery-driven) hard purge.
+"""Account soft-delete + restore + (Celery-driven) hard purge.
 
 Soft-delete model:
   * `users.deleted_at` and `users.purge_at` flip on request.
@@ -8,24 +8,22 @@ Soft-delete model:
 
 Hard purge (daily Celery beat):
   * Cascades from `users.id` (FK ondelete=CASCADE) wipe all owned rows.
-  * `audit_logs.user_id` is `ON DELETE SET NULL`, but we additionally
-    redact `details.email` / `details.username` to a SHA-256 hash so the
-    audit trail keeps its event sequence without retaining PII.
+  * `audit_logs.user_id` is `ON DELETE SET NULL`, and
+    `app.tasks.account_purge` additionally replaces `details.email`,
+    `details.username` and `details.ip_address` with "[redacted]" and adds a
+    SHA-256 `email_hash`, so the audit trail keeps its event sequence without
+    retaining PII.
 """
 from __future__ import annotations
 
 import datetime
-import hashlib
 import logging
-import uuid
 from typing import Optional
 
 from redis.asyncio import Redis
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.security import JWT_BLACKLIST_PREFIX, decode_access_token, hash_password, verify_password
-from app.models.audit import AuditLog
+from app.core.security import JWT_BLACKLIST_PREFIX, decode_access_token, verify_password
 from app.models.core import User
 from app.services.refresh_tokens import revoke_refresh_tokens_for_user
 
@@ -41,10 +39,6 @@ class IdentityCheckFailed(Exception):
 
 class AlreadyPendingDeletion(Exception):
     pass
-
-
-def _email_hash(email: str) -> str:
-    return hashlib.sha256(email.lower().strip().encode("utf-8")).hexdigest()
 
 
 async def request_deletion(
@@ -87,7 +81,7 @@ async def request_deletion(
     user.deleted_at = now
     user.purge_at = now + GRACE_PERIOD
     user.deletion_reason = (reason or "")[:500]
-    # B7 P1-5 — also stamp the global token cutoff so every device's JWT is
+    # Also stamp the global token cutoff so every device's JWT is
     # invalidated immediately, not only the caller's current one.
     user.tokens_invalidated_at = now
     await revoke_refresh_tokens_for_user(db, user_id=user.id)
@@ -124,26 +118,3 @@ async def revoke_all_sessions(redis: Redis, current_token: Optional[str]) -> Non
             await redis.setex(f"{JWT_BLACKLIST_PREFIX}{jti}", ttl, "1")
     except Exception:  # noqa: BLE001
         logger.exception("Failed to blacklist current JWT during deletion request")
-
-
-async def anonymize_audit_logs(db: AsyncSession, user_id: uuid.UUID, email: str) -> int:
-    """Replace PII in audit log `details` with hashes, leave event_type +
-    timestamp intact. Run from the Celery purge task, just before the user
-    row is hard-deleted (the FK is ON DELETE SET NULL but the JSONB details
-    are not automatically scrubbed).
-    """
-    rows = (
-        await db.execute(select(AuditLog).where(AuditLog.user_id == user_id))
-    ).scalars().all()
-    digest = _email_hash(email)
-    for row in rows:
-        details = row.details or {}
-        if not isinstance(details, dict):
-            continue
-        for key in ("email", "username", "ip_address"):
-            if key in details:
-                details[key] = "[redacted]"
-        details["email_hash"] = digest
-        row.details = details
-    await db.flush()
-    return len(rows)

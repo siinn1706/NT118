@@ -19,7 +19,6 @@ from app.core.rate_limit import rate_limit_conversation_create, rate_limit_user_
 from app.core.security import get_current_user
 from app.models.core import User
 from app.schemas.chat import (
-    ConversationDTO,
     ConversationListResponse,
     ConversationResponse,
     ConversationSettingsBody,

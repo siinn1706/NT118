@@ -11,7 +11,6 @@ from fastapi.exceptions import RequestValidationError
 
 from app.core.config import settings
 import app.models  # noqa: F401 — ensure all mappers register
-from app.models import Base
 
 logger = logging.getLogger(__name__)
 
@@ -114,7 +113,7 @@ def get_sync_db_context():
     """Sync context manager for Celery tasks.
 
     # NOTE: sync session keeps auto-commit-on-success for Celery — caller owns
-    # full-task transactions; see plans/260522-1717-db-session-tx-safety-alembic/
+    # full-task transactions.
     # Intentionally asymmetric with get_db / get_db_context (async FastAPI sessions).
     """
     session = SyncSessionLocal()

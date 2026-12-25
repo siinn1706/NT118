@@ -6,10 +6,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# B7 P10 — WeasyPrint system dependencies (Cairo, Pango, libffi, GDK-PixBuf)
+# WeasyPrint system dependencies (Cairo, Pango, libffi, GDK-PixBuf)
 # plus Vietnamese-capable fonts so the rendered health-report PDF renders
-# tone marks correctly. The ~200 MB image-size cost is documented in the
-# B7 plan §F (Risks).
+# tone marks correctly. They add about 200 MB to the image.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         libcairo2 \

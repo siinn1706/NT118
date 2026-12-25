@@ -52,30 +52,3 @@ async def check_password_breach(password: str) -> Tuple[bool, int]:
     except Exception:
         logger.warning("HIBP check failed (network/parse error); failing open", exc_info=True)
         return False, 0
-
-
-def is_password_breached_sync(password: str) -> Tuple[bool, int]:
-    """Synchronous version for use in non-async contexts."""
-    sha1_hash = hashlib.sha1(password.encode("utf-8")).hexdigest().upper()
-    prefix, suffix = sha1_hash[:5], sha1_hash[5:]
-
-    try:
-        import requests
-        response = requests.get(
-            f"{HIBP_API_URL}/{prefix}",
-            headers={"User-Agent": "HealthOS-Auth"},
-            timeout=10,
-        )
-        if response.status_code != 200:
-            return False, 0
-
-        for line in response.text.splitlines():
-            parts = line.split(":")
-            if len(parts) == 2 and parts[0].strip().upper() == suffix:
-                count = int(parts[1].strip())
-                return True, count
-
-        return False, 0
-    except Exception:
-        logger.warning("HIBP sync check failed (network/parse error); failing open", exc_info=True)
-        return False, 0

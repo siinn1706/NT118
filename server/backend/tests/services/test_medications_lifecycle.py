@@ -23,7 +23,6 @@ from app.adapters.database import AsyncSessionLocal, engine
 # Force mapper configuration for User.health_goal relationship.
 from app.models import health_goal  # noqa: F401
 from app.models.core import (
-    MedicationPlan,
     Reminder,
     ReminderOccurrence,
     ReminderOccurrenceStatusEnum,
@@ -276,7 +275,7 @@ async def test_health_report_has_no_adherence_before_the_first_dose_is_due(temp_
 
 
 async def test_marking_dose_done_reflects_in_adherence(temp_user):
-    """Review H8 / P1-test-reuse: prove the reuse story.
+    """Prove the reuse story.
 
     A plan-owned `Reminder` fires through the EXISTING reminder occurrence
     pipeline. When the user marks an occurrence done via the reminder
@@ -424,7 +423,7 @@ async def test_schedule_edit_on_a_paused_plan_stays_silent_until_resume(temp_use
 
 
 async def test_pause_does_not_depress_adherence(temp_user):
-    """Review M5 — system-cancelled occurrences (from pause) are excluded
+    """System-cancelled occurrences (from pause) are excluded
     from the adherence denominator. A user pausing for a flu must not see
     their percent drop just because we hid future doses."""
     from app.services import reminders as reminder_svc
@@ -499,7 +498,7 @@ async def test_pause_does_not_depress_adherence(temp_user):
         )
     assert adh_after is not None
     assert adh_after.percent == 100, (
-        f"pause must not depress adherence (M5 fix), got {adh_after.percent}%"
+        f"pause must not depress adherence, got {adh_after.percent}%"
     )
     assert adh_after.skipped == 0, (
         f"cancelled rows must NOT count as skipped, got skipped={adh_after.skipped}"
@@ -507,7 +506,7 @@ async def test_pause_does_not_depress_adherence(temp_user):
 
 
 async def test_pause_then_materialize_produces_no_new_occurrences(temp_user):
-    """Review H5 / P1: pausing a plan must stop the materializer from
+    """Pausing a plan must stop the materializer from
     creating fresh occurrences for its child reminders. This guards the
     pause story even if `fire_due_occurrences` were to misbehave.
     """

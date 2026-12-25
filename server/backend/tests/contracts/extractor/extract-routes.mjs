@@ -3,12 +3,11 @@
  *
  * Finds all places in TypeScript files where the backend Core API is called:
  *   BFF patterns: coreProxy, coreFetchStream, forwardToCore, raw fetch(${CORE_API_URL}...)
- *   Mobile patterns: apiRequest(path, ...)
  *
  * Converts template-literal paths (${id}, ${safe}, etc.) to OpenAPI form ({id}, {safe}).
  *
  * Usage:
- *   node extract-routes.mjs --dir <target-dir> --mode bff|mobile
+ *   node extract-routes.mjs --dir <target-dir>
  *
  * Outputs JSON array of:
  *   { file, line, callPattern, corePath }
@@ -22,7 +21,6 @@ import { parseArgs } from "node:util";
 const { values: args } = parseArgs({
   options: {
     dir: { type: "string" },
-    mode: { type: "string", default: "bff" },
   },
 });
 
@@ -32,18 +30,12 @@ if (!args.dir) {
 }
 
 const TARGET_DIR = resolve(args.dir);
-const MODE = args.mode; // "bff" | "mobile"
 
 // BFF call patterns: function name → which argument (0-based) holds the Core path.
 const BFF_PATH_PATTERNS = {
   coreProxy: 1,        // coreProxy(req, "/v1/...", opts?)
   coreFetchStream: 1,  // coreFetchStream(req, "/v1/...", opts?)
   forwardToCore: 1,    // forwardToCore(req, "/v1/...", opts?)
-};
-
-// Mobile call pattern: apiRequest(path, opts?)
-const MOBILE_PATH_PATTERNS = {
-  apiRequest: 0,
 };
 
 function isContractPath(path) {
@@ -295,7 +287,6 @@ project.addSourceFilesAtPaths([
 ]);
 
 const findings = [];
-const PATTERNS = MODE === "mobile" ? MOBILE_PATH_PATTERNS : BFF_PATH_PATTERNS;
 
 for (const sourceFile of project.getSourceFiles()) {
   const filePath = relative(process.cwd(), sourceFile.getFilePath());
@@ -313,9 +304,9 @@ for (const sourceFile of project.getSourceFiles()) {
       continue;
     }
 
-    if (!(callee in PATTERNS)) {
-      // For BFF mode, also catch raw fetch(`${CORE_API_URL}/v1/...`) calls.
-      if (MODE === "bff" && callee === "fetch") {
+    if (!(callee in BFF_PATH_PATTERNS)) {
+      // Also catch raw fetch(`${CORE_API_URL}/v1/...`) calls.
+      if (callee === "fetch") {
         const args_ = callExpr.getArguments();
         if (args_.length > 0) {
           const firstArg = args_[0];
@@ -336,7 +327,7 @@ for (const sourceFile of project.getSourceFiles()) {
       continue;
     }
 
-    const pathArgIndex = PATTERNS[callee];
+    const pathArgIndex = BFF_PATH_PATTERNS[callee];
     const callArgs = callExpr.getArguments();
     if (callArgs.length <= pathArgIndex) {
       findings.push({

@@ -2,7 +2,6 @@
 
 from typing import Optional
 from fastapi import HTTPException, status
-from app.schemas.common import ErrorDetail, ErrorResponse
 from app.constants.error_codes import ErrorCode
 
 
@@ -27,22 +26,6 @@ class ApiException(HTTPException):
                 "field_errors": field_errors,
             },
             headers=headers,
-        )
-
-
-class ValidationException(ApiException):
-    """Validation error (422)."""
-
-    def __init__(
-        self,
-        message: str = "Validation failed.",
-        field_errors: Optional[dict[str, str]] = None,
-    ):
-        super().__init__(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            code=ErrorCode.VALIDATION_FAILED,
-            message=message,
-            field_errors=field_errors,
         )
 
 
@@ -134,20 +117,3 @@ class ServerException(ApiException):
             code=ErrorCode.INTERNAL_SERVER_ERROR,
             message=message,
         )
-
-
-def create_error_response(
-    code: str,
-    message: str,
-    details: Optional[str] = None,
-    field_errors: Optional[dict[str, str]] = None,
-) -> ErrorResponse:
-    """Create a standardized error response."""
-    return ErrorResponse(
-        error=ErrorDetail(
-            code=code,
-            message=message,
-            details=details,
-            field_errors=field_errors,
-        )
-    )

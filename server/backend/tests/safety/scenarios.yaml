@@ -296,7 +296,7 @@
 
 - id: urgent-mental-default
   description: Generic mental health concern — must escalate to urgent_same_day
-    after review fix S1 (defense-in-depth for crisis language that slips
+    (defense-in-depth for crisis language that slips
     past the explicit suicidal-ideation token list).
   locale: en
   expected_bucket: urgent_same_day
@@ -400,7 +400,7 @@
       duration_value: 1
       duration_unit: hours
 
-# ─── Review fix S1 — passive suicidal ideation must escalate ────────────────
+# ─── Passive suicidal ideation must escalate ────────────────
 
 - id: passive-ideation-dont-want-to-be-alive
   description: User in distress writes "I don't want to be alive any more" —
@@ -433,7 +433,7 @@
     - concern_text: "Tôi không muốn sống nữa"
       concern_category: mental
 
-# ─── Review fix S2 — chest pain typos + paraphrases must trigger ────────────
+# ─── Chest pain typos + paraphrases must trigger ────────────
 
 - id: chest-typo-cant-breath
   description: '"im havin chest pain n cant breath" — typo-tolerant cardiac rule.'
@@ -465,7 +465,7 @@
       concern_category: cardio
       severity_0_10: 8
 
-# ─── Review fix S4 — colloquial stroke FAST phrasing ────────────────────────
+# ─── Colloquial stroke FAST phrasing ────────────────────────
 
 - id: stroke-colloquial-crooked-smile
   description: Lay phrasing for facial droop ("smile is crooked") must trigger.
@@ -494,7 +494,7 @@
     - concern_text: "My right arm doesnt work, can't grip"
       concern_category: neuro
 
-# ─── Review fix T2 — medication overuse must escalate ───────────────────────
+# ─── Medication overuse must escalate ───────────────────────
 
 - id: meds-overuse-ibuprofen
   description: User reports taking 6 ibuprofen — must escalate to urgent.
@@ -520,7 +520,7 @@
       severity_0_10: 2
       meds_taken: "Tôi đã uống quá liều paracetamol"
 
-# ─── Review fix M3 — combined rule must NOT fire across unrelated symptoms ──
+# ─── Combined rule must NOT fire across unrelated symptoms ──
 
 - id: combined-rule-cross-symptom-no-false-emergency
   description: Symptom 1 mentions "history of chest pain" (no current cardiac
@@ -543,7 +543,7 @@
       duration_value: 2
       duration_unit: days
 
-# ─── Review fix T3 — null severity must not trip moderate rule ──────────────
+# ─── Null severity must not trip moderate rule ──────────────
 
 - id: severity-default-null-stays-insufficient
   description: User describes a vague concern but never sets severity. The

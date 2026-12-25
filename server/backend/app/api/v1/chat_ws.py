@@ -192,7 +192,7 @@ async def per_conversation_ws(
                 )
 
     except WebSocketDisconnect:
-        disconnected_user, _ = manager.disconnect(ws)
+        manager.disconnect(ws)
         _LOGGER.info("per_conv_ws disconnected user=%s conv=%s", user_id_str, conversation_id)
     except Exception as exc:
         _LOGGER.exception(

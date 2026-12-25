@@ -363,7 +363,7 @@ async def test_permissions_patch_requires_auth(async_client):
 
 @pytest.mark.asyncio
 async def test_permissions_patch_rejects_unknown_scope(authenticated_client):
-    """Closed vocabulary (M6 fix) — only known HC record-type strings
+    """Closed vocabulary — only known HC record-type strings
     are allowed in `scopes`."""
     res = await authenticated_client.patch(
         f"/v1/devices/{uuid.uuid4()}/permissions",

@@ -145,7 +145,7 @@ class Settings(BaseSettings):
     # the endpoint off.
     google_client_id: str = ""
 
-    # Metrics endpoint access control (Phase 1)
+    # Metrics endpoint access control
     # METRICS_TOKEN: when set, callers must send X-Metrics-Token: <value>
     # METRICS_ALLOW_LOCAL: dev-only local bypass; ignored in staging/production.
     metrics_token: str | None = None
@@ -153,7 +153,7 @@ class Settings(BaseSettings):
     # Internal service-to-service shared secret for the notification service.
     notification_internal_token: str = ""
 
-    # Logging format: "text" (dev) or "json" (prod/structured) (Phase 3)
+    # Logging format: "text" (dev) or "json" (prod/structured)
     log_format: str = "text"
 
     # Comma-separated CIDRs of trusted reverse proxies allowed to set
@@ -316,10 +316,10 @@ class Settings(BaseSettings):
                     "FERNET_KEY must be set in production to encrypt TOTP secrets at rest. "
                     "Generate with: python -c \"from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())\""
                 )
-            # H4: CORS production defaults validation
+            # CORS production defaults validation
             if self.allowed_origins == ["http://localhost:3000"]:
                 raise ValueError("ALLOWED_ORIGINS must be explicitly set in production (not localhost default)")
-            # M14: SMTP config validation for OTP email delivery
+            # SMTP config validation for OTP email delivery
             if not self.smtp_host or not self.smtp_user or not self.smtp_password:
                 raise ValueError("SMTP_HOST, SMTP_USER, SMTP_PASSWORD must be set in production for OTP email delivery")
             # Structured logging is required in production so log aggregators
@@ -336,7 +336,7 @@ class Settings(BaseSettings):
                     "DEBUG must be False (or unset) in production. "
                     "Set DEBUG=false in your production environment."
                 )
-        # H5: Fernet key format validation (when set)
+        # Fernet key format validation (when set)
         if self.fernet_key:
             try:
                 from cryptography.fernet import Fernet

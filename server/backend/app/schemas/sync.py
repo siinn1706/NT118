@@ -6,14 +6,13 @@ records that failed validation (so a single bad reading does not poison
 the whole batch). The same request can carry the new `changesToken`
 values for each record type so we don't need a follow-up call.
 
-Deletions are a separate `HealthDeletionIn` shape (M7 fix) — they only
+Deletions are a separate `HealthDeletionIn` shape — they only
 need the external_id, no fake metric_type / value placeholder.
 """
 from __future__ import annotations
 
 import datetime
 import re
-import uuid
 from typing import Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator

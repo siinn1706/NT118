@@ -25,7 +25,6 @@ from app.schemas.subscriptions import (
 )
 from app.services.account_status import normalize_datetime, utc_now
 
-DEFAULT_PLAN_CODES = ("free", "basic", "family", "professional")
 CURRENT_STATUSES = ("active", "trialing")
 
 

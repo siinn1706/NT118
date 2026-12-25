@@ -22,12 +22,6 @@ Design notes:
     but the original text is preserved in the snapshot for audit.
   * The output's `next_action_copy_key` is a stable i18n key the FE renders
     — copy never travels through the engine.
-
-STRETCH HOOK (NOT IMPLEMENTED IN MVP):
-    `polish_question_text(text: str, locale: str) -> str` would call the AI
-    worker behind a feature flag. Rule-based output remains primary; AI
-    output is rendered as a labeled "AI-polished — please review" string.
-    See plan §5.5.
 """
 from __future__ import annotations
 

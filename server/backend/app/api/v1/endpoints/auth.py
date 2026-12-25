@@ -19,7 +19,7 @@ from sqlalchemy.orm import selectinload
 from redis.asyncio import Redis
 
 from app.adapters.database import get_db
-from app.adapters.email_client import send_otp_email
+from app.adapters.email_client import is_smtp_configured, send_otp_email
 from app.adapters.redis_client import get_redis
 from app.adapters.storage import serialize_avatar_url
 from app.core.security import (
@@ -147,12 +147,8 @@ def _can_use_debug_otp_delivery_fallback() -> bool:
     return settings.debug and settings.resolved_runtime_env() not in {"production", "staging"}
 
 
-def _smtp_configured() -> bool:
-    return bool(settings.smtp_host and settings.smtp_user and settings.smtp_password)
-
-
 def _should_skip_otp_email_delivery_for_dev() -> bool:
-    return _can_use_debug_otp_delivery_fallback() and not _smtp_configured()
+    return _can_use_debug_otp_delivery_fallback() and not is_smtp_configured()
 
 
 # Headers a tunnel or reverse proxy (cloudflared, nginx, the web BFF) adds on the way to Core. A client that
@@ -1058,7 +1054,7 @@ async def redeem_mobile_oauth_handoff(
     return resp
 
 
-# ─── B7 P3 — Linked OAuth accounts ──────────────────────────────────────────
+# ─── Linked OAuth accounts ──────────────────────────────────────────
 
 
 @router.get(
@@ -1288,7 +1284,7 @@ async def request_email_otp(
 
         plaintext_password = body.password or ""
         if plaintext_password:
-            is_breached, breach_count = await check_password_breach(plaintext_password)
+            is_breached, _ = await check_password_breach(plaintext_password)
             if is_breached:
                 raise ApiException(
                     status_code=status.HTTP_400_BAD_REQUEST,

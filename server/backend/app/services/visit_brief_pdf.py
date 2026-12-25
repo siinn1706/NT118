@@ -1,4 +1,4 @@
-"""STRETCH P5 — Synchronous PDF rendering for a Visit Brief.
+"""Synchronous PDF rendering for a Visit Brief.
 
 The MVP path uses browser print (`/print` page + `@media print` CSS) — that
 ships zero infra dependency and works today. This module is the stretch

@@ -6,7 +6,6 @@ import os
 import uuid
 
 import pytest
-import pytest_asyncio
 from sqlalchemy import delete, select, func
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -14,7 +13,6 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 import seed_admin
 
 from app.adapters.database import AsyncSessionLocal, engine
-from app.models.audit import AuditEventTypeEnum, AuditLog
 from app.models.core import User, UserProfile
 from app.models.rbac import Permission, Role, UserRole
 from app.services import rbac as rbac_service
@@ -89,7 +87,7 @@ async def test_seed_multi_email(monkeypatch):
 
 
 async def test_seed_mixed_case_deduplication(monkeypatch):
-    """Mixed-case and lowercase variants of same email dedupe to one user (Red Team #5)."""
+    """Mixed-case and lowercase variants of same email dedupe to one user."""
     base = f"seed-case-{uuid.uuid4().hex[:8]}"
     ea = f"{base.upper()}@TEST.LOCAL"
     eb = f"{base.lower()}@test.local"
@@ -110,7 +108,7 @@ async def test_seed_mixed_case_deduplication(monkeypatch):
 
 
 async def test_seed_reserved_username_admin_email(monkeypatch):
-    """Email with local-part 'admin' yields username 'admin_seed' not 'admin' (Red Team #8)."""
+    """Email with local-part 'admin' yields username 'admin_seed' not 'admin'."""
     email = f"admin@seed-reserved-{uuid.uuid4().hex[:8]}.local"
     monkeypatch.setenv("SEED_ADMIN_EMAIL", email)
     monkeypatch.delenv("SEED_ADMIN_EMAILS", raising=False)
@@ -127,7 +125,7 @@ async def test_seed_reserved_username_admin_email(monkeypatch):
 
 
 async def test_seed_username_collision_same_local_part(monkeypatch):
-    """Two emails with same local part get distinct usernames (Red Team #9)."""
+    """Two emails with same local part get distinct usernames."""
     local = f"alice{uuid.uuid4().hex[:6]}"
     ea = f"{local}@domain1.local"
     eb = f"{local}@domain2.local"
@@ -159,7 +157,7 @@ async def test_seed_missing_password_new_email_exits_nonzero(monkeypatch):
 
 
 async def test_seed_existing_user_no_profile_creates_profile(monkeypatch):
-    """Pre-existing user without UserProfile gets a profile row on seed (Red Team existing-user gap)."""
+    """Pre-existing user without UserProfile gets a profile row on seed."""
     email = f"seed-noprofile-{uuid.uuid4().hex[:8]}@test.local"
     uid = uuid.uuid4()
 

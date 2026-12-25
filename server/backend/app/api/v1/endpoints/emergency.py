@@ -18,7 +18,6 @@ Endpoints (router prefix `/users/me/emergency-profile`):
 from __future__ import annotations
 
 import datetime
-import logging
 import uuid
 from typing import Annotated, Optional
 
@@ -48,8 +47,6 @@ from app.services.emergency_profile import (
     TokenNotFound,
     TooManyActiveTokens,
 )
-
-logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/users/me/emergency-profile", tags=["Emergency Card"])
 

@@ -2,7 +2,7 @@
 
 Generates the live schema via ``app.openapi()`` (no DB, no lifespan),
 diffs it against ``contracts/openapi/core-api.yaml``, and asserts that
-no non-allowlisted findings exist.
+there are no findings.
 
 On failure a Markdown diff report is written to
 ``backend/tests/contracts/.last_diff.md`` for easy inspection.
@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from .openapi_diff import allowed_openapi_drift_findings, diff, non_device_findings
+from .openapi_diff import diff
 from .repo_paths import CONTRACT_PATH, skip_module_unless_present
 
 skip_module_unless_present(CONTRACT_PATH, reason="Core contract is not checked out next to the backend")
@@ -40,24 +40,16 @@ def _render_findings_report(findings) -> str:
 
 
 def test_openapi_no_drift(live_schema: dict) -> None:
-    """Live FastAPI schema must match committed core-api.yaml except exact temporary drift."""
+    """Live FastAPI schema must match committed core-api.yaml."""
     committed = _load_yaml(_CONTRACT_PATH)
     findings = diff(live_schema, committed)
-    allowed = allowed_openapi_drift_findings(findings)
-    bad = non_device_findings(findings)
 
-    if allowed:
-        print(
-            f"\n[WARN] {len(allowed)} exact OpenAPI drift finding(s) are temporarily allowlisted."
-            "\n  -> Remove by 2026-06-15 after Core contract entries land."
-        )
-
-    if bad:
-        report = _render_findings_report(bad)
+    if findings:
+        report = _render_findings_report(findings)
         _REPORT_PATH.write_text(report, encoding="utf-8")
-        summary = "\n".join(f"  [{f.category}] {f.method.upper()} {f.path}" for f in bad[:20])
+        summary = "\n".join(f"  [{f.category}] {f.method.upper()} {f.path}" for f in findings[:20])
         pytest.fail(
-            f"{len(bad)} contract drift finding(s). Full report: {_REPORT_PATH}\n{summary}"
+            f"{len(findings)} contract drift finding(s). Full report: {_REPORT_PATH}\n{summary}"
         )
 
 
@@ -81,5 +73,5 @@ def test_no_snapshot_update_flag_exists() -> None:
         for opt in getattr(cfg, "_plugins", [])
     ), (
         "--snapshot-update flag detected. Contract regeneration must use "
-        "backend/scripts/regenerate_contract.py --i-understand, not a pytest flag."
+        "backend/scripts/dump_openapi.py, not a pytest flag."
     )

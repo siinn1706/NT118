@@ -12,7 +12,6 @@ import hashlib
 import json
 import logging
 import re
-import unicodedata
 import uuid
 from typing import Any
 
@@ -32,12 +31,10 @@ from app.schemas.coach import (
 from app.schemas.dashboard import DashboardAiAdviceEvidenceDTO
 from app.services import ai_chat_context, dashboard as dashboard_svc
 from app.services.dashboard_ai_advice import (
-    _UNSAFE_TEXT_MARKERS,
     _call_ai_worker_health_advice,
     _disclaimer,
     _sanitize_profile,
     contains_unsafe_medical_text,
-    normalize_safety_text,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -74,14 +71,6 @@ _EMAIL_RE = re.compile(r"\S+@\S+")
 _PHONE_RE = re.compile(r"\+?\d[\d\s().-]{5,}\d")
 _ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _NUMERIC_RANGE_RE = re.compile(r"^\d{1,3}(?:\.\d{3})+\s*-\s*\d{1,3}(?:\.\d{3})+$")
-
-
-def normalize_text(value: str) -> str:
-    """Lower-case, strip diacritics and map đ→d so 'ngung thuoc' matches 'ngừng thuốc'."""
-    return normalize_safety_text(value)
-
-
-_NORMALIZED_UNSAFE_MARKERS = tuple(normalize_text(marker) for marker in _UNSAFE_TEXT_MARKERS)
 
 
 def _contains_phone_number(text: str) -> bool:

@@ -1,11 +1,11 @@
-"""Pydantic schemas for the bilingual ingredient catalog (B7 P2)."""
+"""Pydantic schemas for the bilingual ingredient catalog."""
 from __future__ import annotations
 
 import uuid
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.schemas.common import DataResponse, PaginatedResponse
+from app.schemas.common import PaginatedResponse
 
 
 class IngredientDTO(BaseModel):
@@ -22,10 +22,6 @@ class IngredientDTO(BaseModel):
     fat_per_100g: float = Field(ge=0)
     unit_hint: str
     name_en_verified: bool = True
-
-
-class IngredientResponse(DataResponse[IngredientDTO]):
-    ...
 
 
 class IngredientListResponse(PaginatedResponse[IngredientDTO]):

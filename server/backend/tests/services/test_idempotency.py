@@ -1,4 +1,4 @@
-"""Unit tests for the Redis idempotency replay store (B7 review P0-1)."""
+"""Unit tests for the Redis idempotency replay store."""
 from __future__ import annotations
 
 import asyncio

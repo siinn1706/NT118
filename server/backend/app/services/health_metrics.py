@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import datetime
 import uuid
-from typing import Literal, Optional
+from typing import Literal
 
 from sqlalchemy import DateTime, Select, Subquery, and_, cast, func, select
 from sqlalchemy.ext.asyncio import AsyncSession

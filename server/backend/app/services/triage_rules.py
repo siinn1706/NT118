@@ -85,10 +85,6 @@ class TriageInput:
     symptoms: tuple[SymptomInput, ...]
     locale: str = "en"
 
-    def all_text(self) -> str:
-        """Concatenated haystack across every symptom in the brief."""
-        return " ".join(s.haystack() for s in self.symptoms)
-
 
 @dataclass(frozen=True)
 class TriageMatch:
@@ -215,8 +211,8 @@ def combined_rule(
     AND shortness of breath" — both must be in the same concern, not
     spread across unrelated symptoms.
 
-    Review fix M3: previously matched across the whole brief, which falsely
-    fired emergency for e.g. "history of chest pain" + "asthma at night".
+    Matching across the whole brief would falsely
+    fire emergency for e.g. "history of chest pain" + "asthma at night".
     """
 
     def _match(inputs: TriageInput) -> Optional[TriageMatch]:
@@ -362,7 +358,7 @@ RED_FLAGS: tuple[Rule, ...] = (
         copy_key="visitPrep.routing.signals.stroke_face",
         description_en="Sudden facial droop / asymmetry — needs urgent assessment (FAST)",
         description_vi="Liệt mặt đột ngột / mặt méo - cần được khám khẩn (FAST)",
-        # Review fix S4: lay-language stroke FAST campaigns explicitly use
+        # Lay-language stroke FAST campaigns explicitly use
         # phrases like "smile is crooked"; clinical-only tokens missed real
         # patient phrasing.
         tokens_en=(
@@ -457,7 +453,7 @@ RED_FLAGS: tuple[Rule, ...] = (
         ),
     ),
     # Cardiac event signals.
-    # Review fix S2: token groups expanded with common typos + paraphrases.
+    # Token groups expanded with common typos + paraphrases.
     # Patient phrasings that previously slipped through ("cant breath",
     # "hurts in my chest", "tight chest") now match.
     combined_rule(
@@ -621,7 +617,7 @@ RED_FLAGS: tuple[Rule, ...] = (
         tokens_vi=("đau đầu dữ dội nhất", "đau đầu kinh khủng", "đau đầu sét đánh"),
     ),
     # Suicidal ideation — treat any explicit OR passive mention as red flag.
-    # Review fix S1: expanded to include passive ideation phrasing the original
+    # Expanded to include passive ideation phrasing the original
     # token list missed ("don't want to be alive", "no point any more",
     # "wish I wasn't here"). Crisis hotlines use this lay phrasing because
     # patients in distress rarely use clinical words like "suicidal".
@@ -817,7 +813,7 @@ URGENT_RULES: tuple[Rule, ...] = (
     # Defense-in-depth: ANY mental-health concern that hasn't already escalated
     # to a red flag gets at-least urgent routing. The original rule lived in
     # ROUTINE_RULES, which meant passive ideation that slipped through the
-    # red-flag tokens (review S1) was directed to "book a routine appointment"
+    # red-flag tokens was directed to "book a routine appointment"
     # — actively harmful for a user in distress. Keeping the same copy_key so
     # i18n strings don't need a migration.
     category_rule(
@@ -828,7 +824,7 @@ URGENT_RULES: tuple[Rule, ...] = (
         description_vi="Mối quan tâm về sức khỏe tâm thần cần được hỗ trợ trong ngày",
         categories=(ConcernCategoryEnum.MENTAL.value,),
     ),
-    # NSAID / paracetamol overuse — review fix T2.
+    # NSAID / paracetamol overuse.
     # Free-text scan over `meds_taken` for common overdose phrasing. Better
     # detection would parse "N <drug>" patterns against a daily-dose lookup,
     # but a curated keyword list catches the obvious cases without false
@@ -913,7 +909,7 @@ ROUTINE_RULES: tuple[Rule, ...] = (
         min_duration_days=7.0,
     ),
     # NOTE: the previous `rt-mental-default` rule was promoted to URGENT
-    # (`ur-mental-default-anything`) as defense-in-depth. See review fix S1.
+    # (`ur-mental-default-anything`) as defense-in-depth.
 )
 
 

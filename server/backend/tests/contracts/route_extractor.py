@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import json
 import subprocess
-import sys
 from pathlib import Path
 from typing import TypedDict
 
@@ -22,12 +21,11 @@ class RouteCallSite(TypedDict):
     corePath: str | None
 
 
-def extract_routes(target_dir: Path, mode: str = "bff") -> list[RouteCallSite]:
+def extract_routes(target_dir: Path) -> list[RouteCallSite]:
     """Run the ts-morph extractor and return parsed call-site list.
 
     Args:
-        target_dir: Directory to scan (BFF routes or mobile services).
-        mode: ``"bff"`` or ``"mobile"``.
+        target_dir: Directory of BFF routes to scan.
 
     Raises:
         RuntimeError: extractor process failed.
@@ -40,7 +38,7 @@ def extract_routes(target_dir: Path, mode: str = "bff") -> list[RouteCallSite]:
         )
 
     result = subprocess.run(
-        ["node", str(_EXTRACTOR_SCRIPT), "--dir", str(target_dir), "--mode", mode],
+        ["node", str(_EXTRACTOR_SCRIPT), "--dir", str(target_dir)],
         capture_output=True,
         text=True,
         cwd=str(_EXTRACTOR_DIR),

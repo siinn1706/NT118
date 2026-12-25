@@ -1,4 +1,4 @@
-"""B7 P10 — Pydantic schemas for the PDF report export pipeline."""
+"""Pydantic schemas for the PDF report export pipeline."""
 from __future__ import annotations
 
 import datetime
@@ -9,9 +9,6 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.schemas.common import DataResponse
 
-
-# Periods supported by the existing reports endpoint (matches `services/insights.py`).
-SUPPORTED_PERIODS = frozenset({"7d", "30d", "90d"})
 
 # Section keys mirror what the FE chooses in the dialog.
 SUPPORTED_SECTIONS = frozenset(

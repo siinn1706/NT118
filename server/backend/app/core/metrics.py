@@ -1,4 +1,4 @@
-"""B7 review — Prometheus counters / histograms for the destructive flows.
+"""Prometheus counters / histograms for the destructive flows.
 
 Why a dedicated module rather than scattering `Counter(...)` calls into the
 service files: the metric definitions need to be created exactly once per
@@ -8,8 +8,7 @@ import contained and lets us no-op cleanly when the library is absent
 (tests, minimal dev installs).
 
 Naming convention: `b7_<surface>_<thing>_total` for counters,
-`b7_<surface>_seconds` for latency histograms — consistent with the B7
-review §D recommendations.
+`b7_<surface>_seconds` for latency histograms.
 """
 from __future__ import annotations
 
@@ -57,7 +56,7 @@ except ImportError:  # pragma: no cover — exercised only on minimal installs
 
 # ── Counters ──────────────────────────────────────────────────────────────
 
-# B7 review — POST /v1/meals idempotency outcome distribution. Lets ops
+# POST /v1/meals idempotency outcome distribution. Lets ops
 # spot a sudden spike of REPLAY (someone hammering retries) or CONFLICT
 # (a peer worker stuck/crashed). Labels stay coarse to keep cardinality low.
 B7_IDEMPOTENCY_REPLAYS = Counter(
@@ -66,21 +65,21 @@ B7_IDEMPOTENCY_REPLAYS = Counter(
     labelnames=("scope", "outcome"),
 )
 
-# B7 review — Reminder firing job. `result` ∈ {claimed, fired, skipped, error}.
+# Reminder firing job. `result` ∈ {claimed, fired, skipped, error}.
 B7_REMINDER_FIRES = Counter(
     "b7_reminder_fires_total",
     "Reminder occurrence firing outcomes.",
     labelnames=("result",),
 )
 
-# B7 review — Account purge counter. `result` ∈ {purged, skipped}.
+# Account purge counter. `result` ∈ {purged, skipped}.
 B7_ACCOUNT_PURGED = Counter(
     "b7_account_purged_total",
     "Hard-purge outcomes from the daily Celery beat.",
     labelnames=("result",),
 )
 
-# B7 review — Export blob bytes (sum of cleaned-up storage from janitor +
+# Export blob bytes (sum of cleaned-up storage from janitor +
 # user purge). Useful for capacity planning and verifying the lifecycle hygiene.
 B7_EXPORT_BLOB_BYTES = Counter(
     "b7_export_blob_bytes_total",
@@ -108,7 +107,7 @@ B7_WS_FANOUT_FAILURES = Counter(
 
 # ── Histograms ────────────────────────────────────────────────────────────
 
-# B7 review — PDF render duration. WeasyPrint cold-start can dominate the
+# PDF render duration. WeasyPrint cold-start can dominate the
 # first request; this histogram lets ops verify the warm-worker SLO.
 B7_PDF_RENDER_SECONDS = Histogram(
     "b7_pdf_render_seconds",

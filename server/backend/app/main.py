@@ -203,7 +203,7 @@ def _metrics_guard(request: Request) -> None:
 
 @app.get("/metrics", include_in_schema=False, dependencies=[Depends(_metrics_guard)])
 async def metrics() -> "Response":  # type: ignore[name-defined]
-    """B7 review — Prometheus scrape endpoint.
+    """Prometheus scrape endpoint.
 
     Returns the default registry's text exposition format. Bound to `/metrics`
     so a sidecar Prometheus scrape config can pick it up without auth (this

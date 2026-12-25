@@ -28,7 +28,6 @@ notification class.
 from __future__ import annotations
 
 import datetime
-import logging
 import uuid
 
 from sqlalchemy import func, select, update
@@ -42,9 +41,9 @@ from app.models.core import (
     Reminder,
     ReminderOccurrence,
     ReminderOccurrenceStatusEnum,
-    ReminderRepeatEnum,
 )
 from app.services.local_day import day_end, day_start, local_today
+from app.services.medications import _doses_per_day_for_plan
 from app.services.notification_text import (
     local_date_text,
     notification_text,
@@ -54,53 +53,14 @@ from app.services.notification_text import (
 from app.services.notifications import _validate_link, wants_category_sync
 from app.tasks import celery_app
 
-logger = logging.getLogger(__name__)
-
 
 # Alert thresholds in days remaining, **descending**. The crossing detector
 # fires the most-urgent threshold the user has crossed since their last alert
 # for this supply cycle, so a supply that drops 8 → 5 still triggers the
 # 7-day alert (it would not under the old `days_remaining in {...}` check).
 _ALERT_THRESHOLDS_DAYS = (7, 3, 1, 0)
-# Stretch: review reminders fire 7 days before due.
+# Review reminders fire 7 days before due.
 _REVIEW_LEAD_DAYS = 7
-# Approximations used to amortize weekly / monthly schedules into a daily rate
-# (review H7). Keep them named so the docstring stays honest about the
-# assumption — neither has to be exact, the refill projection is conservative
-# guidance, not pharmacy dispensing math.
-_DAYS_PER_WEEK = 7.0
-_DAYS_PER_MONTH = 30.0
-
-
-def _doses_per_day(reminders: list[Reminder]) -> float:
-    """Daily dose rate, **amortized** across weekly / monthly schedules.
-
-    Each active child reminder contributes:
-      * `1.0` for `daily`
-      * `popcount(weekday_mask) / 7` for `weekly` (legacy 0-mask is 7/7=1.0)
-      * `1 / 30` for `monthly`
-      * `0.0` for `once` (one-shot — refill projection ignores it)
-
-    Returns 0.0 when no active rate-bearing reminder exists; callers must
-    check before dividing.
-    """
-    rate = 0.0
-    for r in reminders:
-        if not r.is_active:
-            continue
-        if r.repeat == ReminderRepeatEnum.DAILY:
-            rate += 1.0
-        elif r.repeat == ReminderRepeatEnum.WEEKLY:
-            mask = r.weekday_mask if r.weekday_mask is not None else 0
-            # Legacy lenience (matches reminder_recurrence): an unset mask
-            # means "every day of the week", so popcount = 7.
-            popcount = bin(mask).count("1") if mask > 0 else 7
-            rate += popcount / _DAYS_PER_WEEK
-        elif r.repeat == ReminderRepeatEnum.MONTHLY:
-            rate += 1.0 / _DAYS_PER_MONTH
-        # ONCE intentionally contributes 0 — a one-shot dose can't sustain a
-        # refill projection.
-    return rate
 
 
 def _crossed_threshold(
@@ -220,15 +180,19 @@ def compute_medication_signals() -> dict:
         plans = db.execute(
             select(MedicationPlan).where(MedicationPlan.status == "active")
         ).scalars().all()
+        supplied_plan_ids = [p.id for p in plans if p.refill_supply_units and p.refill_supply_units > 0]
+        reminders_by_plan: dict[uuid.UUID, list[Reminder]] = {}
+        for reminder in db.execute(
+            select(Reminder).where(Reminder.medication_plan_id.in_(supplied_plan_ids))
+        ).scalars():
+            reminders_by_plan.setdefault(reminder.medication_plan_id, []).append(reminder)
+
         for plan in plans:
             plans_seen += 1
 
             # ── Refill check (persistent crossing-detection) ───────────────
             if plan.refill_supply_units and plan.refill_supply_units > 0:
-                rems = db.execute(
-                    select(Reminder).where(Reminder.medication_plan_id == plan.id)
-                ).scalars().all()
-                rate = _doses_per_day(rems)
+                rate = _doses_per_day_for_plan(reminders_by_plan.get(plan.id, []))
                 if rate <= 0:
                     # No rate-bearing reminders (all `once` or all paused) —
                     # cannot project supply. Skip refill check entirely.

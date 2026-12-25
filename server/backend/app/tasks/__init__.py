@@ -41,12 +41,12 @@ celery_app.conf.update(
 )
 
 
-# B7 review P2-4 — single source of truth for the beat schedule.
+# Single source of truth for the beat schedule.
 # Each task module used to mutate `celery_app.conf.beat_schedule` at import
 # time, which made the merged schedule order-dependent on Python's import
 # order. Centralizing here removes the ambiguity.
 celery_app.conf.beat_schedule = {
-    # Reminders (P5)
+    # Reminders
     "materialize_reminders_horizon": {
         "task": "app.tasks.reminders.materialize_reminders_horizon",
         "schedule": 5 * 60,  # every 5 minutes
@@ -55,12 +55,12 @@ celery_app.conf.beat_schedule = {
         "task": "app.tasks.reminders.fire_due_occurrences",
         "schedule": 60,  # every minute
     },
-    # Account purge (P9)
+    # Account purge
     "purge_expired_accounts": {
         "task": "app.tasks.account_purge.purge_expired_accounts",
         "schedule": crontab(hour=3, minute=0),  # daily at 03:00 UTC
     },
-    # Blob janitor (review P1-3)
+    # Blob janitor
     "expire_export_blobs": {
         "task": "app.tasks.maintenance.expire_export_blobs",
         "schedule": crontab(hour=4, minute=0),  # daily at 04:00 UTC

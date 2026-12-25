@@ -35,7 +35,6 @@ Event Envelope (canonical format):
 from __future__ import annotations
 
 import asyncio
-import datetime
 import logging
 import uuid
 from typing import Any, Callable
@@ -307,7 +306,7 @@ async def handle_ws_event(
             return
         # Validate emoji length using grapheme clusters to correctly handle
         # multi-codepoint emoji sequences (e.g. skin-tone modifiers, ZWJ sequences).
-        # The WsReactMessage schema allows max_length=64 bytes; mirror that here.
+        # Cap the emoji at 64 bytes.
         if len(emoji.encode("utf-8")) > 64:
             await ack_error("INVALID_PAYLOAD", "emoji exceeds maximum allowed length.")
             return

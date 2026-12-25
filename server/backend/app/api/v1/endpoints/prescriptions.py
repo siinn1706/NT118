@@ -1,4 +1,4 @@
-"""Prescription assets endpoints (B7 P4).
+"""Prescription assets endpoints.
 
   * `POST   /v1/appointments/{id}/prescription/assets`           upload (multipart)
   * `GET    /v1/appointments/{id}/prescription/assets`           list metadata only
@@ -11,7 +11,6 @@ the list response; they are also never logged.
 from __future__ import annotations
 
 import asyncio
-import logging
 import uuid
 from typing import Annotated
 
@@ -43,8 +42,6 @@ from app.services.upload_security import (
     stored_file_response_headers,
 )
 from app.services.security_logging import log_resource_access_denied
-
-logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/appointments", tags=["Prescriptions"])
 

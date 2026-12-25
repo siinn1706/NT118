@@ -37,7 +37,7 @@ from app.services.audit import audit
 from app.services.security_logging import log_resource_access_denied
 
 
-# B7 review P1-10 — per-user rate limit on PDF export. WeasyPrint is CPU-heavy
+# Per-user rate limit on PDF export. WeasyPrint is CPU-heavy
 # enough that a small token bucket keeps a single user from monopolising the
 # Celery worker pool. Tuned conservatively; bump if real workloads need more.
 _PDF_RATE_LIMIT_KEY = "rate:reports.export-pdf:{user_id}"
@@ -229,7 +229,7 @@ async def get_report_trends_batch(
     return TrendAnalysisBatchResponse(data=data)
 
 
-# ─── B7 P10 — PDF report export ──────────────────────────────────────────
+# ─── PDF report export ──────────────────────────────────────────
 
 
 @router.post(
@@ -257,10 +257,10 @@ async def request_report_pdf(
             message=f"Unknown sections: {', '.join(invalid)}",
         )
 
-    # B7 review P1-10 — gate request rate per user before queueing the work.
+    # Gate request rate per user before queueing the work.
     await _enforce_pdf_rate_limit(redis, current_user.id)
 
-    # B7 review P1-9 — the worker rebuilds the snapshot from `(user_id, request_id)`.
+    # The worker rebuilds the snapshot from `(user_id, request_id)`.
     # We no longer ship the snapshot through the broker.
     req = await report_export_svc.request_report_export(
         db=db,

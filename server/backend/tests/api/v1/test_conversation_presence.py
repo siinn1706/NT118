@@ -261,7 +261,6 @@ async def test_connection_manager_disconnect_broadcasts_offline_only_on_last_soc
 @pytest.mark.asyncio
 async def test_former_friends_direct_chat_requires_friendship_for_presence_and_sending(monkeypatch):
     import datetime
-    from contextlib import asynccontextmanager
     from types import SimpleNamespace
     from starlette.websockets import WebSocketState
     from app.core.security import get_current_user

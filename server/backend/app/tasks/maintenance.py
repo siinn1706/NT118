@@ -1,4 +1,4 @@
-"""B7 review P1-3 — MinIO blob janitor.
+"""MinIO blob janitor.
 
 Daily Celery beat sweeps two surfaces:
 
@@ -21,7 +21,7 @@ from __future__ import annotations
 import datetime
 import logging
 
-from sqlalchemy import select, update
+from sqlalchemy import select
 
 from app.adapters.database import get_sync_db_context
 from app.adapters.storage import delete_object

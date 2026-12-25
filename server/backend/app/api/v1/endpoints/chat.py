@@ -1,14 +1,10 @@
-"""Legacy AI chat WebSocket — REMOVED in plans/ai-chat-completion/plan.md.
+"""Retired AI chat WebSocket.
 
-The previous ``/ws/chat/{user_id}`` route bridged a raw socket to the
-worker's stub ``/api/ai/generate`` endpoint and never persisted messages
-into the ``messages`` table. With the new orchestrator the AI replies flow
-through the canonical chat WS at ``/ws`` (see ``backend/app/main.py``)
-and use the same ``Conversation`` / ``Message`` rows as human chat.
-
-We keep this module so any stale ``include_router(chat_ws_router)`` import
-in ``main.py`` continues to resolve, but the router is intentionally empty
-— the FE no longer calls this URL.
+AI replies flow through the canonical chat WS at ``/ws`` (see
+``backend/app/main.py``) and use the same ``Conversation`` / ``Message`` rows
+as human chat. ``/ws/chat/{user_id}`` stays registered only to tell old
+clients so: it accepts the socket, sends an ``ENDPOINT_DEPRECATED`` error and
+closes with code 4410.
 """
 from __future__ import annotations
 

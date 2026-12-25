@@ -194,7 +194,7 @@ async def count_unread(db: AsyncSession, user_id: uuid.UUID) -> int:
     return int(result.scalar_one() or 0)
 
 
-# B7 review P2-7 — Notification.link allowlist.
+# Notification.link allowlist.
 #
 # `link` is consumed by FE code that calls `router.push(link)` /
 # `window.location.assign(link)`. Without validation, anything that flows

@@ -44,22 +44,6 @@ _HEALTH_ADVICE_ACTION_TYPES = {
     "open_chat",
     "track_vitals",
 }
-_HEALTH_ADVICE_UNSAFE_MARKERS = (
-    "diagnose",
-    "prescribe",
-    "start medication",
-    "stop medication",
-    "change medication",
-    "increase dose",
-    "decrease dose",
-    "chẩn đoán",
-    "kê đơn",
-    "bắt đầu thuốc",
-    "ngừng thuốc",
-    "đổi liều",
-    "tăng liều",
-    "giảm liều",
-)
 
 _DIAGNOSIS_DISCLAIMER_RE = re.compile(
     r"\b(?:khong|not|cannot|can't)\s+(?:(?:the|phai|a)\s+)?(?:chan\s+doan|diagnos\w*)\b",

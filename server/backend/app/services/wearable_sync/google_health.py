@@ -45,7 +45,7 @@ _HEALTH_API_BASE: Final[str] = "https://health.googleapis.com/v1"
 # ── Scopes requested at consent time. Take the maximum set the spec
 # enumerates so a single grant covers every metric the normalizer maps.
 # Reference: https://developers.google.com/health/scopes
-# Per spec §3.5: activity, heart rate, sleep, body composition, SpO2,
+# Covers activity, heart rate, sleep, body composition, SpO2,
 # skin temp, breathing, stress, cardio fitness, ECG. ──
 _DEFAULT_SCOPES: Final[tuple[str, ...]] = (
     "openid",

@@ -39,7 +39,6 @@ from app.models.core import (
     ReminderOccurrence,
     ReminderOccurrenceStatusEnum,
     ReminderRepeatEnum,
-    ReminderTypeEnum,
 )
 from app.schemas.medications import (
     AdherenceDTO,
@@ -54,7 +53,6 @@ from app.schemas.medications import (
     MedicationPlanDetailDTO,
     MedicationPlanUpdateBody,
     MedicationRefillBody,
-    _canonicalize_dose_times,
 )
 from app.schemas.reminders import ReminderCreateBody
 from app.services import reminders as reminder_svc
@@ -129,6 +127,10 @@ def _normalize_pause_until(value: Optional[datetime.datetime]) -> Optional[datet
 # ─────────────────────────────────────────────────────────────────────────────
 
 
+# Approximations used to amortize weekly / monthly schedules into a daily rate.
+# Keep them named so the docstring stays honest about the assumption — neither
+# has to be exact, the refill projection is conservative guidance, not pharmacy
+# dispensing math.
 _DAYS_PER_WEEK = 7.0
 _DAYS_PER_MONTH = 30.0
 
@@ -143,7 +145,7 @@ def _doses_per_day_for_plan(reminders: Iterable[Reminder]) -> float:
       * `0.0` for `once` (single-shot — refill projection ignores it)
 
     Returns 0.0 when nothing rate-bearing is active. Callers handle that case
-    explicitly (refill projection skips). Mirrors `app.tasks.medications._doses_per_day`.
+    explicitly (refill projection skips).
     """
     rate = 0.0
     for r in reminders:
@@ -153,11 +155,14 @@ def _doses_per_day_for_plan(reminders: Iterable[Reminder]) -> float:
             rate += 1.0
         elif r.repeat == ReminderRepeatEnum.WEEKLY:
             mask = r.weekday_mask if r.weekday_mask is not None else 0
+            # Legacy lenience (matches reminder_recurrence): an unset mask
+            # means "every day of the week", so popcount = 7.
             popcount = bin(mask).count("1") if mask > 0 else 7
             rate += popcount / _DAYS_PER_WEEK
         elif r.repeat == ReminderRepeatEnum.MONTHLY:
             rate += 1.0 / _DAYS_PER_MONTH
-        # ONCE deliberately contributes 0.
+        # ONCE intentionally contributes 0 — a one-shot dose can't sustain a
+        # refill projection.
     return rate
 
 
@@ -352,7 +357,7 @@ async def _stop_open_occurrences_for_reminders(
     open occurrence so the firing tick doesn't deliver a notification for a med
     the user explicitly stopped.
 
-    * Upcoming doses become `CANCELLED` (review M5), not `SKIPPED`: adherence
+    * Upcoming doses become `CANCELLED`, not `SKIPPED`: adherence
       ignores them, because the user never had a chance to take them.
     * Doses that were already due become `MISSED`: overdue `pending` rows, and
       `snoozed` rows even when the snooze ends later, since snoozing moves
@@ -418,7 +423,7 @@ async def _refresh_refill_projection(
 ) -> None:
     """Recompute `next_refill_estimated_at` from current supply + dose rate.
 
-    `dpd` is now an **amortized** float rate (review H7) so weekly /
+    `dpd` is now an **amortized** float rate so weekly /
     monthly meds with low frequency get realistic projections (e.g.,
     14 doses on a Mon+Thu schedule lasts ≈ 49 days, not 7).
 
@@ -788,7 +793,7 @@ async def log_refill(
     plan.refill_supply_units = body.supply_units
     plan.last_refill_at = body.refilled_at or datetime.datetime.now(datetime.timezone.utc)
     # Reset the alert-crossing latch so the new supply cycle re-fires every
-    # threshold as it's crossed (review H6 follow-up).
+    # threshold as it's crossed.
     plan.last_refill_alert_threshold = None
     await _refresh_refill_projection(db, plan)
     await db.flush()
@@ -903,7 +908,7 @@ async def compute_adherence(
 ) -> Optional[AdherenceDTO]:
     """Aggregate occurrence statuses for a plan over [now-period, now).
 
-    `cancelled` rows (system-cancellations from pause/archive — review M5)
+    `cancelled` rows (system-cancellations from pause/archive)
     are EXCLUDED from both numerator and denominator: the user never had a
     chance to take those doses, so they should not depress the percent.
     User-initiated `skipped` rows are still counted in the denominator.

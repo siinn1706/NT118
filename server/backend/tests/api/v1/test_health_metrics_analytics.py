@@ -6,7 +6,6 @@ Tests the FastAPI app directly using httpx.AsyncClient.
 import pytest
 import pytest_asyncio
 from httpx import AsyncClient, ASGITransport
-from unittest.mock import AsyncMock
 import uuid
 
 from app.main import app
