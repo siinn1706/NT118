@@ -120,6 +120,8 @@ ingress:
 cloudflared tunnel run healthos-demo
 ```
 
+On the demo machine, double-clicking `server\start_PROD.bat` does sections 2 and 4 in one step: it starts Docker Desktop if needed, the 9router LLM proxy, the already built production stack and the tunnel from `config.yml`, prints whether both public hostnames answer, and restarts the tunnel if it stops. Keep its window open. `server\start_PROD.bat -Build` rebuilds the images first (use it after pulling new code) and `-CheckOnly` only checks. Only the Core API and the web app are public; Postgres, Redis, MinIO, the workers and the LLM proxy have no public hostname.
+
 Check both hostnames from the phone's browser: `https://api.<your-domain>/health` returns `{"status":"ok"}`.
 
 ## 5. Point the Android app at it
@@ -151,7 +153,7 @@ Rebuild and install. In a debug build, open **Tôi → Design gallery → Ping b
 - [ ] **Verify `/metrics` is closed:** `curl -i https://api.<your-domain>/metrics` returns `404` without `X-Metrics-Token`.
 - [ ] **Warm the AI worker:** run one test meal photo through `POST /v1/meals/analyze-photo` so the vision model is already loaded in memory (< 15 s turnaround during demo).
 - [ ] **Verify SMTP:** confirm `SMTP_HOST`, `SMTP_USER`, `SMTP_PASSWORD` are set in `server/infra/env/.env.master`, re-rendered, and `POST /v1/emergency/sos` delivers an email to the test contact inbox.
-- [ ] **Start named tunnel:** `cloudflared tunnel run healthos-demo`.
+- [ ] **Start named tunnel:** `cloudflared tunnel run healthos-demo`, or `server\start_PROD.bat` for the stack and the tunnel together.
 - [ ] **Health-check both hostnames from the Pixel 8:**
   - `https://api.<your-domain>/health` returns `{"status":"ok"}`.
   - `https://app.<your-domain>/e/<active-token>` loads the public Emergency Health Card.
