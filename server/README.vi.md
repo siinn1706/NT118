@@ -103,7 +103,7 @@ Browser -> Next.js BFF (/api/v1/**) -> Core API (/v1/**) -> PostgreSQL / Redis /
 bash infra/scripts/setup.sh
 ```
 
-Lệnh này copy các file env example, tải model AI YOLO từ Google Drive, cài npm deps, tạo Python venv, cài pip deps và chạy DB migrations.
+Lệnh này copy các file env example, tải model AI YOLO (từ `AI_YOLO_MIRROR_URL`, mặc định là repo `h-nam01/FoodDetector`), cài npm deps, tạo Python venv, cài pip deps và chạy DB migrations.
 
 Bước tải model verify SHA256 theo `AI_YOLO_MODEL_SHA256` đã pin. Setup fail sớm nếu hash trống — giá trị pin nằm trong `infra/env/.env.master.example`, nên clone mới chạy được luôn. Nếu checkout cũ có `infra/env/.env.master` từ trước commit pin hash, refresh trước khi chạy lại setup:
 

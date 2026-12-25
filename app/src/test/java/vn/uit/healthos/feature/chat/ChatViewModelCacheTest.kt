@@ -160,6 +160,16 @@ class ChatViewModelCacheTest {
     }
 
     @Test
+    fun `a reply the server could not finish is still marked failed after a reload`() = runTest {
+        api.latest = listOf(dto("question", user = true), dto("apology").copy(status = "failed"), dto("answer"))
+
+        val vm = viewModel()
+        advanceUntilIdle()
+
+        assertEquals(listOf(false, true, false), vm.state.value.messages.map { it.isError })
+    }
+
+    @Test
     fun `the newest page replaces the list unless it overlaps what is shown`() {
         val shown = listOf(ui("a"), ui("b"))
 

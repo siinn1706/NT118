@@ -39,6 +39,8 @@ data class ChatMessageDto(
     @SerialName("content_type") val contentType: String = "text",
     val attachments: List<ChatAttachmentDto>? = null,
     @SerialName("ai_metadata") val aiMetadata: JsonObject? = null,
+    /** `failed` marks an AI reply the server could not finish; its text is an apology, not an answer. */
+    val status: String = "completed",
     @SerialName("created_at") val createdAt: String = "",
 )
 

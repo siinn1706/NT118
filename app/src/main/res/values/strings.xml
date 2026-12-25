@@ -72,6 +72,7 @@
     <string name="auth_pw_rule_special">Có ít nhất 1 ký tự đặc biệt (!@#$…)</string>
     <string name="auth_error_required">Vui lòng không để trống</string>
     <string name="auth_error_username_short">Tên đăng nhập tối thiểu 3 ký tự</string>
+    <string name="auth_error_username_invalid">Dùng 3–30 ký tự: chữ không dấu, số hoặc dấu gạch dưới, bắt đầu bằng chữ cái</string>
     <string name="auth_error_already_taken">Đã được sử dụng</string>
     <string name="auth_error_invalid_email">Email không hợp lệ</string>
     <string name="auth_error_weak_password">Mật khẩu chưa đáp ứng đủ yêu cầu</string>
@@ -168,6 +169,8 @@
     <string name="settings_app_lock_subtitle">Yêu cầu vân tay hoặc mã PIN sau 60 giây ở nền</string>
     <string name="settings_app_lock_unavailable">Thiết bị chưa thiết lập vân tay hoặc khóa màn hình</string>
     <string name="settings_about_section">Thông tin kết nối</string>
+    <string name="settings_weather_source_label">Nguồn dữ liệu thời tiết</string>
+    <string name="settings_weather_source_value">Open-Meteo.com (CC BY 4.0)</string>
     <string name="settings_server_url_label">Máy chủ API</string>
 
     <!-- App Lock -->
@@ -214,7 +217,7 @@
     <string name="steps_notification_body">Hôm nay: %1$d bước</string>
     <string name="steps_notification_public_body">Đang theo dõi hoạt động trong nền</string>
     <string name="climate_title">Thời tiết &amp; Không khí</string>
-    <string name="climate_source_time">Open-Meteo · %1$s</string>
+    <string name="climate_place_time">%1$s · %2$s</string>
     <string name="climate_temp_label">Nhiệt độ</string>
     <string name="climate_feels_like">Cảm nhận %1$d°C</string>
     <string name="climate_uv_label">Chỉ số UV</string>
@@ -222,6 +225,7 @@
     <string name="climate_warn_aqi">Chất lượng không khí kém (AQI &gt; 150). Hạn chế tập luyện ngoài trời.</string>
     <string name="climate_warn_uv">Chỉ số UV rất cao (UV ≥ 8). Tránh nắng gắt hoặc tập trong nhà.</string>
     <string name="climate_warn_aqi_uv">AQI &gt; 150 và UV ≥ 8. Nên chuyển bài tập vào trong nhà và uống đủ nước.</string>
+    <string name="climate_warn_aqi_sensitive">Không khí kém cho nhóm nhạy cảm (AQI trên 100). Trẻ nhỏ, người lớn tuổi, người có bệnh tim hoặc phổi nên hạn chế vận động mạnh ngoài trời.</string>
     <string name="climate_good_outdoor">Điều kiện thời tiết thuận lợi cho hoạt động ngoài trời.</string>
     <string name="climate_permission_prompt">Cấp quyền vị trí gần đúng để nhận gợi ý nước uống và cảnh báo AQI/UV.</string>
 

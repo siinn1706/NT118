@@ -36,6 +36,7 @@ class SosOutboxHandlerTest {
         override suspend fun listTokens(): DataEnvelope<List<EmergencyShareTokenDto>> = error("unused")
         override suspend fun revokeToken(tokenId: String): DataEnvelope<List<EmergencyShareTokenDto>> = error("unused")
         override suspend fun sendSosEmail(body: SosEmailRequestBody) = DataEnvelope(result)
+        override suspend fun getSosDelivery(eventId: String): DataEnvelope<SosDeliveryReportDto> = error("unused")
     }
 
     @Test

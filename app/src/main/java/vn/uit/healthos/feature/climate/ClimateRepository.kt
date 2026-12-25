@@ -15,6 +15,7 @@ import dagger.multibindings.IntoSet
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
 import java.math.BigDecimal
 import java.math.RoundingMode
 import vn.uit.healthos.core.data.session.UserDataCleanup
@@ -44,11 +45,21 @@ class ClimateRepository @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val forecastApi: OpenMeteoForecastApi,
     private val airQualityApi: OpenMeteoAirQualityApi,
+    private val placeNames: PlaceNameResolver,
     private val todaySnapshotRepository: TodaySnapshotRepository,
     private val coachTrigger: CoachTrigger,
 ) {
     @Volatile
     private var cached: ClimateConditions? = null
+
+    /** Where [cached] was read. */
+    @Volatile
+    private var cachedAt: Pair<Double, Double>? = null
+
+    /** The last place that got a name, so a new reading from the same place does not ask again. */
+    @Volatile
+    private var namedPlace: Pair<Pair<Double, Double>, String>? = null
+    private val placeMutex = Mutex()
 
     fun hasLocationPermission(): Boolean {
         val coarse = ContextCompat.checkSelfPermission(
@@ -65,6 +76,30 @@ class ClimateRepository @Inject constructor(
     /** Clears the in-memory weather snapshot on sign-out or account switch. */
     fun clearCache() {
         cached = null
+        cachedAt = null
+        namedPlace = null
+    }
+
+    /**
+     * The cached conditions once the phone has named their place; null while the name is unknown. Separate from
+     * [getConditions] because a phone's geocoder can take seconds and the weather should not wait for it.
+     */
+    suspend fun namePlace(): ClimateConditions? {
+        val place = cachedAt ?: return null
+        cached?.takeIf { it.placeName != null }?.let { return it }
+        // One search at a time: the caller already searching shows the name when it is found.
+        if (!placeMutex.tryLock()) return null
+        try {
+            val stored = todaySnapshotRepository.storedPlaceName(place.first, place.second)
+            val name = stored ?: retryForName { placeNames.nameOf(place.first, place.second) } ?: return null
+            // The user may have signed out or moved while the geocoder was working.
+            if (cachedAt != place) return null
+            if (stored == null) todaySnapshotRepository.rememberPlaceName(place.first, place.second, name)
+            namedPlace = place to name
+            return cached?.copy(placeName = name)?.also { cached = it }
+        } finally {
+            placeMutex.unlock()
+        }
     }
 
     /** Returns cached conditions if < 1 hour old, otherwise fetches from Open-Meteo. Null on error or no permission. */
@@ -94,9 +129,11 @@ class ClimateRepository @Inject constructor(
                     usAqi = aqi?.usAqi,
                     pm25 = aqi?.pm25,
                     fetchedAtMs = now,
+                    placeName = namedPlace?.takeIf { it.first == lat to lon }?.second,
                 )
             }
         }.getOrNull()?.also { fresh ->
+            cachedAt = lat to lon
             cached = fresh
             // Background work runs in a fresh process with no in-memory cache, so keep the reading on disk too.
             runCatching { todaySnapshotRepository.rememberClimate(fresh) }
