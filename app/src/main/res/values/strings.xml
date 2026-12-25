@@ -9,8 +9,6 @@
     <string name="nav_tab_bar_collapsed">Thanh tab đã thu gọn, đang ở %1$s</string>
     <string name="nav_tab_bar_expand">mở rộng thanh tab</string>
 
-    <string name="feature_auth">Đăng nhập</string>
-    <string name="feature_onboarding">Thiết lập hồ sơ</string>
     <string name="feature_safety">An toàn</string>
     <string name="feature_ppg">Đo nhịp tim</string>
     <string name="feature_design_gallery">Thư viện giao diện</string>
@@ -24,7 +22,6 @@
     <string name="action_cancel">Hủy</string>
     <string name="action_delete">Xóa</string>
     <string name="action_save">Lưu</string>
-    <string name="placeholder_coming_in_phase">Sẽ có ở giai đoạn %1$d</string>
 
     <string name="error_network">Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.</string>
     <string name="error_session_expired">Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.</string>
@@ -37,7 +34,6 @@
     <string name="auth_password_label">Mật khẩu</string>
     <string name="auth_confirm_password_label">Xác nhận mật khẩu</string>
     <string name="auth_new_password_label">Mật khẩu mới</string>
-    <string name="auth_toggle_password">Hiện hoặc ẩn mật khẩu</string>
     <string name="auth_forgot_password">Quên mật khẩu?</string>
     <string name="auth_sign_in_action">Đăng nhập</string>
     <string name="auth_or">hoặc</string>
@@ -194,9 +190,6 @@
     <string name="home_outbox_pending">Có %1$d mục chờ đồng bộ khi có mạng.</string>
     <string name="home_vital_score_label">Chỉ số sức khỏe</string>
     <string name="home_vital_score_cd">Chỉ số sức khỏe %1$d trên 100</string>
-    <string name="home_vital_state_good">Trạng thái rất tốt, duy trì nhịp độ nhé!</string>
-    <string name="home_vital_state_watch">Đang ở mức ổn, hãy bổ sung vận động và nước.</string>
-    <string name="home_vital_state_alert">Cần chú ý mục tiêu vận động và nước uống hôm nay.</string>
     <string name="home_steps_permission_prompt">Cấp quyền đếm bước chân để tự động ghi nhận hoạt động hằng ngày.</string>
     <string name="home_metric_steps">Bước chân</string>
     <string name="home_metric_calories">Năng lượng</string>
@@ -280,7 +273,6 @@
     <string name="chat_empty_prompt">Hãy hỏi Bác sĩ AI về bữa ăn, nhịp tim, thuốc hoặc triệu chứng của bạn.</string>
     <string name="chat_input_placeholder">Nhập câu hỏi sức khỏe…</string>
     <string name="chat_attach_photo">Đính kèm ảnh</string>
-    <string name="chat_voice_input">Nhập bằng giọng nói</string>
     <string name="chat_stop_stream">Dừng phản hồi</string>
     <string name="chat_send_action">Gửi</string>
     <string name="chat_quick_reminder_title">Tạo nhắc nhở nhanh</string>

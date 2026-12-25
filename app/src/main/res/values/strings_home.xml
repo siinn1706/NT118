@@ -2,13 +2,7 @@
 <resources>
     <string name="home_vital_score_empty_value">—</string>
     <string name="home_vital_score_empty_cd">Chưa đủ dữ liệu để tính chỉ số sức khỏe</string>
-    <string name="home_vital_state_empty">Chưa đủ dữ liệu. Hãy ghi bước chân, nước uống hoặc bữa ăn để tính chỉ số.</string>
 
-    <string name="home_insight_calorie_low">Bạn đang ăn dưới nhu cầu năng lượng trong ngày.</string>
-    <string name="home_insight_calorie_high">Lượng calo hôm nay cao hơn mức khuyến nghị.</string>
-    <string name="home_insight_calorie_normal">Năng lượng hôm nay đang gần mức mục tiêu.</string>
-    <string name="home_insight_activity_good">Bạn có dữ liệu vận động, tiếp tục duy trì để cải thiện sức khỏe.</string>
-    <string name="home_insight_generic">Tiếp tục ghi lại dữ liệu sức khỏe hằng ngày để nhận gợi ý phù hợp hơn.</string>
 
     <string name="home_ex_generic_title">Vận động nhẹ nhàng</string>
     <string name="home_ex_generic_message">Dành vài phút đi bộ hoặc giãn cơ hôm nay để duy trì sức khỏe.</string>
