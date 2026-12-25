@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import {
   META_COOKIE_NAME,
+  MFA_CHALLENGE_COOKIE_NAME,
+  MFA_CHALLENGE_COOKIE_PATH,
   REFRESH_COOKIE_MAX_AGE,
   REFRESH_COOKIE_NAME,
   REFRESH_COOKIE_SECURE,
@@ -134,6 +136,34 @@ export function readCoreAuthPayload(payload: unknown): CoreAuthPayload | null {
     roles: filterIdentifierArray(data.roles, 32, 1, 64),
     permissions: filterIdentifierArray(data.permissions, 256, 1, 128),
   };
+}
+
+export interface CoreMfaChallenge {
+  challenge_id: string;
+  expires_in_seconds: number;
+}
+
+/** Core answers a sign-in with this instead of tokens when the account has MFA on. */
+export function readCoreMfaChallenge(payload: unknown): CoreMfaChallenge | null {
+  if (!isRecord(payload) || !isRecord(payload.data)) return null;
+  const { mfa_required, challenge_id, expires_in_seconds } = payload.data;
+  if (mfa_required !== true || typeof challenge_id !== "string" || !challenge_id) return null;
+  if (typeof expires_in_seconds !== "number") return null;
+  return { challenge_id, expires_in_seconds };
+}
+
+export function applyMfaChallengeCookie(response: NextResponse, challenge: CoreMfaChallenge): void {
+  response.cookies.set(MFA_CHALLENGE_COOKIE_NAME, challenge.challenge_id, {
+    httpOnly: true,
+    secure: SESSION_COOKIE_SECURE,
+    sameSite: "lax",
+    maxAge: challenge.expires_in_seconds,
+    path: MFA_CHALLENGE_COOKIE_PATH,
+  });
+}
+
+export function clearMfaChallengeCookie(response: NextResponse): void {
+  response.cookies.delete({ name: MFA_CHALLENGE_COOKIE_NAME, path: MFA_CHALLENGE_COOKIE_PATH });
 }
 
 /**

@@ -4,15 +4,21 @@
  *
  * Proxies to Core BE: POST /v1/auth/login/mfa and stores returned tokens in
  * httpOnly session cookies without returning raw tokens to browser JavaScript.
+ *
+ * Sign-ins keep the challenge in an httpOnly cookie and send only the code; the
+ * password reset form sends its `challenge_id` in the body.
  */
 import { NextRequest, NextResponse } from "next/server";
 
 import {
   applyAuthCookies,
+  clearMfaChallengeCookie,
   readCoreAuthPayload,
   sessionUserFromCoreAuth,
 } from "@/lib/bff-auth-session";
+import { MFA_CHALLENGE_COOKIE_NAME } from "@/lib/bff-auth-cookie";
 import { normalizeCoreError } from "@/lib/bff-error-normalize";
+import { endsMfaStep } from "@/lib/mfa-step";
 import { fetchWithTimeout, parseJsonBody } from "@/lib/bff-fetch-utils";
 import { assertSameOrigin } from "@/lib/bff-origin-guard";
 import { enforceRateLimit, RATE_LIMITS } from "@/lib/bff-rate-limit";
@@ -49,6 +55,16 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  const { challenge_id: bodyChallenge, ...fields } = body as Record<string, unknown>;
+  const usesCookie = bodyChallenge === undefined;
+  const challengeId = usesCookie ? req.cookies.get(MFA_CHALLENGE_COOKIE_NAME)?.value : bodyChallenge;
+  if (!challengeId) {
+    return NextResponse.json(
+      { error: { code: "MFA_CHALLENGE_INVALID", message: "MFA challenge is invalid or expired." } },
+      { status: 401 },
+    );
+  }
+
   let res: Response;
   try {
     res = await fetchWithTimeout(`${CORE_API_URL}/v1/auth/login/mfa`, {
@@ -57,7 +73,7 @@ export async function POST(req: NextRequest) {
         "Content-Type": "application/json",
         ...visitorIpHeaders(req.headers),
       },
-      body: JSON.stringify(body),
+      body: JSON.stringify({ ...fields, challenge_id: challengeId }),
     });
   } catch {
     return NextResponse.json(
@@ -75,7 +91,10 @@ export async function POST(req: NextRequest) {
   }
 
   if (!res.ok) {
-    return NextResponse.json(normalizeCoreError(data, res.status), { status: res.status });
+    const failure = normalizeCoreError(data, res.status);
+    const response = NextResponse.json(failure, { status: res.status });
+    if (usesCookie && endsMfaStep(failure.error.code)) clearMfaChallengeCookie(response);
+    return response;
   }
 
   const auth = readCoreAuthPayload(data);
@@ -91,5 +110,6 @@ export async function POST(req: NextRequest) {
     { status: res.status },
   );
   applyAuthCookies(response, auth);
+  if (usesCookie) clearMfaChallengeCookie(response);
   return response;
 }

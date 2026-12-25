@@ -4,7 +4,12 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { exchangeGitHubCodeForToken, getGitHubUserInfo, getGitHubEmails } from "@/lib/oauth/github";
-import { applyAuthCookies, readCoreAuthPayload } from "@/lib/bff-auth-session";
+import {
+  applyAuthCookies,
+  applyMfaChallengeCookie,
+  readCoreAuthPayload,
+  readCoreMfaChallenge,
+} from "@/lib/bff-auth-session";
 import { CORE_API_URL } from "@/lib/env";
 import { isCoreUpstreamUnreachable } from "@/lib/core-upstream-errors";
 import { buildSignedBffOAuthProfile } from "@/lib/oauth/bff-exchange-signature";
@@ -209,11 +214,30 @@ export async function GET(request: NextRequest) {
           ),
         );
       }
+      if ((coreError?.detail?.code ?? coreError?.error?.code) === "ACCOUNT_LOCKED") {
+        return withGitHubCookieCleanup(
+          NextResponse.redirect(
+            buildLocalizedAppUrl(context, "/login", { oauth_error: "account_locked" }),
+          ),
+        );
+      }
       console.error("Core BE token exchange failed:", coreError);
       throw new Error("Core BE authentication failed");
     }
 
     const coreData = await coreRes.json().catch(() => null);
+    const challenge = readCoreMfaChallenge(coreData);
+    if (challenge) {
+      const response = NextResponse.redirect(
+        buildLocalizedAppUrl(context, "/login", {
+          mfa: "required",
+          ...(context.postLoginPath ? { from: context.postLoginPath } : {}),
+        }),
+      );
+      applyMfaChallengeCookie(response, challenge);
+      return withGitHubCookieCleanup(response);
+    }
+
     const auth = readCoreAuthPayload(coreData);
     if (!auth) {
       throw new Error("Core BE returned no token payload");

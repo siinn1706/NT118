@@ -52,3 +52,9 @@ export const REFRESH_COOKIE_MAX_AGE =
   parsePositiveInt(process.env.REFRESH_COOKIE_MAX_AGE) ?? DEFAULT_REFRESH_COOKIE_MAX_AGE;
 
 export const REFRESH_COOKIE_SECURE = SESSION_COOKIE_SECURE;
+
+/** Holds Core's MFA login challenge between the first sign-in step and the code. */
+export const MFA_CHALLENGE_COOKIE_NAME = "healthos.mfa_challenge";
+
+/** Only the route that verifies the code gets the challenge back. */
+export const MFA_CHALLENGE_COOKIE_PATH = "/api/v1/auth/login/mfa";

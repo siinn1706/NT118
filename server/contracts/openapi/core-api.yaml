@@ -11413,6 +11413,8 @@ paths:
       - Auth
   /v1/auth/mobile-oauth/redeem:
     post:
+      description: 'Answer like `/login`: a token pair, or an MFA challenge when the
+        account has MFA on.'
       operationId: redeem_mobile_oauth_handoff_v1_auth_mobile_oauth_redeem_post
       requestBody:
         content:
@@ -11425,7 +11427,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AuthTokenResponse'
+                $ref: '#/components/schemas/AuthLoginResponse'
           description: Successful Response
         '400':
           content:
@@ -11892,7 +11894,8 @@ paths:
       description: "Exchange an OAuth profile (from BFF) for a Core BE JWT.\n\nFlow:\n\
         \  1. BFF calls this endpoint after OAuth login succeeds.\n  2. Core BE finds\
         \ or creates a User.\n  3. Core BE returns a JWT access token bound to the\
-        \ user.id.\n\nProduction/staging require the BFF to sign a short-lived exchange\
+        \ user.id, or an MFA\n     challenge for `/login/mfa` when the account has\
+        \ MFA on.\n\nProduction/staging require the BFF to sign a short-lived exchange\
         \ envelope.\nCore validates issuer, audience, expiry, nonce replay, and the\
         \ profile\nfields before minting Core tokens. Provider JWKS verification can\
         \ replace\nthis interim trust boundary later without changing the user-facing\
@@ -11909,7 +11912,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AuthTokenResponse'
+                $ref: '#/components/schemas/AuthLoginResponse'
           description: Successful Response
         '400':
           content:

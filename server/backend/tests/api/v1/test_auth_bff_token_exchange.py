@@ -10,7 +10,7 @@ from fastapi import HTTPException
 
 from app.api.v1.endpoints import auth as auth_endpoints
 from app.core.config import Settings
-from app.schemas.auth import AuthToken, MobileOAuthHandoffBody, OAuthProfile
+from app.schemas.auth import AuthToken, MfaLoginRequired, MobileOAuthHandoffBody, OAuthProfile
 
 
 MOBILE_STATE = "a" * 64
@@ -55,6 +55,12 @@ class _FakeRedis:
             return None
         self.values[key] = value
         return True
+
+    async def setex(self, key: str, _ttl: int, value: str):
+        self.values[key] = value
+
+    async def get(self, key: str):
+        return self.values.get(key)
 
     async def getdel(self, key: str):
         return self.values.pop(key, None)
@@ -429,6 +435,94 @@ async def test_mobile_oauth_handoff_rejects_pending_deletion_before_token_issue(
     assert exc_info.value.status_code == 403
     assert exc_info.value.detail["code"] == "ACCOUNT_PENDING_DELETION"
     assert exc_info.value.detail["details"]["restore_ticket"]
+
+
+async def _sign_in_through_bff(endpoint: str, user, redis, monkeypatch):
+    """Run the last Core step of a web (`token`) or mobile (`redeem`) OAuth sign-in."""
+
+    async def _issue_auth_token(**_kwargs):
+        raise AssertionError("no tokens before the MFA code")
+
+    monkeypatch.setattr(auth_endpoints, "_issue_auth_token", _issue_auth_token)
+    db = _FakeRedeemDb(user)
+
+    if endpoint == "redeem":
+        code = "mobile-oauth-code-0123456789abcdef"
+        await redis.set(
+            auth_endpoints._mobile_oauth_handoff_key(code),
+            json.dumps({
+                "user_id": str(user.id),
+                "provider": "google",
+                "mobile_state": MOBILE_STATE,
+                "mobile_code_challenge": MOBILE_CODE_CHALLENGE,
+            }),
+        )
+        return await auth_endpoints.redeem_mobile_oauth_handoff(
+            body=auth_endpoints.MobileOAuthRedeemBody(
+                code=code, state=MOBILE_STATE, code_verifier=MOBILE_CODE_VERIFIER
+            ),
+            request=_fake_request(),
+            db=db,
+            redis=redis,
+        )
+
+    async def _get_or_create_user_from_oauth(_body, _db):
+        if user.deleted_at is not None:
+            raise auth_endpoints.UserPendingDeletion(user.id, user.purge_at)
+        return user
+
+    monkeypatch.setattr(auth_endpoints, "settings", SimpleNamespace(bff_shared_secret="expected-secret"))
+    monkeypatch.setattr(auth_endpoints, "get_or_create_user_from_oauth", _get_or_create_user_from_oauth)
+    return await auth_endpoints.exchange_oauth_profile_for_token(
+        body=OAuthProfile(
+            provider="github",
+            provider_account_id="provider-account-id",
+            email="oauth-user@example.com",
+            name="OAuth User",
+            avatar_url=None,
+        ),
+        request=_fake_request(),
+        db=db,
+        redis=redis,
+        _bff=None,
+    )
+
+
+def _challenge_users(redis: _FakeRedis) -> list[str]:
+    prefix = auth_endpoints._mfa_login_challenge_key("")
+    return [json.loads(value)["user_id"] for key, value in redis.values.items() if key.startswith(prefix)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("endpoint", ["token", "redeem"])
+@pytest.mark.parametrize("pending_deletion", [False, True])
+async def test_oauth_sign_in_of_an_mfa_account_gets_a_challenge(endpoint, pending_deletion, monkeypatch):
+    user = _fake_user()
+    user.mfa_enabled = True
+    if pending_deletion:
+        user.deleted_at = datetime.now(timezone.utc)
+        user.purge_at = user.deleted_at + timedelta(days=30)
+    redis = _FakeRedis()
+
+    response = await _sign_in_through_bff(endpoint, user, redis, monkeypatch)
+
+    assert isinstance(response.data, MfaLoginRequired)
+    assert _challenge_users(redis) == [str(user.id)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("endpoint", ["token", "redeem"])
+async def test_oauth_sign_in_of_a_locked_mfa_account_gets_no_challenge(endpoint, monkeypatch):
+    user = _fake_user()
+    user.mfa_enabled = True
+    redis = _FakeRedis()
+    redis.values[auth_endpoints._mfa_login_failures_key(user.id)] = "5"
+
+    with pytest.raises(HTTPException) as exc_info:
+        await _sign_in_through_bff(endpoint, user, redis, monkeypatch)
+
+    assert exc_info.value.detail["code"] == "ACCOUNT_LOCKED"
+    assert _challenge_users(redis) == []
 
 
 @pytest.mark.parametrize("app_env", ["production", "staging"])
