@@ -52,7 +52,6 @@ function loadProductionEnv(overrides = {}) {
     NEXTAUTH_URL: "https://healthos.test",
     NEXTAUTH_SECRET: "nextauth-secret-0123456789abcdef012345",
     BFF_TRUSTED_ORIGINS: "https://healthos.test",
-    EXPO_PUBLIC_API_URL: "https://healthos.test",
     COOKIE_MAX_AGE: "3600",
     POSTGRES_PASSWORD: "prod-postgres-pass",
     REDIS_PASSWORD: "prod-redis-pass",
@@ -61,11 +60,6 @@ function loadProductionEnv(overrides = {}) {
     NEXT_PUBLIC_APP_URL: "https://healthos.test",
     NEXT_PUBLIC_WS_URL: "wss://healthos.test",
     NEXT_PUBLIC_CORE_WS_URL: "wss://healthos.test",
-    EXPO_PUBLIC_CORE_API_URL: "https://api.healthos.test",
-    EXPO_PUBLIC_WS_URL: "wss://api.healthos.test",
-    EXPO_PUBLIC_CORE_WS_URL: "wss://api.healthos.test",
-    EXPO_PUBLIC_WEB_APP_URL: "https://healthos.test",
-    EXPO_PUBLIC_MOBILE_OAUTH_REDIRECT_URI: "https://healthos.test/auth/oauth/mobile-callback",
     MOBILE_OAUTH_REDIRECT_URIS: "nt208://auth/oauth/callback,https://healthos.test/auth/oauth/mobile-callback",
     ANDROID_APP_LINK_PACKAGE_NAME: "vn.uit.healthos",
     ANDROID_APP_LINK_SHA256_CERT_FINGERPRINTS: ANDROID_SHA256,
@@ -76,12 +70,9 @@ function loadProductionEnv(overrides = {}) {
   });
 }
 
-// A native-Android production master: no Expo keys and no OAuth providers.
+// A native-Android production master: no OAuth providers.
 function loadNativeAndroidProductionEnv(overrides = {}) {
   const env = loadProductionEnv(overrides);
-  for (const key of Object.keys(env)) {
-    if (key.startsWith("EXPO_PUBLIC_") && !(key in overrides)) env[key] = "";
-  }
   for (const key of ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET"]) {
     if (!(key in overrides)) env[key] = "";
   }
@@ -173,24 +164,6 @@ test("backend rendering passes the vision switch and SOS alert caps through", ()
   assert.match(customBackend.content, /^SOS_GLOBAL_HOURLY_ALERT_CAP=20$/m);
 });
 
-test("mobile rendering defaults missing public URLs to blank emulator local values", () => {
-  const root = makeTempRoot();
-  const env = loadExampleEnv();
-  delete env.EXPO_PUBLIC_CORE_API_URL;
-  delete env.EXPO_PUBLIC_CORE_WS_URL;
-  delete env.EXPO_PUBLIC_WEB_APP_URL;
-  delete env.EXPO_PUBLIC_MOBILE_OAUTH_REDIRECT_URI;
-
-  assert.doesNotThrow(() => validateEnv(env, ["mobile"]));
-
-  const [mobile] = renderTargets(env, ["mobile"], root);
-  assert.match(mobile.content, /^EXPO_PUBLIC_API_URL=$/m);
-  assert.match(mobile.content, /^EXPO_PUBLIC_CORE_API_URL=$/m);
-  assert.match(mobile.content, /^EXPO_PUBLIC_CORE_WS_URL=$/m);
-  assert.match(mobile.content, /^EXPO_PUBLIC_WEB_APP_URL=$/m);
-  assert.match(mobile.content, /^EXPO_PUBLIC_MOBILE_OAUTH_REDIRECT_URI=$/m);
-});
-
 test("validateEnv rejects production placeholder values", () => {
   const env = loadProductionEnv({ SECRET_KEY: "change-me" });
 
@@ -270,23 +243,6 @@ test("validateEnv treats NEXT_PUBLIC_APP_ENV protected values as protected", () 
   }
 });
 
-test("validateEnv treats EXPO_PUBLIC_APP_ENV protected values as protected", () => {
-  for (const mobileEnv of ["production", "staging"]) {
-    const env = loadProductionEnv({
-      APP_ENV: "dev",
-      NODE_ENV: "development",
-      NEXT_PUBLIC_APP_ENV: "dev",
-      EXPO_PUBLIC_APP_ENV: mobileEnv,
-      BFF_CSRF_GUARD_MODE: "dry-run",
-    });
-
-    assert.throws(
-      () => validateEnv(env, ["mobile"]),
-      /BFF_CSRF_GUARD_MODE/,
-    );
-  }
-});
-
 test("validateEnv rejects production cookie ttl beyond access token ttl", () => {
   const env = loadProductionEnv({
     COOKIE_MAX_AGE: "604800",
@@ -310,25 +266,10 @@ test("validateEnv rejects production Android App Links without release fingerpri
   );
 });
 
-test("validateEnv rejects production mobile App Link missing from BFF allowlist", () => {
-  const env = loadProductionEnv({
-    MOBILE_OAUTH_REDIRECT_URIS: "nt208://auth/oauth/callback",
-  });
-
-  assert.throws(
-    () => validateEnv(env, ["mobile"], { requireProdValidation: true }),
-    /MOBILE_OAUTH_REDIRECT_URIS/,
-  );
-});
-
-test("prod target validates a native-Android master without Expo keys or OAuth providers", () => {
+test("prod target validates a native-Android master without OAuth providers", () => {
   const env = loadNativeAndroidProductionEnv();
 
   assert.doesNotThrow(() => validateEnv(env, resolveTargetNames("prod"), { requireProdValidation: true }));
-  assert.throws(
-    () => validateEnv(env, ["mobile"], { requireProdValidation: true }),
-    /EXPO_PUBLIC_API_URL/,
-  );
 });
 
 test("Android App Link package defaults to the native app id", () => {
@@ -423,18 +364,12 @@ test("public env keys must not look like server-side secrets", () => {
 test("rendered files contain only target-relevant service keys", () => {
   const root = makeTempRoot();
   const env = loadExampleEnv({ AI_PROXY_API_KEY: "proxy-secret", FIREBASE_PROJECT_ID: "firebase-project" });
-  const rendered = renderTargets(env, ["mobile", "notification", "ai-worker"], root);
+  const rendered = renderTargets(env, ["notification", "ai-worker"], root);
   for (const file of rendered) writeRenderedFile(file);
 
-  const mobile = fs.readFileSync(path.join(root, "mobile/.env"), "utf8");
   const notification = fs.readFileSync(path.join(root, "services/notification/.env"), "utf8");
   const aiWorker = fs.readFileSync(path.join(root, "services/ai-worker/.env"), "utf8");
 
-  assert.match(mobile, /EXPO_PUBLIC_CORE_API_URL=/);
-  assert.match(mobile, /EXPO_PUBLIC_API_URL=/);
-  assert.match(mobile, /EXPO_PUBLIC_WEB_APP_URL=/);
-  assert.match(mobile, /EXPO_PUBLIC_MOBILE_OAUTH_REDIRECT_URI=/);
-  assert.doesNotMatch(mobile, /AI_PROXY_BASE_URL=/);
   assert.match(notification, /FIREBASE_PROJECT_ID=firebase-project/);
   assert.doesNotMatch(notification, /AI_PROXY_BASE_URL=/);
   assert.match(aiWorker, /AI_PROXY_BASE_URL=http:\/\/localhost:20128\/v1/);
@@ -457,57 +392,6 @@ test("compose dev does not inherit local AI worker URL from bat env", () => {
 
   assert.match(backend, /^AI_WORKER_URL=http:\/\/localhost:8001$/m);
   assert.doesNotMatch(composeDev, /^AI_WORKER_URL=/m);
-});
-
-test("mobile local render blanks old emulator defaults for emulator workflows", () => {
-  const root = makeTempRoot();
-  const env = loadExampleEnv({
-    EXPO_PUBLIC_API_URL: "http://10.0.2.2:3000/",
-    EXPO_PUBLIC_CORE_API_URL: "http://10.0.2.2:8000/",
-    EXPO_PUBLIC_WS_URL: "ws://10.0.2.2:8000/",
-    EXPO_PUBLIC_CORE_WS_URL: "ws://10.0.2.2:8000/",
-    EXPO_PUBLIC_WEB_APP_URL: "http://10.0.2.2:3000/",
-  });
-  const [mobile] = renderTargets(env, ["mobile"], root);
-
-  assert.match(mobile.content, /^EXPO_PUBLIC_API_URL=$/m);
-  assert.match(mobile.content, /^EXPO_PUBLIC_CORE_API_URL=$/m);
-  assert.match(mobile.content, /^EXPO_PUBLIC_WS_URL=$/m);
-  assert.match(mobile.content, /^EXPO_PUBLIC_CORE_WS_URL=$/m);
-  assert.match(mobile.content, /^EXPO_PUBLIC_WEB_APP_URL=$/m);
-  assert.match(mobile.content, /^EXPO_PUBLIC_MOBILE_OAUTH_REDIRECT_URI=$/m);
-});
-
-test("mobile local render preserves explicit LAN overrides", () => {
-  const root = makeTempRoot();
-  const env = loadExampleEnv({
-    EXPO_PUBLIC_API_URL: "http://192.168.1.10:3000",
-    EXPO_PUBLIC_CORE_API_URL: "http://192.168.1.10:8000",
-    EXPO_PUBLIC_WS_URL: "ws://192.168.1.10:8000",
-    EXPO_PUBLIC_CORE_WS_URL: "ws://192.168.1.10:8000",
-    EXPO_PUBLIC_WEB_APP_URL: "http://192.168.1.10:3000",
-  });
-  const [mobile] = renderTargets(env, ["mobile"], root);
-
-  assert.match(mobile.content, /^EXPO_PUBLIC_API_URL=http:\/\/192\.168\.1\.10:3000$/m);
-  assert.match(mobile.content, /^EXPO_PUBLIC_CORE_API_URL=http:\/\/192\.168\.1\.10:8000$/m);
-  assert.match(mobile.content, /^EXPO_PUBLIC_WS_URL=ws:\/\/192\.168\.1\.10:8000$/m);
-  assert.match(mobile.content, /^EXPO_PUBLIC_CORE_WS_URL=ws:\/\/192\.168\.1\.10:8000$/m);
-  assert.match(mobile.content, /^EXPO_PUBLIC_WEB_APP_URL=http:\/\/192\.168\.1\.10:3000$/m);
-  assert.match(mobile.content, /^EXPO_PUBLIC_MOBILE_OAUTH_REDIRECT_URI=$/m);
-});
-
-test("mobile production render preserves HTTPS and WSS values", () => {
-  const root = makeTempRoot();
-  const env = loadProductionEnv();
-  const [mobile] = renderTargets(env, ["mobile"], root);
-
-  assert.match(mobile.content, /^EXPO_PUBLIC_API_URL=https:\/\/healthos\.test$/m);
-  assert.match(mobile.content, /^EXPO_PUBLIC_CORE_API_URL=https:\/\/api\.healthos\.test$/m);
-  assert.match(mobile.content, /^EXPO_PUBLIC_WS_URL=wss:\/\/api\.healthos\.test$/m);
-  assert.match(mobile.content, /^EXPO_PUBLIC_CORE_WS_URL=wss:\/\/api\.healthos\.test$/m);
-  assert.match(mobile.content, /^EXPO_PUBLIC_WEB_APP_URL=https:\/\/healthos\.test$/m);
-  assert.match(mobile.content, /^EXPO_PUBLIC_MOBILE_OAUTH_REDIRECT_URI=https:\/\/healthos\.test\/auth\/oauth\/mobile-callback$/m);
 });
 
 test("replaces placeholder and empty signing secrets and keeps every other line", () => {

@@ -290,7 +290,7 @@
   # single-accept fix works.  Run manually via `run-ws-corebe-smoke.sh` or
   # during CI.  NOT started as part of the default compose up.
   # Uses pre-built python:3.12-slim image (no build: key) to avoid a broken-
-  # build window when the compose file is used in CI (Red Team F15).
+  # build window when the compose file is used in CI.
   ws-corebe-smoke:
     image: python:3.12-slim
     command: python /app/ws-corebe-smoke.py

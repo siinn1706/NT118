@@ -13,7 +13,6 @@ NT208_HealthOS/
 ├── backend/                   # Core BE (FastAPI)
 ├── services/
 │   ├── ai-worker/             # AI Service (FastAPI worker)
-│   ├── queue-worker/          # Celery workers
 │   └── notification/          # Notification dispatcher
 │
 ├── contracts/

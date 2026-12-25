@@ -22,7 +22,6 @@ Last updated: 2026-06-30
 
 - Push notifications are not wired to FCM/APNs.
 - SMS notifications are not wired to a provider.
-- Standalone queue-worker service keeps wearable tasks as stubs.
 - Leaderboard/social features remain future work.
 
 ## Out of Scope

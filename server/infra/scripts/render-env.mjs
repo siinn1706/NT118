@@ -222,18 +222,6 @@ const TARGETS = {
       ],
     ],
   },
-  mobile: {
-    path: "mobile/.env",
-    sections: [["Expo public build-time env", [
-      "EXPO_PUBLIC_API_URL",
-      "EXPO_PUBLIC_CORE_API_URL",
-      "EXPO_PUBLIC_WS_URL",
-      "EXPO_PUBLIC_CORE_WS_URL",
-      "EXPO_PUBLIC_WEB_APP_URL",
-      "EXPO_PUBLIC_MOBILE_OAUTH_REDIRECT_URI",
-      "EXPO_PUBLIC_APP_ENV",
-    ]]],
-  },
 };
 
 const TARGET_ALIASES = {
@@ -256,34 +244,16 @@ const WS_SMOKE_SECRET_MIN_LENGTH = 32;
 // forwarded automatically and a deprecation warning is emitted to stderr.
 const LEGACY_KEY_MAP = {
   NEXT_PUBLIC_CORE_WS_URL: "NEXT_PUBLIC_WS_URL",
-  EXPO_PUBLIC_CORE_WS_URL: "EXPO_PUBLIC_WS_URL",
-  EXPO_PUBLIC_CORE_API_URL: "EXPO_PUBLIC_API_URL",
 };
 // Sunset dates for legacy keys. Hard-fail triggers on/after the date, or immediately
 // when RENDER_ENV_LEGACY_HARDFAIL=1 is set (useful for CI prod checks).
 const LEGACY_SUNSET = {
   NEXT_PUBLIC_CORE_WS_URL: { sunsetDate: "2026-09-01" },
-  EXPO_PUBLIC_CORE_WS_URL: { sunsetDate: "2026-09-01" },
-  EXPO_PUBLIC_CORE_API_URL: { sunsetDate: "2026-09-01" },
 };
 
-const LOCAL_MOBILE_EMULATOR_DEFAULTS = new Map([
-  ["EXPO_PUBLIC_API_URL", "http://10.0.2.2:3000"],
-  ["EXPO_PUBLIC_CORE_API_URL", "http://10.0.2.2:8000"],
-  ["EXPO_PUBLIC_WS_URL", "ws://10.0.2.2:8000"],
-  ["EXPO_PUBLIC_CORE_WS_URL", "ws://10.0.2.2:8000"],
-  ["EXPO_PUBLIC_WEB_APP_URL", "http://10.0.2.2:3000"],
-]);
 const BACKWARD_COMPATIBLE_DEFAULTS = {
   DB_DISABLE_POOL: "false",
   DEV_BYPASS_ENABLED: "false",
-  EXPO_PUBLIC_API_URL: "",
-  EXPO_PUBLIC_CORE_API_URL: "",
-  EXPO_PUBLIC_WS_URL: "",
-  EXPO_PUBLIC_CORE_WS_URL: "",
-  EXPO_PUBLIC_WEB_APP_URL: "",
-  EXPO_PUBLIC_MOBILE_OAUTH_REDIRECT_URI: "",
-  EXPO_PUBLIC_APP_ENV: "",
   ANDROID_APP_LINK_PACKAGE_NAME: "vn.uit.healthos",
   ANDROID_APP_LINK_SHA256_CERT_FINGERPRINTS: "",
   AI_VISION_ENABLED: "true",
@@ -504,43 +474,16 @@ export function validateEnv(env, targetNames, options = {}) {
   assertCookieTtlMatchesAccessToken(effectiveEnv);
   assertWsSmokeProbeIsolated(effectiveEnv);
   if (targetNames.includes("ai-worker")) assertAiProxyReachableFromContainer(effectiveEnv);
-  if (targetNames.includes("mobile")) validateMobileProdEnv(effectiveEnv);
-}
-
-// Expo build-time URLs only matter when the mobile env is rendered; the
-// native Android app ships its own URLs and the web stack does not read them.
-function validateMobileProdEnv(effectiveEnv) {
-  const mobileApiKey = assertAtLeastOne(
-    effectiveEnv,
-    ["EXPO_PUBLIC_API_URL", "EXPO_PUBLIC_CORE_API_URL"],
-    "Production requires EXPO_PUBLIC_API_URL (preferred) or EXPO_PUBLIC_CORE_API_URL.",
-  );
-  const mobileWsKey = assertAtLeastOne(
-    effectiveEnv,
-    ["EXPO_PUBLIC_WS_URL", "EXPO_PUBLIC_CORE_WS_URL"],
-    "Production requires EXPO_PUBLIC_WS_URL (preferred) or EXPO_PUBLIC_CORE_WS_URL.",
-  );
-  for (const key of ["EXPO_PUBLIC_WEB_APP_URL", "EXPO_PUBLIC_MOBILE_OAUTH_REDIRECT_URI", mobileWsKey]) {
-    assertPresent(effectiveEnv, key);
-    assertNotPlaceholder(effectiveEnv, key);
-  }
-  assertNoLocalhost(effectiveEnv, "EXPO_PUBLIC_MOBILE_OAUTH_REDIRECT_URI");
-  assertNoLocalhost(effectiveEnv, mobileApiKey);
-  assertHttps(effectiveEnv, mobileApiKey);
-  assertHttps(effectiveEnv, "EXPO_PUBLIC_WEB_APP_URL");
-  assertHttps(effectiveEnv, "EXPO_PUBLIC_MOBILE_OAUTH_REDIRECT_URI");
-  assertWss(effectiveEnv, mobileWsKey);
-  assertMobileOAuthRedirectAllowlist(effectiveEnv);
 }
 
 function isProtectedEnv(env) {
-  return [env.APP_ENV, env.NEXT_PUBLIC_APP_ENV, env.EXPO_PUBLIC_APP_ENV, env.NODE_ENV].some((value) =>
+  return [env.APP_ENV, env.NEXT_PUBLIC_APP_ENV, env.NODE_ENV].some((value) =>
     PROTECTED_ENV_VALUES.has(String(value ?? "").trim().toLowerCase()),
   );
 }
 
 export function assertPublicKeyIsSafe(key) {
-  if ((key.startsWith("NEXT_PUBLIC_") || key.startsWith("EXPO_PUBLIC_")) && SECRET_KEY_PATTERN.test(key)) {
+  if (key.startsWith("NEXT_PUBLIC_") && SECRET_KEY_PATTERN.test(key)) {
     throw new Error(`Public env key "${key}" looks secret-like. Server-only secrets must not use public prefixes.`);
   }
 }
@@ -689,25 +632,6 @@ function assertAndroidSha256Fingerprints(value) {
   }
 }
 
-function normalizeRedirectUri(value) {
-  const parsed = new URL(String(value ?? "").trim());
-  parsed.search = "";
-  parsed.hash = "";
-  return parsed.toString();
-}
-
-function assertMobileOAuthRedirectAllowlist(env) {
-  const appLinkRedirect = normalizeRedirectUri(env.EXPO_PUBLIC_MOBILE_OAUTH_REDIRECT_URI);
-  const allowed = String(env.MOBILE_OAUTH_REDIRECT_URIS ?? "")
-    .split(",")
-    .map((entry) => entry.trim())
-    .filter(Boolean)
-    .map((entry) => normalizeRedirectUri(entry));
-  if (!allowed.includes(appLinkRedirect)) {
-    throw new Error("Production MOBILE_OAUTH_REDIRECT_URIS must include EXPO_PUBLIC_MOBILE_OAUTH_REDIRECT_URI");
-  }
-}
-
 function assertHttps(env, key) {
   const value = String(env[key] ?? "");
   if (!value.startsWith("https://")) {
@@ -730,33 +654,11 @@ export function renderTargetContent(env, targetName) {
   for (const [sectionName, keys] of target.sections) {
     lines.push(`# ${sectionName}`);
     for (const key of keys) {
-      lines.push(`${key}=${stringifyEnvValue(getRenderedEnvValue(effectiveEnv, targetName, key))}`);
+      lines.push(`${key}=${stringifyEnvValue(effectiveEnv[key] ?? "")}`);
     }
     lines.push("");
   }
   return lines.join("\n");
-}
-
-function getRenderedEnvValue(env, targetName, key) {
-  const value = env[key] ?? "";
-  if (
-    targetName === "mobile"
-    && !isProtectedEnv(env)
-    && normalizeUrlLikeValue(value) === LOCAL_MOBILE_EMULATOR_DEFAULTS.get(key)
-  ) {
-    return "";
-  }
-  return value;
-}
-
-function normalizeUrlLikeValue(value) {
-  const text = String(value ?? "").trim();
-  if (!text) return "";
-  try {
-    return new URL(text).toString().replace(/\/+$/, "");
-  } catch {
-    return text.replace(/\/+$/, "");
-  }
 }
 
 export function renderTargets(env, targetNames, rootDir = DEFAULT_ROOT) {
@@ -814,7 +716,7 @@ function parseArgs(argv) {
 
 function printHelp() {
   console.log(`Usage:
-  node infra/scripts/render-env.mjs [--master infra/env/.env.master] [--target all|dev|prod|workers|backend|frontend|ai-worker|notification|compose-dev|compose-prod|mobile] [--check]
+  node infra/scripts/render-env.mjs [--master infra/env/.env.master] [--target all|dev|prod|workers|backend|frontend|ai-worker|notification|compose-dev|compose-prod] [--check]
 
 Examples:
   node infra/scripts/render-env.mjs --master infra/env/.env.master --target all

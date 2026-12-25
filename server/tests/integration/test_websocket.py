@@ -6,7 +6,6 @@ run as e2e tests. These tests validate the handler logic.
 """
 from __future__ import annotations
 
-import pytest
 import uuid
 
 

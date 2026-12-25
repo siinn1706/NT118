@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # HealthOS - Master Env Validation (Unix/macOS/Linux/WSL)
 # Verifies generated .env files match infra/env/.env.master without writing files.
-# Usage: bash infra/scripts/check-env.sh [--target all|dev|prod|workers|backend|frontend|ai-worker|notification|compose-dev|compose-prod|mobile]
+# Usage: bash infra/scripts/check-env.sh [--target all|dev|prod|workers|backend|frontend|ai-worker|notification|compose-dev|compose-prod]
 
 set -euo pipefail
 

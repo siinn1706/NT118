@@ -1,7 +1,7 @@
 # HealthOS - Master Env Render Script (Windows PowerShell)
 # Renders generated service .env files from infra/env/.env.master.
 # This overwrites generated env files by design; edit the master file instead.
-# Usage: .\infra\scripts\sync-env.ps1 [-Target all|dev|prod|workers|backend|frontend|ai-worker|notification|compose-dev|compose-prod|mobile]
+# Usage: .\infra\scripts\sync-env.ps1 [-Target all|dev|prod|workers|backend|frontend|ai-worker|notification|compose-dev|compose-prod]
 
 param(
     [string]$Target = "all",
