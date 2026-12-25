@@ -1,5 +1,6 @@
 package vn.uit.healthos.feature.auth
 
+import android.app.Activity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -29,6 +30,7 @@ import vn.uit.healthos.core.designsystem.component.BentoCard
 import vn.uit.healthos.core.designsystem.component.DetailScaffold
 import vn.uit.healthos.core.designsystem.component.GlassTextField
 import vn.uit.healthos.core.designsystem.component.PrimaryButton
+import vn.uit.healthos.core.designsystem.component.SecondaryButton
 import vn.uit.healthos.core.designsystem.theme.LocalVitalColors
 import vn.uit.healthos.core.ui.asString
 
@@ -41,6 +43,8 @@ fun SignUpScreen(
     onPasswordChange: (String) -> Unit,
     onConfirmPasswordChange: (String) -> Unit,
     onSubmit: () -> Unit,
+    onGoogleSignIn: (Activity) -> Unit,
+    onRestoreAccount: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -129,13 +133,24 @@ fun SignUpScreen(
                     )
 
                     state.errorMessage?.let { AuthErrorBanner(message = it.asString()) }
+                    if (state.restoreTicket != null) {
+                        SecondaryButton(
+                            text = stringResource(R.string.auth_restore_account_action),
+                            onClick = onRestoreAccount,
+                            enabled = !state.loading,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
 
                     PrimaryButton(
                         text = stringResource(R.string.auth_send_otp_action),
                         onClick = onSubmit,
-                        loading = state.loading,
+                        enabled = !state.googleLoading,
+                        loading = state.loading && !state.googleLoading,
                         modifier = Modifier.fillMaxWidth(),
                     )
+
+                    GoogleSignInSection(state = state, onGoogleSignIn = onGoogleSignIn)
                 }
             }
         }
