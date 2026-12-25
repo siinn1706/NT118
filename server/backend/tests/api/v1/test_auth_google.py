@@ -32,6 +32,9 @@ class _Redis:
     async def setex(self, key, _ttl, value):
         self.values[key] = value
 
+    async def get(self, key):
+        return self.values.get(key)
+
 
 def _request():
     return SimpleNamespace(client=SimpleNamespace(host="127.0.0.1"), headers={"user-agent": "pytest"})
@@ -183,16 +186,24 @@ async def test_account_pending_deletion_with_mfa_is_asked_for_a_code_first(googl
 
 
 @pytest.mark.asyncio
-async def test_locked_mfa_account_gets_no_new_challenge(google):
+async def test_wrong_passwords_of_others_do_not_block_an_mfa_account(google):
     now = datetime.datetime.now(datetime.timezone.utc)
     await _add_user(google.email, mfa_enabled=True, locked_until=now + datetime.timedelta(minutes=15))
+
+    assert isinstance(await _sign_in(), MfaLoginRequired)
+
+
+@pytest.mark.asyncio
+async def test_mfa_account_with_too_many_wrong_codes_gets_no_new_challenge(google):
+    uid = await _add_user(google.email, mfa_enabled=True)
     redis = _Redis()
+    redis.values[auth_endpoints._mfa_login_failures_key(uid)] = "5"
 
     with pytest.raises(ApiException) as exc:
         await _sign_in(redis)
 
     assert exc.value.detail["code"] == "ACCOUNT_LOCKED"
-    assert redis.values == {}
+    assert len(redis.values) == 1
 
 
 @pytest.mark.asyncio

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import {
   META_COOKIE_NAME,
+  MFA_CHALLENGE_COOKIE_NAME,
   REFRESH_COOKIE_NAME,
   SESSION_COOKIE_NAME,
 } from "@/lib/bff-auth-cookie";
@@ -62,6 +63,26 @@ describe("/api/v1/auth/session route", () => {
       "http://core.example/v1/auth/login",
       expect.objectContaining({ method: "POST" }),
     );
+  });
+
+  it("asks for the MFA code instead of starting a session", async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse({ data: { mfa_required: true, challenge_id: "chal-1", expires_in_seconds: 300 } }, 200),
+    );
+
+    const { POST } = await import("@/app/api/v1/auth/route");
+    const response = await POST(
+      new NextRequest("http://localhost/api/v1/auth/session", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Origin": "http://localhost" },
+        body: JSON.stringify({ identifier: "user@example.com", password: "secret" }),
+      }),
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ data: { mfa_required: true } });
+    expect(response.cookies.get(MFA_CHALLENGE_COOKIE_NAME)?.value).toBe("chal-1");
+    expect(response.cookies.get(SESSION_COOKIE_NAME)).toBeUndefined();
   });
 
   it("allows dev bypass only in unprotected env with explicit flag", async () => {

@@ -12,6 +12,7 @@ import { useNotification } from "@/hooks/use-notification";
 import { getSafePostLoginRedirectPath } from "@/lib/safe-post-login-redirect";
 import { isAdmin } from "@/lib/admin/admin-session";
 import { resolvePostLoginRedirectPath } from "@/lib/auth-post-login-redirect";
+import { LoginMfaForm, type SignedInUser } from "./LoginMfaForm";
 import { AuthShell } from "./primitives/AuthShell";
 import { AuthBanner } from "./primitives/AuthBanner";
 import { PasswordField } from "./primitives/PasswordField";
@@ -77,6 +78,9 @@ export function LoginForm() {
   const [password, setPassword] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  // An OAuth callback comes back here with `mfa=required`.
+  const [mfaPending, setMfaPending] = useState(searchParams.get("mfa") === "required");
+  const [mfaEndedCode, setMfaEndedCode] = useState<string | null>(null);
 
   useEffect(() => {
     track("auth.login.viewed");
@@ -93,6 +97,7 @@ export function LoginForm() {
       missing_verifier: t("oauthErrorMissingVerifier"),
       nonce_mismatch: t("oauthErrorNonceMismatch"),
       unverified_email: t("oauthErrorUnverifiedEmail"),
+      account_locked: t("oauthErrorAccountLocked"),
     };
     if (known[raw]) return known[raw];
     try {
@@ -128,6 +133,19 @@ export function LoginForm() {
     return true;
   };
 
+  function finishLogin(user: SignedInUser | undefined) {
+    success(tErrors("loginSuccess"));
+    track("auth.login.succeeded");
+
+    router.push(
+      resolvePostLoginRedirectPath({
+        isAdmin: isAdmin(user?.roles, user?.permissions),
+        onboardingStatus: user?.onboarding_status,
+        fromRaw: searchParams.get("from"),
+      }),
+    );
+  }
+
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!validate()) {
@@ -136,6 +154,7 @@ export function LoginForm() {
     }
 
     setIsLoading(true);
+    setMfaEndedCode(null);
     track("auth.login.submitted");
 
     try {
@@ -156,16 +175,12 @@ export function LoginForm() {
         return;
       }
 
-      success(tErrors("loginSuccess"));
-      track("auth.login.succeeded");
+      if (data?.data?.mfa_required) {
+        setMfaPending(true);
+        return;
+      }
 
-      router.push(
-        resolvePostLoginRedirectPath({
-          isAdmin: isAdmin(data?.data?.roles, data?.data?.permissions),
-          onboardingStatus: data?.data?.onboarding_status,
-          fromRaw: searchParams.get("from"),
-        }),
-      );
+      finishLogin(data?.data);
     } catch (err) {
       const errors = handleError(err, tErrors("genericTryAgain"));
       if (Object.keys(errors).length > 0) {
@@ -203,16 +218,39 @@ export function LoginForm() {
     window.location.href = `/api/v1/auth/oauth/${provider}?${params.toString()}`;
   }
 
+  if (mfaPending) {
+    return (
+      <LoginMfaForm
+        onSuccess={finishLogin}
+        onEnded={(code) => {
+          setMfaEndedCode(code);
+          setMfaPending(false);
+        }}
+        onCancel={() => setMfaPending(false)}
+      />
+    );
+  }
+
+  const mfaEndedText: Record<string, string> = {
+    MFA_CHALLENGE_LOCKED: t("oauthErrorAccountLocked"),
+    ACCOUNT_LOCKED: t("oauthErrorAccountLocked"),
+    ACCOUNT_PENDING_DELETION: t("mfaLoginPendingDeletion"),
+    ACCOUNT_BANNED: t("mfaLoginBanned"),
+  };
+  const banner = mfaEndedCode
+    ? (mfaEndedText[mfaEndedCode] ?? t("mfaLoginExpired"))
+    : oauthErrorBanner;
+
   return (
     <AuthShell
       title={t("loginTitle")}
       titleAs="h1"
       subtitle={t("loginSubtitle")}
       banner={
-        oauthErrorBanner ? (
+        banner ? (
           <AuthBanner
             variant="destructive"
-            description={oauthErrorBanner}
+            description={banner}
           />
         ) : undefined
       }

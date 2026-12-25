@@ -135,6 +135,8 @@ logger = logging.getLogger(__name__)
 WS_TICKET_EXPIRES_SECONDS = 120
 MFA_LOGIN_CHALLENGE_TTL_SECONDS = 5 * 60
 MFA_LOGIN_MAX_ATTEMPTS = 5
+# Wrong codes across all challenges of one user; the window restarts with each one.
+MFA_LOGIN_LOCK_SECONDS = 60 * 60
 BFF_EXCHANGE_NONCE_PREFIX = "auth:bff_exchange_nonce:"
 BFF_EXCHANGE_REQUIRED_ENVS = {"production", "staging"}
 MOBILE_OAUTH_HANDOFF_PREFIX = "auth:mobile_oauth_handoff:"
@@ -308,6 +310,24 @@ return attempts
 """
 
 
+def _mfa_login_failures_key(user_id: uuid.UUID) -> str:
+    return f"auth:mfa_login_failures:{user_id}"
+
+
+async def _refuse_mfa_locked(redis: Redis, user_id: uuid.UUID, log_scope: str) -> None:
+    """Refuse a user with too many wrong codes, whichever challenge they came from.
+
+    Counted apart from wrong passwords: only someone who passed the first factor
+    can raise it, so knowing an email is not enough to block an OAuth sign-in.
+    """
+    if int(await redis.get(_mfa_login_failures_key(user_id)) or 0) >= MFA_LOGIN_MAX_ATTEMPTS:
+        log_event("auth", log_scope, "mfa_locked", user_id=str(user_id))
+        raise UnauthorizedException(
+            code="ACCOUNT_LOCKED",
+            message="Account temporarily locked. Please try again later.",
+        )
+
+
 async def _mfa_challenge_or_token(
     *,
     db: AsyncSession,
@@ -318,6 +338,7 @@ async def _mfa_challenge_or_token(
     log_scope: str = "login_password",
 ) -> AuthLoginResponse:
     if getattr(user, "mfa_enabled", False):
+        await _refuse_mfa_locked(redis, user.id, log_scope)
         challenge_id = secrets.token_urlsafe(24)
         challenge_payload: dict[str, object] = {
             "user_id": str(user.id),
@@ -532,6 +553,9 @@ async def login_with_mfa(
     if is_active_ban(user):
         await redis.delete(challenge_key)
         _raise_if_account_banned(user)
+    # Challenges issued before the lock must not allow more guesses. The row lock
+    # above keeps parallel guesses from passing this check together.
+    await _refuse_mfa_locked(redis, user.id, "login_mfa")
 
     method = None
     if user.mfa_recovery_codes:
@@ -544,12 +568,14 @@ async def login_with_mfa(
         method = "totp"
 
     if method is None:
-        await redis.eval(
+        challenge_attempts_left = await redis.eval(
             _MFA_DECREMENT_ATTEMPTS_LUA,
             1,
             challenge_key,
             str(MFA_LOGIN_CHALLENGE_TTL_SECONDS),
         )
+        failures = await redis.incr(_mfa_login_failures_key(user_id))
+        await redis.expire(_mfa_login_failures_key(user_id), MFA_LOGIN_LOCK_SECONDS)
         await record_failed_login(db, user)
         await log_security_event(
             db,
@@ -559,6 +585,11 @@ async def login_with_mfa(
             user_agent=request.headers.get("user-agent"),
             details={"reason": "invalid_login_mfa_code"},
         )
+        if challenge_attempts_left <= 0 or failures >= MFA_LOGIN_MAX_ATTEMPTS:
+            raise UnauthorizedException(
+                code="MFA_CHALLENGE_LOCKED",
+                message="MFA challenge was locked. Request a new login challenge.",
+            )
         raise UnauthorizedException(
             code="INVALID_TOTP_CODE",
             message="Invalid verification code.",
@@ -577,6 +608,7 @@ async def login_with_mfa(
         user.has_password = True
         await revoke_refresh_tokens_for_user(db, user_id=user.id)
 
+    await redis.delete(_mfa_login_failures_key(user_id))
     await reset_failed_login_attempts(db, user)
     await log_security_event(
         db,
@@ -768,13 +800,13 @@ async def verify_bff_exchange_payload(body: OAuthProfile, redis: Redis) -> None:
 
 
 async def _resolve_oauth_user_for_token_exchange(
-    body: OAuthProfile, db: AsyncSession, *, mfa_follows: bool = False
+    body: OAuthProfile, db: AsyncSession
 ) -> User:
     """Find or create the user, or raise the API error that refuses the sign-in.
 
-    ``mfa_follows`` is for callers that challenge MFA next: a pending-deletion
-    account with MFA is returned then, because `/login/mfa` hands out its
-    restore ticket once the code is right.
+    Callers must challenge MFA next: a pending-deletion account with MFA is
+    returned, because `/login/mfa` hands out its restore ticket once the code
+    is right.
     """
     try:
         try:
@@ -785,10 +817,9 @@ async def _resolve_oauth_user_for_token_exchange(
             return await get_or_create_user_from_oauth(body, db)
     except UserPendingDeletion as exc:
         await db.rollback()
-        if mfa_follows:
-            pending = (await db.execute(select(User).where(User.id == exc.user_id))).scalar_one_or_none()
-            if pending is not None and pending.mfa_enabled:
-                return pending
+        pending = (await db.execute(select(User).where(User.id == exc.user_id))).scalar_one_or_none()
+        if pending is not None and pending.mfa_enabled:
+            return pending
         log_event("auth.oauth", "token_exchange", "account_pending_deletion", provider=body.provider)
         await _raise_pending_deletion_for_id(db, exc.user_id)
         raise  # unreachable: the helper always raises
@@ -834,7 +865,7 @@ def _mobile_oauth_code_challenge(verifier: str) -> str:
 
 @router.post(
     "/token",
-    response_model=AuthTokenResponse,
+    response_model=AuthLoginResponse,
     responses={401: {"model": ErrorResponse}, 403: {"model": ErrorResponse}, 500: {"model": ErrorResponse}},
 )
 async def exchange_oauth_profile_for_token(
@@ -843,14 +874,15 @@ async def exchange_oauth_profile_for_token(
     db: AsyncSession = Depends(get_db),
     redis: Redis = Depends(get_redis),
     _bff: None = Depends(verify_bff_secret),
-) -> AuthTokenResponse:
+) -> AuthLoginResponse:
     """
     Exchange an OAuth profile (from BFF) for a Core BE JWT.
 
     Flow:
       1. BFF calls this endpoint after OAuth login succeeds.
       2. Core BE finds or creates a User.
-      3. Core BE returns a JWT access token bound to the user.id.
+      3. Core BE returns a JWT access token bound to the user.id, or an MFA
+         challenge for `/login/mfa` when the account has MFA on.
 
     Production/staging require the BFF to sign a short-lived exchange envelope.
     Core validates issuer, audience, expiry, nonce replay, and the profile
@@ -859,11 +891,14 @@ async def exchange_oauth_profile_for_token(
     """
     await verify_bff_exchange_payload(body, redis)
     user = await _resolve_oauth_user_for_token_exchange(body, db)
-    log_event("auth.oauth", "token_exchange", "ok",
-              user_id=str(user.id), provider=body.provider)
-    token = await _issue_auth_token(db=db, user=user, request=request)
+    resp = await _mfa_challenge_or_token(
+        db=db, redis=redis, user=user, request=request, log_scope="token_exchange"
+    )
+    if isinstance(resp.data, AuthToken):
+        log_event("auth.oauth", "token_exchange", "ok",
+                  user_id=str(user.id), provider=body.provider)
     await db.commit()
-    return AuthTokenResponse(data=token)
+    return resp
 
 
 @router.post(
@@ -890,8 +925,6 @@ async def login_with_google(
     Answers like `/login`: a token pair, or an MFA challenge when the account
     has MFA on. A pending deletion is 403 with a restore ticket.
     """
-    from app.services.auth import check_account_lockout
-
     client_id = settings.google_client_id.strip()
     if not client_id:
         raise ApiException(
@@ -917,14 +950,7 @@ async def login_with_google(
             message="Google sign-in could not be verified. Please try again.",
         ) from exc
 
-    user = await _resolve_oauth_user_for_token_exchange(profile, db, mfa_follows=True)
-    # Wrong MFA codes lock the account; a new challenge would hand out more guesses.
-    if user.mfa_enabled and await check_account_lockout(user):
-        log_event("auth.oauth", "login_google", "locked", user_id=str(user.id), ip=client_ip(request))
-        raise UnauthorizedException(
-            code="ACCOUNT_LOCKED",
-            message="Account temporarily locked. Please try again later.",
-        )
+    user = await _resolve_oauth_user_for_token_exchange(profile, db)
     if user.email_verified_at is None and user.email.lower() == profile.email:
         user.email_verified_at = datetime.now(timezone.utc)
     resp = await _mfa_challenge_or_token(
@@ -986,7 +1012,7 @@ async def create_mobile_oauth_handoff(
 
 @router.post(
     "/mobile-oauth/redeem",
-    response_model=AuthTokenResponse,
+    response_model=AuthLoginResponse,
     responses={401: {"model": ErrorResponse}, 403: {"model": ErrorResponse}, 404: {"model": ErrorResponse}},
     summary="Redeem a one-time mobile OAuth handoff code",
 )
@@ -995,7 +1021,8 @@ async def redeem_mobile_oauth_handoff(
     request: Request,
     db: AsyncSession = Depends(get_db),
     redis: Redis = Depends(get_redis),
-) -> AuthTokenResponse:
+) -> AuthLoginResponse:
+    """Answer like `/login`: a token pair, or an MFA challenge when the account has MFA on."""
     raw = await redis_getdel_compat(redis, _mobile_oauth_handoff_key(body.code))
     if not raw:
         raise _invalid_mobile_oauth_handoff()
@@ -1018,13 +1045,17 @@ async def redeem_mobile_oauth_handoff(
     user = result.scalar_one_or_none()
     if user is None:
         raise _invalid_mobile_oauth_handoff()
-    if user.deleted_at is not None:
+    # With MFA on, `/login/mfa` hands out the restore ticket once the code is right.
+    if user.deleted_at is not None and not getattr(user, "mfa_enabled", False):
         await _raise_pending_deletion(db, user, mfa_passed=False)
 
-    token = await _issue_auth_token(db=db, user=user, request=request)
+    resp = await _mfa_challenge_or_token(
+        db=db, redis=redis, user=user, request=request, log_scope="mobile_handoff_redeemed"
+    )
     await db.commit()
-    log_event("auth.oauth", "mobile_handoff_redeemed", "ok", user_id=str(user.id))
-    return AuthTokenResponse(data=token)
+    if isinstance(resp.data, AuthToken):
+        log_event("auth.oauth", "mobile_handoff_redeemed", "ok", user_id=str(user.id))
+    return resp
 
 
 # ─── B7 P3 — Linked OAuth accounts ──────────────────────────────────────────

@@ -261,10 +261,11 @@ paths:
           application/json:
             schema:
               type: object
-              required: [challenge_id, code]
+              required: [code]
               properties:
                 challenge_id:
                   type: string
+                  description: Password reset only. A sign-in omits it; its challenge is in the httpOnly `healthos.mfa_challenge` cookie.
                 code:
                   type: string
       responses:
@@ -327,7 +328,7 @@ paths:
                 password: { type: string }
       responses:
         "200":
-          description: Logged in
+          description: 'Logged in with session cookies set, or `{ data: { mfa_required: true } }` with only the `healthos.mfa_challenge` cookie when the account has MFA on'
     delete:
       tags: [Auth]
       summary: Backward-compatible alias for /auth/session logout

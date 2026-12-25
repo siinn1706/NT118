@@ -2621,6 +2621,13 @@
     "mfaCodePlaceholder": "123456",
     "mfaVerifyButton": "Verify and Reset Password",
     "mfaInvalidCode": "Invalid authentication code. Please try again.",
+    "mfaLoginTitle": "Two-Factor Authentication",
+    "mfaLoginSubtitle": "Enter the 6-digit code from your authenticator app or a recovery code to sign in.",
+    "mfaLoginButton": "Verify and Sign In",
+    "mfaLoginExpired": "The verification session expired. Please sign in again.",
+    "mfaLoginRateLimited": "Too many attempts. Please wait a few minutes and try again.",
+    "mfaLoginPendingDeletion": "This account is scheduled for deletion. Restore it in the HealthOS app to continue.",
+    "mfaLoginBanned": "This account has been banned.",
     "usernameLabel": "Username",
     "usernamePlaceholder": "you123",
     "usernameTooShort": "Username must be at least 3 characters",
@@ -2633,7 +2640,8 @@
     "oauthErrorInvalidState": "Sign-in session expired or was invalid. Please try again.",
     "oauthErrorMissingVerifier": "OAuth security data was missing. Please try signing in again.",
     "oauthErrorNonceMismatch": "OAuth security check failed. Please try signing in again.",
-    "oauthErrorUnverifiedEmail": "This account's email is not verified with the provider."
+    "oauthErrorUnverifiedEmail": "This account's email is not verified with the provider.",
+    "oauthErrorAccountLocked": "This account is temporarily locked after too many failed attempts. Please try again later."
   },
   "chat": {
     "title": "Messages",

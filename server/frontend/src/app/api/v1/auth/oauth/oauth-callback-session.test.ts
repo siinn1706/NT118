@@ -1,7 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { encodeOAuthContext } from "@/lib/oauth/flow-context";
-import { REFRESH_COOKIE_NAME, SESSION_COOKIE_NAME } from "@/lib/bff-auth-cookie";
+import {
+  MFA_CHALLENGE_COOKIE_NAME,
+  MFA_CHALLENGE_COOKIE_PATH,
+  REFRESH_COOKIE_NAME,
+  SESSION_COOKIE_NAME,
+} from "@/lib/bff-auth-cookie";
 
 const exchangeGoogleCodeForTokenMock = vi.hoisted(() => vi.fn());
 const getGoogleUserInfoMock = vi.hoisted(() => vi.fn());
@@ -155,5 +160,62 @@ describe("OAuth callbacks store BFF refresh cookie", () => {
     expect(response.headers.get("location")).toContain("/en/onboarding");
     expect(response.cookies.get(SESSION_COOKIE_NAME)?.value).toBe("core-access-gh");
     expect(response.cookies.get(REFRESH_COOKIE_NAME)?.value).toBe("core-refresh-gh");
+  });
+
+  async function callback(provider: "google" | "github") {
+    exchangeGoogleCodeForTokenMock.mockResolvedValue({ access_token: "provider-token" });
+    getGoogleUserInfoMock.mockResolvedValue({ id: "g-1", email: "mfa@example.com", verified_email: true });
+    exchangeGitHubCodeForTokenMock.mockResolvedValue({ access_token: "provider-token" });
+    getGitHubUserInfoMock.mockResolvedValue({ id: 1, login: "mfa", name: "MFA", email: null, avatar_url: null });
+    getGitHubEmailsMock.mockResolvedValue([{ email: "mfa@example.com", primary: true, verified: true }]);
+
+    const { GET } =
+      provider === "google"
+        ? await import("@/app/api/v1/auth/oauth/google/callback/route")
+        : await import("@/app/api/v1/auth/oauth/github/callback/route");
+    return GET(
+      makeRequest(`http://localhost:3000/api/v1/auth/oauth/${provider}/callback?code=oauth-code&state=state-1`, {
+        [`oauth_state_${provider}`]: "state-1",
+        [`oauth_verifier_${provider}`]: "verifier-1",
+        [`oauth_context_${provider}`]: encodeOAuthContext({
+          initiatedOrigin: "http://localhost:3000",
+          locale: "en",
+          postLoginPath: "/dashboard/settings",
+          mobileRedirectUri: null,
+        }),
+      }),
+    );
+  }
+
+  it.each(["google", "github"] as const)(
+    "%s callback sends an MFA account to the code step without a session",
+    async (provider) => {
+      fetchMock.mockResolvedValue(
+        jsonResponse({ data: { mfa_required: true, challenge_id: "chal-1", expires_in_seconds: 300 } }, 200),
+      );
+
+      const response = await callback(provider);
+      const location = new URL(response.headers.get("location")!);
+
+      expect(location.pathname).toBe("/en/login");
+      expect(Object.fromEntries(location.searchParams)).toEqual({ mfa: "required", from: "/dashboard/settings" });
+      expect(location.href).not.toContain("chal-1");
+      expect(response.cookies.get(MFA_CHALLENGE_COOKIE_NAME)).toMatchObject({
+        value: "chal-1",
+        httpOnly: true,
+        maxAge: 300,
+        path: MFA_CHALLENGE_COOKIE_PATH,
+      });
+      expect(response.cookies.get(SESSION_COOKIE_NAME)).toBeUndefined();
+      expect(response.cookies.get(REFRESH_COOKIE_NAME)).toBeUndefined();
+    },
+  );
+
+  it.each(["google", "github"] as const)("%s callback tells a locked account why it failed", async (provider) => {
+    fetchMock.mockResolvedValue(jsonResponse({ detail: { code: "ACCOUNT_LOCKED", message: "Locked." } }, 401));
+
+    const response = await callback(provider);
+
+    expect(new URL(response.headers.get("location")!).searchParams.get("oauth_error")).toBe("account_locked");
   });
 });

@@ -16,8 +16,10 @@ import {
 } from "@/lib/bff-auth-cookie";
 import {
   applyAuthCookies,
+  applyMfaChallengeCookie,
   clearAuthCookies,
   readCoreAuthPayload,
+  readCoreMfaChallenge,
   readCoreSessionSnapshot,
   revokeCoreSession,
   sessionUserFromCoreAuth,
@@ -199,6 +201,13 @@ export async function POST(req: NextRequest) {
         normalizeCoreError(data, coreRes.status),
         { status: coreRes.status },
       );
+    }
+
+    const challenge = readCoreMfaChallenge(data);
+    if (challenge) {
+      const response = NextResponse.json({ data: { mfa_required: true } }, { status: 200 });
+      applyMfaChallengeCookie(response, challenge);
+      return response;
     }
 
     const auth = readCoreAuthPayload(data);

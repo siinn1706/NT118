@@ -2621,6 +2621,13 @@
     "mfaCodePlaceholder": "123456",
     "mfaVerifyButton": "Xác minh và đặt lại mật khẩu",
     "mfaInvalidCode": "Mã xác thực không hợp lệ. Vui lòng thử lại.",
+    "mfaLoginTitle": "Xác thực hai lớp",
+    "mfaLoginSubtitle": "Nhập mã 6 số từ ứng dụng xác thực hoặc mã khôi phục để đăng nhập.",
+    "mfaLoginButton": "Xác minh và đăng nhập",
+    "mfaLoginExpired": "Phiên xác thực đã hết hạn. Vui lòng đăng nhập lại.",
+    "mfaLoginRateLimited": "Bạn đã thử quá nhiều lần. Vui lòng đợi vài phút rồi thử lại.",
+    "mfaLoginPendingDeletion": "Tài khoản đang chờ xóa. Hãy khôi phục tài khoản trong ứng dụng HealthOS để tiếp tục.",
+    "mfaLoginBanned": "Tài khoản này đã bị cấm.",
     "usernameLabel": "Tên đăng nhập",
     "usernamePlaceholder": "vidu123",
     "usernameTooShort": "Username phải có ít nhất 3 ký tự",
@@ -2633,7 +2640,8 @@
     "oauthErrorInvalidState": "Phiên đăng nhập hết hạn hoặc không hợp lệ. Vui lòng thử lại.",
     "oauthErrorMissingVerifier": "Thiếu dữ liệu bảo mật OAuth. Vui lòng đăng nhập lại.",
     "oauthErrorNonceMismatch": "Kiểm tra bảo mật OAuth thất bại. Vui lòng đăng nhập lại.",
-    "oauthErrorUnverifiedEmail": "Email tài khoản này chưa được xác minh với nhà cung cấp."
+    "oauthErrorUnverifiedEmail": "Email tài khoản này chưa được xác minh với nhà cung cấp.",
+    "oauthErrorAccountLocked": "Tài khoản tạm thời bị khóa do nhập sai nhiều lần. Vui lòng thử lại sau."
   },
   "chat": {
     "title": "Tin nhắn",
