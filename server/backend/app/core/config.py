@@ -140,6 +140,10 @@ class Settings(BaseSettings):
     bff_exchange_audience: str = "healthos-core"
     bff_exchange_max_age_seconds: int = 300
     bff_exchange_signing_required: bool | None = None
+    # Google web client id, the audience of the ID tokens the Android app sends
+    # to /v1/auth/google. The web BFF signs in with the same client. Empty turns
+    # the endpoint off.
+    google_client_id: str = ""
 
     # Metrics endpoint access control (Phase 1)
     # METRICS_TOKEN: when set, callers must send X-Metrics-Token: <value>

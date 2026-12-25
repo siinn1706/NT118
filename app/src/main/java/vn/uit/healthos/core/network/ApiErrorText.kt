@@ -43,6 +43,8 @@ private val codeMessages: Map<String, Int> = mapOf(
     "INVALID_TOTP_CODE" to R.string.error_mfa_invalid,
     "MFA_CHALLENGE_INVALID" to R.string.error_mfa_expired,
     "MFA_CHALLENGE_LOCKED" to R.string.error_mfa_locked,
+    "GOOGLE_TOKEN_INVALID" to R.string.error_google_failed,
+    "GOOGLE_SIGN_IN_UNAVAILABLE" to R.string.error_google_unavailable,
     "SESSION_EXPIRED" to R.string.error_session_expired,
     "AUTH_INVALID_TOKEN" to R.string.error_session_expired,
     "AUTH_TOKEN_REVOKED" to R.string.error_session_expired,

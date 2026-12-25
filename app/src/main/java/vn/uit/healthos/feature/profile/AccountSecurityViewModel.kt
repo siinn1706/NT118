@@ -119,7 +119,15 @@ class AccountSecurityViewModel @Inject constructor(
                     _state.update { it.copy(saving = false, delete = DeleteAccountForm()) }
                     _events.send(AccountSecurityEvent.AccountDeleted)
                 }
-                is ApiResult.Failure -> _state.update { it.copy(saving = false, error = res.error.toUiText()) }
+                is ApiResult.Failure -> _state.update {
+                    // The server asks for an emailed code only when the account has no password to check (Google).
+                    val error = if (res.error.code == "OTP_REQUIRED") {
+                        UiText.Res(R.string.error_password_not_set)
+                    } else {
+                        res.error.toUiText()
+                    }
+                    it.copy(saving = false, error = error)
+                }
             }
         }
     }

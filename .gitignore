@@ -35,6 +35,7 @@ keystore.properties
 .env
 .env.*
 !.env.example
+client_secret_*.json
 
 # AgentKit local workspace config
 /.agentkit/

@@ -88,7 +88,8 @@ fun PrimaryButton(
 
 /**
  * Clear Liquid Glass capsule with a tinted label (iOS `.glass`). [destructive] tints the label with the error colour;
- * [tint] washes the glass and [contentColor] overrides the label colour.
+ * [tint] washes the glass and [contentColor] overrides the label colour. A multicolour brand mark needs
+ * [tintLeadingIcon] off.
  */
 @Composable
 fun SecondaryButton(
@@ -96,7 +97,9 @@ fun SecondaryButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    loading: Boolean = false,
     leadingIcon: ImageVector? = null,
+    tintLeadingIcon: Boolean = true,
     destructive: Boolean = false,
     tint: Color = Color.Unspecified,
     contentColor: Color = Color.Unspecified,
@@ -110,13 +113,13 @@ fun SecondaryButton(
     }
     GlassButtonSurface(
         onClick = onClick,
-        enabled = enabled,
+        enabled = enabled && !loading,
         tint = tint,
         tintMode = GlassTintMode.Wash,
         contentColor = label,
         modifier = modifier,
     ) {
-        ButtonContent(text, loading = false, leadingIcon = leadingIcon)
+        ButtonContent(text, loading, leadingIcon, tintLeadingIcon)
     }
 }
 
@@ -223,10 +226,20 @@ internal fun GlassButtonSurface(
 }
 
 @Composable
-private fun RowScope.ButtonContent(text: String, loading: Boolean, leadingIcon: ImageVector?) {
+private fun RowScope.ButtonContent(
+    text: String,
+    loading: Boolean,
+    leadingIcon: ImageVector?,
+    tintLeadingIcon: Boolean = true,
+) {
     when {
         loading -> GlassSpinner(size = 20.dp, color = LocalContentColor.current)
-        leadingIcon != null -> Icon(leadingIcon, contentDescription = null, modifier = Modifier.size(20.dp))
+        leadingIcon != null -> Icon(
+            imageVector = leadingIcon,
+            contentDescription = null,
+            tint = if (tintLeadingIcon) LocalContentColor.current else Color.Unspecified,
+            modifier = Modifier.size(20.dp),
+        )
     }
     Text(
         text = text,

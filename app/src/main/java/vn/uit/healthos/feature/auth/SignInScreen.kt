@@ -1,5 +1,6 @@
 package vn.uit.healthos.feature.auth
 
+import android.app.Activity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -42,6 +43,7 @@ fun SignInScreen(
     onIdentifierChange: (String) -> Unit,
     onPasswordChange: (String) -> Unit,
     onSignIn: () -> Unit,
+    onGoogleSignIn: (Activity) -> Unit,
     onRestoreAccount: () -> Unit,
     onNavigateSignUp: () -> Unit,
     onNavigateForgotPassword: () -> Unit,
@@ -128,9 +130,12 @@ fun SignInScreen(
                 PrimaryButton(
                     text = stringResource(R.string.auth_sign_in_action),
                     onClick = onSignIn,
-                    loading = state.loading,
+                    enabled = !state.googleLoading,
+                    loading = state.loading && !state.googleLoading,
                     modifier = Modifier.fillMaxWidth(),
                 )
+
+                GoogleSignInSection(state = state, onGoogleSignIn = onGoogleSignIn)
             }
         }
 
