@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, waitFor } from "@testing-library/react";
 import { OfflineQueueSync } from "@/components/providers/offline-queue-sync";
-import { __TESTING__, enqueue, getQueue, setScope } from "@/lib/offline-queue";
+import { enqueue, getQueue, setScope } from "@/lib/offline-queue";
 import { flushMultipart, type MultipartQueueEntry } from "@/lib/offline-queue-multipart";
 
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
@@ -37,7 +37,7 @@ describe("OfflineQueueSync", () => {
   });
 
   afterEach(() => {
-    __TESTING__.resetScope();
+    setScope(null);
     vi.unstubAllGlobals();
   });
 
