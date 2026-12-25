@@ -16,6 +16,15 @@ globalThis.IntersectionObserver = class IntersectionObserver {
   disconnect() {}
 } as unknown as typeof IntersectionObserver;
 
+// Node 25+ defines its own localStorage, undefined without a storage file, which hides the jsdom one.
+if (typeof window !== "undefined" && !globalThis.localStorage) {
+  const { jsdom } = globalThis as unknown as { jsdom: { window: Window } };
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: jsdom.window.localStorage,
+  });
+}
+
 // Resolve a dotted key path into nested message object
 function resolveKey(obj: Record<string, unknown>, path: string): string {
   const parts = path.split(".");
@@ -92,3 +101,10 @@ vi.mock("next-intl", () => ({
     return children;
   },
 }));
+
+// Links made by next-intl's createNavigation read the locale from use-intl directly, so they
+// have to see the same locale as the next-intl mock in effect.
+vi.mock("use-intl", async (importOriginal) => {
+  const { useLocale } = await import("next-intl");
+  return { ...(await importOriginal<typeof import("use-intl")>()), useLocale };
+});

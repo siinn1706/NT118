@@ -59,6 +59,7 @@ from app.schemas.auth import (
     CurrentUserResponse,
     LoginBody,
     LogoutBody,
+    GoogleSignInBody,
     MobileOAuthHandoffBody,
     MobileOAuthHandoff,
     MobileOAuthHandoffResponse,
@@ -121,6 +122,7 @@ from app.services.account_status import is_active_ban
 from app.services.security_logging import log_security_event
 from app.services.audit import audit
 from app.services import rbac as rbac_service
+from app.services import google_identity
 from app.services import oauth_links as oauth_link_svc
 from app.services.oauth_links import LastSignInMethodError, OAuthLinkConflict
 from app.models.audit import AuditEventTypeEnum
@@ -420,7 +422,9 @@ async def login_with_password(
             message=f"Account temporarily locked. Please try again in {locked_minutes} minutes.",
         )
 
-    if not user.hashed_password or not verify_password(body.password, user.hashed_password):
+    # Accounts created through Google hold a placeholder hash, never a usable password.
+    password_ok = bool(user.hashed_password) and verify_password(body.password, user.hashed_password)
+    if not password_ok or not getattr(user, "has_password", True):
         await record_failed_login(db, user)
         await log_security_event(
             db,
@@ -763,11 +767,28 @@ async def verify_bff_exchange_payload(body: OAuthProfile, redis: Redis) -> None:
         )
 
 
-async def _resolve_oauth_user_for_token_exchange(body: OAuthProfile, db: AsyncSession) -> User:
+async def _resolve_oauth_user_for_token_exchange(
+    body: OAuthProfile, db: AsyncSession, *, mfa_follows: bool = False
+) -> User:
+    """Find or create the user, or raise the API error that refuses the sign-in.
+
+    ``mfa_follows`` is for callers that challenge MFA next: a pending-deletion
+    account with MFA is returned then, because `/login/mfa` hands out its
+    restore ticket once the code is right.
+    """
     try:
-        return await get_or_create_user_from_oauth(body, db)
+        try:
+            return await get_or_create_user_from_oauth(body, db)
+        except IntegrityError:
+            # A parallel first sign-in created the account, or took the generated username.
+            await db.rollback()
+            return await get_or_create_user_from_oauth(body, db)
     except UserPendingDeletion as exc:
         await db.rollback()
+        if mfa_follows:
+            pending = (await db.execute(select(User).where(User.id == exc.user_id))).scalar_one_or_none()
+            if pending is not None and pending.mfa_enabled:
+                return pending
         log_event("auth.oauth", "token_exchange", "account_pending_deletion", provider=body.provider)
         await _raise_pending_deletion_for_id(db, exc.user_id)
         raise  # unreachable: the helper always raises
@@ -843,6 +864,84 @@ async def exchange_oauth_profile_for_token(
     token = await _issue_auth_token(db=db, user=user, request=request)
     await db.commit()
     return AuthTokenResponse(data=token)
+
+
+@router.post(
+    "/google",
+    response_model=AuthLoginResponse,
+    responses={
+        401: {"model": ErrorResponse},
+        403: {"model": ErrorResponse},
+        429: {"model": ErrorResponse},
+        503: {"model": ErrorResponse},
+    },
+    summary="Sign in or sign up with a Google ID token (Android app)",
+)
+async def login_with_google(
+    body: GoogleSignInBody,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    redis: Redis = Depends(get_redis),
+    _rate: None = Depends(rate_limit_login),
+) -> AuthLoginResponse:
+    """
+    Verify the ID token, then find, link by verified email or create the account.
+
+    Answers like `/login`: a token pair, or an MFA challenge when the account
+    has MFA on. A pending deletion is 403 with a restore ticket.
+    """
+    from app.services.auth import check_account_lockout
+
+    client_id = settings.google_client_id.strip()
+    if not client_id:
+        raise ApiException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            code="GOOGLE_SIGN_IN_UNAVAILABLE",
+            message="Google sign-in is not configured.",
+        )
+    try:
+        profile = await google_identity.verify_google_id_token(
+            body.id_token, nonce=body.nonce, client_id=client_id
+        )
+    except google_identity.GoogleKeysUnavailable as exc:
+        log_event("auth.oauth", "google_id_token", "keys_unavailable", ip=client_ip(request))
+        raise ApiException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            code="GOOGLE_SIGN_IN_UNAVAILABLE",
+            message="Google sign-in is temporarily unavailable.",
+        ) from exc
+    except google_identity.InvalidGoogleIdToken as exc:
+        log_event("auth.oauth", "google_id_token", "rejected", ip=client_ip(request))
+        raise UnauthorizedException(
+            code="GOOGLE_TOKEN_INVALID",
+            message="Google sign-in could not be verified. Please try again.",
+        ) from exc
+
+    user = await _resolve_oauth_user_for_token_exchange(profile, db, mfa_follows=True)
+    # Wrong MFA codes lock the account; a new challenge would hand out more guesses.
+    if user.mfa_enabled and await check_account_lockout(user):
+        log_event("auth.oauth", "login_google", "locked", user_id=str(user.id), ip=client_ip(request))
+        raise UnauthorizedException(
+            code="ACCOUNT_LOCKED",
+            message="Account temporarily locked. Please try again later.",
+        )
+    if user.email_verified_at is None and user.email.lower() == profile.email:
+        user.email_verified_at = datetime.now(timezone.utc)
+    resp = await _mfa_challenge_or_token(
+        db=db, redis=redis, user=user, request=request, log_scope="login_google"
+    )
+    if isinstance(resp.data, AuthToken):
+        await log_security_event(
+            db,
+            AuditEventTypeEnum.LOGIN_SUCCESS,
+            user_id=user.id,
+            ip_address=client_ip(request),
+            user_agent=request.headers.get("user-agent"),
+            details={"provider": "google"},
+        )
+        log_event("auth.oauth", "login_google", "ok", user_id=str(user.id))
+    await db.commit()
+    return resp
 
 
 @router.post(

@@ -46,6 +46,7 @@ const TARGETS = {
           "BFF_EXCHANGE_ISSUER",
           "BFF_EXCHANGE_AUDIENCE",
           "BFF_EXCHANGE_MAX_AGE_SECONDS",
+          "GOOGLE_CLIENT_ID",
           "METRICS_TOKEN",
           "METRICS_ALLOW_LOCAL",
           "NOTIFICATION_INTERNAL_TOKEN",

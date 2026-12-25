@@ -13,6 +13,7 @@ from sqlalchemy import delete
 from app.adapters.database import AsyncSessionLocal, engine, get_db
 from app.core.security import get_current_user
 from app.models.core import User
+from app.models.rbac import UserRole
 from app.services import rbac as rbac_service
 
 pytestmark = pytest.mark.skipif(
@@ -80,6 +81,7 @@ async def admin_user_id(setup_rbac):
         await db.commit()
     yield uid
     async with AsyncSessionLocal() as db:
+        await db.execute(delete(UserRole).where(UserRole.user_id == uid))
         await db.execute(delete(User).where(User.id == uid))
         await db.commit()
     await engine.dispose()
@@ -146,7 +148,7 @@ async def _get(user_id: uuid.UUID, path: str) -> int:
 async def test_require_role_blocks_normal_user(normal_user_id):
     status, body = await _get(normal_user_id, "/__rbac_test__/role")
     assert status == 403
-    assert body["detail"]["code"] == "FORBIDDEN"
+    assert body["error"]["code"] == "FORBIDDEN"
 
 
 async def test_require_role_allows_admin_user(admin_user_id):
@@ -157,7 +159,7 @@ async def test_require_role_allows_admin_user(admin_user_id):
 async def test_require_permission_blocks_normal_user(normal_user_id):
     status, body = await _get(normal_user_id, "/__rbac_test__/perm")
     assert status == 403
-    assert body["detail"]["code"] == "FORBIDDEN"
+    assert body["error"]["code"] == "FORBIDDEN"
 
 
 async def test_require_permission_allows_admin_user(admin_user_id):

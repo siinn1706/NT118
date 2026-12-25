@@ -255,10 +255,13 @@ async def _build_chat_request_payload(
     try:
         from app.services.ai_chat_context import (
             build_system_prompt,
+            build_today_context,
             build_user_context,
         )
         system_prompt = await build_system_prompt(locale)
         user_context = await build_user_context(db, user) if user else None
+        if user_context is not None:
+            user_context["today"] = await build_today_context(db, user.id)
     except Exception:  # pragma: no cover - context module is optional in P2
         system_prompt = (
             "Bạn là HealthOS AI Assistant — trợ lý sức khoẻ AI, không phải bác sĩ. "

@@ -24,6 +24,8 @@ sealed interface LoginOutcome {
 
 interface AuthRepository {
     suspend fun login(identifier: String, password: String): ApiResult<LoginOutcome>
+    /** Signs in with a Google account, which creates the HealthOS account on first use. */
+    suspend fun loginWithGoogle(identity: GoogleIdentity): ApiResult<LoginOutcome>
     suspend fun verifyMfa(challengeId: String, code: String): ApiResult<AuthTokenDto>
     suspend fun requestSignupOtp(
         email: String,
@@ -78,6 +80,16 @@ class NetworkAuthRepository internal constructor(
         val result = apiCall(json) {
             val raw = api.login(LoginBody(identifier = identifier.trim(), password = password)).data
             parseLoginOutcome(raw)
+        }
+        if (result is ApiResult.Success && result.data is LoginOutcome.SignedIn) {
+            persistAuthToken(result.data.token)
+        }
+        return result
+    }
+
+    override suspend fun loginWithGoogle(identity: GoogleIdentity): ApiResult<LoginOutcome> {
+        val result = apiCall(json) {
+            parseLoginOutcome(api.loginWithGoogle(GoogleSignInBody(identity.idToken, identity.nonce)).data)
         }
         if (result is ApiResult.Success && result.data is LoginOutcome.SignedIn) {
             persistAuthToken(result.data.token)

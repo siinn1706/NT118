@@ -11,7 +11,11 @@ import uuid
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from sqlalchemy import delete
 
+from app.adapters.database import AsyncSessionLocal, SyncSessionLocal, engine
+from app.models import health_goal  # noqa: F401
+from app.models.core import Meal, MealStatusEnum, User
 from app.services import ai_chat_context
 
 
@@ -159,3 +163,109 @@ async def test_build_user_context_returns_complete_snapshot(monkeypatch):
     assert snap["risk_summary"][0]["condition"] == "Hypertension"
     serialised = json.dumps(snap, ensure_ascii=False)
     assert len(serialised) <= ai_chat_context._USER_CONTEXT_CHAR_BUDGET
+
+
+# ── build_today_context (live Postgres) ────────────────────────────────────
+
+# 08:55 on 25 December in Vietnam, where the day started at 17:00 UTC on the 24th.
+_NOW = datetime.datetime(2026, 12, 25, 1, 55, tzinfo=datetime.timezone.utc)
+
+
+def _utc(day: int, hour: int, minute: int = 0) -> datetime.datetime:
+    return datetime.datetime(2026, 12, day, hour, minute, tzinfo=datetime.timezone.utc)
+
+
+@pytest.fixture
+def meal_owner():
+    uid = uuid.uuid4()
+    with SyncSessionLocal() as db:
+        db.add(
+            User(
+                id=uid,
+                email=f"today-{uid.hex[:8]}@example.com",
+                username=f"today_{uid.hex[:8]}",
+                display_name="Today",
+                hashed_password="x",
+            )
+        )
+        db.commit()
+    yield uid
+    with SyncSessionLocal() as db:
+        db.execute(delete(User).where(User.id == uid))
+        db.commit()
+
+
+def _add_meals(uid: uuid.UUID, *meals: tuple) -> None:
+    with SyncSessionLocal() as db:
+        for name, logged_at, nutrition, status in meals:
+            db.add(
+                Meal(
+                    user_id=uid,
+                    name=name,
+                    logged_at=logged_at,
+                    nutrition_result=nutrition,
+                    status=status,
+                )
+            )
+        db.commit()
+
+
+async def _today(uid: uuid.UUID) -> dict:
+    try:
+        async with AsyncSessionLocal() as db:
+            return await ai_chat_context.build_today_context(db, uid, now=_NOW)
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_today_context_lists_meals_of_the_vietnamese_day(meal_owner):
+    done = MealStatusEnum.ANALYZED
+    _add_meals(
+        meal_owner,
+        ("Late dinner yesterday", _utc(24, 16, 59), {"calories": 900}, done),
+        ("Pho bo", _utc(25, 0, 36), {"calories": 450}, done),
+        ("Midnight snack", _utc(24, 17, 0), {"calories": 80.25}, done),
+        ("Photo still analysing", _utc(25, 1, 0), None, MealStatusEnum.PROCESSING),
+        ("Tomorrow", _utc(25, 17, 0), {"calories": 700}, done),
+    )
+
+    today = await _today(meal_owner)
+
+    assert today == {
+        "local_time": "2026-12-25 08:55",
+        "meals_logged": 2,
+        "calories_total": 530.2,
+        "meals": [
+            {"time": "00:00", "name": "Midnight snack", "calories": 80.2},
+            {"time": "07:36", "name": "Pho bo", "calories": 450.0},
+        ],
+    }
+
+
+@pytest.mark.asyncio
+async def test_today_context_without_meals_still_states_the_day(meal_owner):
+    assert await _today(meal_owner) == {
+        "local_time": "2026-12-25 08:55",
+        "meals_logged": 0,
+        "calories_total": 0,
+        "meals": [],
+    }
+
+
+@pytest.mark.asyncio
+async def test_today_context_bounds_the_list_but_counts_every_meal(meal_owner):
+    _add_meals(
+        meal_owner,
+        *(
+            (f"{i:02d}\n" + "x" * 200, _utc(25, 0, i), {"calories": 10}, MealStatusEnum.ANALYZED)
+            for i in range(12)
+        ),
+    )
+
+    today = await _today(meal_owner)
+
+    assert today["meals_logged"] == 12
+    assert today["calories_total"] == 120.0
+    assert [meal["name"][:3] for meal in today["meals"]] == [f"{i:02d} " for i in range(2, 12)]
+    assert max(len(meal["name"]) for meal in today["meals"]) == 80

@@ -23,6 +23,13 @@ val configuredBaseUrl: String? = if (project.hasProperty("HEALTHOS_BASE_URL")) {
 val healthOsBaseUrl: String = (configuredBaseUrl ?: "http://10.0.2.2:8000/")
     .let { if (it.endsWith("/")) it else "$it/" }
 
+// Web client id from Google Cloud Console; public, not a secret. Empty hides the Google sign-in button.
+val googleWebClientId: String = listOf(
+    project.findProperty("GOOGLE_WEB_CLIENT_ID")?.toString(),
+    localProps.getProperty("GOOGLE_WEB_CLIENT_ID"),
+    System.getenv("GOOGLE_WEB_CLIENT_ID"),
+).firstOrNull { !it.isNullOrBlank() }?.trim().orEmpty()
+
 // Release signing comes from local.properties or, on CI, environment variables of the same names. The keystore and its
 // passwords never live in the repository; without all four values the release build stays unsigned. A key left blank in
 // local.properties (as copied from the example file) counts as missing, so the environment variable still applies.
@@ -45,11 +52,12 @@ android {
         applicationId = "vn.uit.healthos"
         minSdk = 29
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.0.0"
+        versionCode = 3
+        versionName = "1.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "HEALTHOS_BASE_URL", "\"$healthOsBaseUrl\"")
+        buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$googleWebClientId\"")
         manifestPlaceholders["usesCleartextTraffic"] = "false"
     }
 
@@ -196,6 +204,9 @@ dependencies {
     implementation(libs.okhttp.logging)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.androidx.biometric)
+    implementation(libs.androidx.credentials)
+    implementation(libs.androidx.credentials.play.services)
+    implementation(libs.googleid)
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
     implementation(libs.vico.compose.m3)
