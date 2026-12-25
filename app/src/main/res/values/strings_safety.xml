@@ -50,6 +50,8 @@
 
     <!-- Emergency NFC Tag Writer -->
     <string name="safety_nfc_write_action">Ghi vào thẻ NFC</string>
+    <string name="safety_nfc_hint_needs_qr">Thẻ NFC chứa cùng liên kết với mã QR. Chưa có mã QR thì app tạo trước rồi ghi.</string>
+    <string name="safety_nfc_hint_link_unusable">Chưa ghi được vào thẻ NFC: điện thoại khác không mở được liên kết mà máy chủ tạo ra.</string>
     <string name="safety_nfc_not_supported">Thiết bị không hỗ trợ NFC.</string>
     <string name="safety_nfc_disabled_title">NFC đang tắt</string>
     <string name="safety_nfc_disabled_message">Bật NFC trong cài đặt thiết bị để ghi liên kết thẻ y tế khẩn cấp vào thẻ hoặc sticker NFC.</string>
