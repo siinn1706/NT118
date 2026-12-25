@@ -8,6 +8,8 @@ import vn.uit.healthos.core.designsystem.glass.glassInset
 import com.kyant.shapes.Capsule
 import vn.uit.healthos.core.designsystem.component.GlassBanner
 import vn.uit.healthos.core.designsystem.component.GlassBannerTone
+import vn.uit.healthos.core.designsystem.component.GlassDialog
+import vn.uit.healthos.core.designsystem.component.GlassIconButton
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -27,6 +29,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Medication
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.Refresh
@@ -69,6 +72,7 @@ fun MedsScreen(
     onMarkDone: (DoseCacheEntity) -> Unit,
     onSkipDose: (DoseCacheEntity) -> Unit,
     onSnoozeDose: (DoseCacheEntity) -> Unit,
+    onDeleteReminder: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val notificationPermission = rememberNotificationPermission()
@@ -277,6 +281,75 @@ fun MedsScreen(
                             }
                         }
                     }
+                }
+            }
+
+            if (state.reminders.isNotEmpty() || state.reminderError != null) {
+                OtherReminders(
+                    reminders = state.reminders,
+                    deleting = state.deletingReminder,
+                    error = state.reminderError?.asString(),
+                    onDelete = onDeleteReminder,
+                )
+            }
+        }
+    }
+}
+
+/** Reminders without a medication plan, such as those made from an AI chat answer: what rings, when, and a way to stop it. */
+@Composable
+private fun OtherReminders(
+    reminders: List<ReminderDto>,
+    deleting: Boolean,
+    error: String?,
+    onDelete: (String) -> Unit,
+) {
+    var confirmId by rememberSaveable { mutableStateOf<String?>(null) }
+    reminders.firstOrNull { it.id == confirmId }?.let { reminder ->
+        GlassDialog(
+            onDismissRequest = { confirmId = null },
+            title = stringResource(R.string.reminder_delete_confirm_title),
+            message = stringResource(R.string.reminder_delete_confirm_message, reminder.title, reminder.time),
+            confirmLabel = stringResource(R.string.action_delete),
+            onConfirm = {
+                confirmId = null
+                onDelete(reminder.id)
+            },
+            dismissLabel = stringResource(R.string.action_cancel),
+            destructive = true,
+        )
+    }
+
+    SectionHeader(title = stringResource(R.string.reminder_others_section))
+    error?.let { GlassBanner(message = it, tone = GlassBannerTone.Error, modifier = Modifier.fillMaxWidth()) }
+    reminders.forEach { reminder ->
+        BentoCard(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = reminder.time,
+                        style = MaterialTheme.typography.titleMedium.tabular(),
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(reminder.title, style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        text = listOfNotNull(
+                            ReminderType.of(reminder.type)?.let { stringResource(it.label) },
+                            stringResource(reminder.repeatLabel),
+                        ).joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                GlassIconButton(
+                    onClick = { confirmId = reminder.id },
+                    contentDescription = stringResource(R.string.reminder_delete_cd, reminder.title),
+                    enabled = !deleting,
+                ) {
+                    Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(20.dp))
                 }
             }
         }

@@ -37,6 +37,7 @@ import vn.uit.healthos.core.time.localDayTicker
 import vn.uit.healthos.core.ui.CacheFirstLoader
 import vn.uit.healthos.core.ui.IncomingSharedImage
 import vn.uit.healthos.core.ui.UiText
+import vn.uit.healthos.core.ui.normalizeDecimalInput
 import vn.uit.healthos.feature.coach.CoachMomentSelector
 import java.io.File
 import java.time.LocalTime
@@ -177,7 +178,7 @@ internal object MealDraftMath {
         id: String,
         gramsText: String,
     ): List<EditableMealItem>? {
-        val grams = gramsText.filter { it.isDigit() || it == '.' }.toDoubleOrNull() ?: return null
+        val grams = normalizeDecimalInput(gramsText).toDoubleOrNull() ?: return null
         if (grams <= 0.0) return null
         val baseById = baseItems.associateBy { it.id }
         return items.map { item ->
@@ -272,6 +273,8 @@ class MealsViewModel @Inject constructor(
             repository.observeTodayPendingMeals().collectLatest { pending ->
                 val previousIds = pendingMeals.value.map { it.localId }
                 pendingMeals.value = pending
+                // The only info message is "saved offline, will sync"; it is out of date once nothing is waiting.
+                if (pending.isEmpty()) _state.update { it.copy(infoMessage = null) }
                 // A row that left the queue was either synced or rejected; reload so the day shows the server's view.
                 if (!pending.map { it.localId }.containsAll(previousIds)) loader.refresh(userRequested = false)
             }
@@ -432,27 +435,30 @@ class MealsViewModel @Inject constructor(
     }
 
     fun updateDraftName(name: String) {
-        _state.update { s -> s.copy(analysisDraft = s.analysisDraft?.copy(dishName = name)) }
+        _state.update { s -> s.copy(analysisDraft = s.analysisDraft?.copy(dishName = name), draftError = null) }
     }
 
     fun updateDraftCalories(text: String) {
-        val cleaned = text.filter { it.isDigit() || it == '.' }
+        val cleaned = normalizeDecimalInput(text)
         _state.update { s ->
-            s.copy(analysisDraft = s.analysisDraft?.copy(caloriesText = cleaned, selectedPortionIndex = -1))
+            s.copy(
+                analysisDraft = s.analysisDraft?.copy(caloriesText = cleaned, selectedPortionIndex = -1),
+                draftError = null,
+            )
         }
     }
 
     fun selectPortionOption(index: Int) {
         _state.update { s ->
             val draft = s.analysisDraft ?: return@update s
-            s.copy(analysisDraft = MealDraftMath.selectPortion(draft, index))
+            s.copy(analysisDraft = MealDraftMath.selectPortion(draft, index), draftError = null)
         }
     }
 
     fun removeDraftItem(id: String) {
         _state.update { s ->
             val draft = s.analysisDraft ?: return@update s
-            s.copy(analysisDraft = MealDraftMath.removeDraftItem(draft, id))
+            s.copy(analysisDraft = MealDraftMath.removeDraftItem(draft, id), draftError = null)
         }
     }
 
@@ -471,6 +477,7 @@ class MealsViewModel @Inject constructor(
             )
             s.copy(
                 analysisDraft = MealDraftMath.addDraftItem(draft, item),
+                draftError = null,
                 ingredientQuery = "",
                 ingredientResults = emptyList(),
                 ingredientResultsFor = null,
@@ -481,8 +488,12 @@ class MealsViewModel @Inject constructor(
     fun saveAnalysisDraft() {
         val draft = _state.value.analysisDraft ?: return
         val mealId = draft.mealId
-        val calories = draft.caloriesText.toDoubleOrNull() ?: 0.0
         val name = draft.dishName.trim().ifBlank { "Bữa ăn đã chụp" }
+        mealInputError(name, draft.caloriesText, draft.items)?.let { message ->
+            _state.update { it.copy(draftError = UiText.Res(message)) }
+            return
+        }
+        val calories = draft.caloriesText.toDouble()
         val updatedIngredients = draft.items.map { item ->
             buildJsonObject {
                 put("name", JsonPrimitive(item.name))
@@ -573,7 +584,7 @@ class MealsViewModel @Inject constructor(
     }
 
     fun onManualCaloriesChange(v: String) {
-        val cleaned = v.filter { c -> c.isDigit() || c == '.' }
+        val cleaned = normalizeDecimalInput(v)
         _state.update { s ->
             val targetKcal = cleaned.toDoubleOrNull()
             val scaledItems = if (s.manualBaseItems.isNotEmpty() && targetKcal != null && targetKcal > 0.0) {
@@ -581,10 +592,10 @@ class MealsViewModel @Inject constructor(
             } else {
                 s.manualItems
             }
-            s.copy(manualCaloriesText = cleaned, manualItems = scaledItems)
+            s.copy(manualCaloriesText = cleaned, manualItems = scaledItems, errorMessage = null)
         }
     }
-    fun onManualNotesChange(v: String) = _state.update { it.copy(manualNotes = v) }
+    fun onManualNotesChange(v: String) = _state.update { it.copy(manualNotes = v, errorMessage = null) }
 
     fun onManualItemGramsChange(id: String, gramsText: String) {
         _state.update { s ->
@@ -594,6 +605,7 @@ class MealsViewModel @Inject constructor(
                 manualItems = next,
                 manualBaseItems = next,
                 manualCaloriesText = next.sumOf { it.calories }.roundToInt().toString(),
+                errorMessage = null,
             )
         }
     }
@@ -631,6 +643,7 @@ class MealsViewModel @Inject constructor(
                 manualItems = next,
                 manualBaseItems = next,
                 manualName = s.manualName.ifBlank { ing.nameVi },
+                errorMessage = null,
                 manualCaloriesText = next.sumOf { it.calories }.roundToInt().toString(),
                 ingredientQuery = "",
                 ingredientResults = emptyList(),
@@ -646,6 +659,7 @@ class MealsViewModel @Inject constructor(
                 manualItems = next,
                 manualBaseItems = next,
                 manualCaloriesText = if (next.isNotEmpty()) next.sumOf { it.calories }.roundToInt().toString() else s.manualCaloriesText,
+                errorMessage = null,
             )
         }
     }
@@ -653,11 +667,11 @@ class MealsViewModel @Inject constructor(
     fun saveManualMeal() {
         val s = _state.value
         val name = s.manualName.trim()
-        val kcal = s.manualCaloriesText.toDoubleOrNull() ?: s.manualItems.sumOf { it.calories }
-        if (name.isBlank()) {
-            _state.update { it.copy(errorMessage = UiText.Res(R.string.meals_error_name_required)) }
+        mealInputError(name, s.manualCaloriesText, s.manualItems, s.manualNotes)?.let { message ->
+            _state.update { it.copy(errorMessage = UiText.Res(message)) }
             return
         }
+        val kcal = s.manualCaloriesText.toDouble()
         val ingredients = if (s.manualItems.isNotEmpty()) {
             s.manualItems.map { item ->
                 MealCreateIngredientBody(

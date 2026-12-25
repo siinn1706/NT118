@@ -34,6 +34,7 @@ import vn.uit.healthos.core.ui.UiText
 import vn.uit.healthos.feature.meals.ImageDownscaler
 import vn.uit.healthos.feature.meds.MedsRepository
 import java.io.File
+import java.time.ZoneId
 import java.util.Locale
 import java.util.UUID
 import javax.inject.Inject
@@ -105,7 +106,7 @@ class ChatViewModel internal constructor(
         cacheDir?.let { IncomingSharedImage.deleteTempFile(it, file) } ?: false
     },
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-    private val onMedicineReminderCreated: suspend () -> Unit = {},
+    private val onReminderCreated: suspend () -> Unit = {},
 ) : ViewModel() {
 
     @Inject
@@ -118,7 +119,7 @@ class ChatViewModel internal constructor(
         repository = repository,
         json = json,
         appContext = appContext,
-        onMedicineReminderCreated = { medsRepository.refreshAndReschedule() },
+        onReminderCreated = medsRepository::onReminderCreated,
     )
 
     private val _state = MutableStateFlow(restoredState(repository.session.value))
@@ -611,18 +612,17 @@ class ChatViewModel internal constructor(
                     time = trimmedTime,
                     repeat = draft.repeat,
                     note = draft.note.trim().ifBlank { null },
+                    tzid = ZoneId.systemDefault().id,
                 ),
             )
             when (res) {
                 is ApiResult.Success -> {
-                    if (draft.type == "medicine") {
-                        try {
-                            onMedicineReminderCreated()
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (_: Exception) {
-                            // Local reminder was still created on server; periodic reschedule will pick it up.
-                        }
+                    try {
+                        onReminderCreated()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        // The reminder exists on the server; the periodic reschedule arms its alarm later.
                     }
                     _state.update {
                         it.copy(

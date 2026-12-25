@@ -83,19 +83,19 @@ fun MedDetailScreen(
     }
 
     if (showRefillDialog) {
-        val refillQty = refillUnitsText.toIntOrNull()
+        val refillQty = refillUnitsText.toIntOrNull()?.takeIf { it in 1..MAX_SUPPLY_UNITS }
         GlassDialog(
             onDismissRequest = { showRefillDialog = false },
             title = stringResource(R.string.meds_refill_dialog_title),
             confirmLabel = stringResource(R.string.action_save),
             onConfirm = {
-                if (refillQty != null && refillQty > 0) {
+                if (refillQty != null) {
                     showRefillDialog = false
                     onRefill(refillQty)
                 }
             },
             dismissLabel = stringResource(R.string.action_cancel),
-            confirmEnabled = refillQty != null && refillQty > 0,
+            confirmEnabled = refillQty != null,
             origin = refillAnchor,
         ) {
             GlassTextField(

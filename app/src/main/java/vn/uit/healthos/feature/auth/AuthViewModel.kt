@@ -43,9 +43,9 @@ data class PasswordChecklist(
 
         fun evaluate(password: String): PasswordChecklist = PasswordChecklist(
             minLength = password.length in 8..128,
-            hasUpper = password.any { it.isUpperCase() },
-            hasLower = password.any { it.isLowerCase() },
-            hasDigit = password.any { it.isDigit() },
+            hasUpper = password.any { it in 'A'..'Z' },
+            hasLower = password.any { it in 'a'..'z' },
+            hasDigit = password.any { it in '0'..'9' },
             hasSpecial = SPECIAL_REGEX.containsMatchIn(password),
         )
     }

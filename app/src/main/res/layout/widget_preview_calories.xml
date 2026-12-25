@@ -30,20 +30,17 @@
             android:maxLines="1"
             android:paddingHorizontal="4dp"
             android:text="@string/widget_calories_name"
-            android:textColor="?android:attr/textColorSecondary"
+            android:textColor="@color/widget_preview_text_muted"
             android:textSize="12sp" />
     </LinearLayout>
-
-    <View
-        android:layout_width="match_parent"
-        android:layout_height="6dp" />
 
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
         android:maxLines="1"
         android:text="@string/widget_preview_calories"
-        android:textColor="?android:attr/textColorPrimary"
+        android:textColor="@color/widget_preview_text"
         android:textSize="26sp"
         android:textStyle="bold" />
 
@@ -52,16 +49,13 @@
         android:layout_height="wrap_content"
         android:maxLines="1"
         android:text="@string/widget_preview_calories_remaining"
-        android:textColor="?android:attr/textColorSecondary"
+        android:textColor="@color/widget_preview_text_muted"
         android:textSize="12sp" />
-
-    <View
-        android:layout_width="match_parent"
-        android:layout_height="8dp" />
 
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
         android:background="@drawable/widget_pill_accent_bg"
         android:maxLines="1"
         android:paddingHorizontal="12dp"

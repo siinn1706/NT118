@@ -154,8 +154,8 @@ class SmartCoachWidgetReceiver : GlanceAppWidgetReceiver() {
 
 private val TIME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
-private fun formatClock(ms: Long, zone: ZoneId = ZoneId.systemDefault()): String =
-    Instant.ofEpochMilli(ms).atZone(zone).toLocalTime().format(TIME_FORMAT)
+private fun formatClock(ms: Long): String =
+    Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).toLocalTime().format(TIME_FORMAT)
 
 private fun accentOf(theme: CoachTheme): ColorProvider = when (theme) {
     CoachTheme.WATER -> WidgetColors.accent
@@ -328,7 +328,7 @@ private fun DetailRow(nudge: CoachNudge?, state: CoachWidgetState) {
                 PillButton(
                     text = context.getString(
                         R.string.widget_coach_dose_chip,
-                        formatClock(NextDoseSelector.dueAtMs(dose), ZoneId.systemDefault()),
+                        NextDoseSelector.dueText(dose, state.nowMs, ZoneId.systemDefault()),
                     ),
                     onClick = openAppAction(WidgetIntents.Destination.MEDS),
                     style = PillStyle.CHIP,

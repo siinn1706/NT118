@@ -147,6 +147,8 @@ data class ReminderOccurrenceDto(
     @SerialName("scheduled_at") val scheduledAt: String,
     val status: String,
     @SerialName("snoozed_until") val snoozedUntil: String? = null,
+    @SerialName("medication_plan_id") val medicationPlanId: String? = null,
+    val strength: String? = null,
 )
 
 @Serializable
@@ -203,6 +205,12 @@ interface MedsApi {
         @Path("planId") planId: String,
         @Query("period") period: String,
     ): DataEnvelope<AdherenceDto>
+
+    @GET("v1/reminders")
+    suspend fun listReminders(): DataEnvelope<List<ReminderDto>>
+
+    @DELETE("v1/reminders/{reminderId}")
+    suspend fun deleteReminder(@Path("reminderId") reminderId: String)
 
     @GET("v1/reminders/occurrences")
     suspend fun listOccurrences(

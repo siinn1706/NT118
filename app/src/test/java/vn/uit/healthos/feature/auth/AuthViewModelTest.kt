@@ -242,6 +242,15 @@ class AuthViewModelTest {
     }
 
     @Test
+    fun passwordRulesCountOnlyTheLettersAndDigitsTheServerAccepts() {
+        val checklist = PasswordChecklist.evaluate("ẤẾấế٣٤!!")
+        assertFalse(checklist.hasUpper)
+        assertFalse(checklist.hasLower)
+        assertFalse(checklist.hasDigit)
+        assertTrue(PasswordChecklist.evaluate("Abcdef1!").allSatisfied)
+    }
+
+    @Test
     fun backendFieldErrorsMapToActiveScreenKeys() = runTest {
         val signUpRepo = FakeAuthRepository(
             requestSignupOtpResult = ApiResult.Failure(

@@ -91,6 +91,8 @@ private val DialogGlass = GlassStyle.Material.copy(
     shadowRadius = 32.dp,
 )
 
+private val FullyPresent: () -> Float = { 1f }
+
 /**
  * Alert dialog on Liquid Glass, shown while it is in the composition (`if (show) GlassDialog(...)`, like AlertDialog).
  *
@@ -147,7 +149,8 @@ fun GlassDialog(
     val overlay: @Composable AnimatedVisibilityScope.() -> Unit = {
         if (origin == null) {
             DialogOverlay(onDismissRequest, dismissOnScrimClick, reducedMotion) {
-                panel(Modifier.liquidGlass(DialogShape, DialogGlass), null)
+                // Unlike a card, the panel lies over other text, so it has to frost what is behind it.
+                panel(Modifier.glassMaterialize(progress = FullyPresent, shape = DialogShape, style = DialogGlass), null)
             }
         } else {
             MorphingDialogOverlay(onDismissRequest, dismissOnScrimClick, reducedMotion, origin, panel)

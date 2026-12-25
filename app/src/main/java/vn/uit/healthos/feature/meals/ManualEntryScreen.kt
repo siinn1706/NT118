@@ -39,6 +39,7 @@ import vn.uit.healthos.core.designsystem.component.DetailScaffold
 import vn.uit.healthos.core.designsystem.component.PrimaryButton
 import vn.uit.healthos.core.designsystem.theme.tabular
 import vn.uit.healthos.core.ui.asString
+import vn.uit.healthos.core.ui.normalizeDecimalInput
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -165,7 +166,7 @@ fun ManualEntryScreen(
                         GlassTextField(
                             value = gramsInput,
                             onValueChange = { raw ->
-                                val cleaned = raw.filter { it.isDigit() || it == '.' }
+                                val cleaned = normalizeDecimalInput(raw)
                                 gramsInput = cleaned
                                 onUpdateItemGrams(item.id, cleaned)
                             },

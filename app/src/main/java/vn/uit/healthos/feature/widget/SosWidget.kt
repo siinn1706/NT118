@@ -27,6 +27,7 @@ import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
 import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
+import androidx.glance.layout.height
 import androidx.glance.layout.width
 import androidx.glance.semantics.contentDescription
 import androidx.glance.semantics.semantics
@@ -47,7 +48,7 @@ import vn.uit.healthos.feature.safety.card.EmergencyCardActivity
  */
 class SosWidget : GlanceAppWidget() {
 
-    override val sizeMode: SizeMode = SizeMode.Responsive(setOf(BUTTON, WIDE))
+    override val sizeMode: SizeMode = SizeMode.Responsive(setOf(BUTTON, WIDE, WIDE_STATUS, TALL))
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val entryPoint = widgetEntryPoint(context)
@@ -83,6 +84,8 @@ class SosWidget : GlanceAppWidget() {
     companion object {
         val BUTTON = DpSize(40.dp, 40.dp)
         val WIDE = DpSize(180.dp, 40.dp)
+        val WIDE_STATUS = DpSize(300.dp, 40.dp)
+        val TALL = DpSize(180.dp, 130.dp)
     }
 }
 
@@ -110,29 +113,55 @@ private fun SosButtonOnly() {
     }
 }
 
+/** Tall: status above the buttons; wide: beside them; otherwise only the buttons, which must never be cut. */
 @Composable
 private fun SosWide(status: String) {
-    val context = LocalContext.current
-    val cardIntent = EmergencyCardActivity.openIntent(context)
-    GlassPanel(onClick = null, padding = 10.dp) {
-        Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = GlanceModifier.defaultWeight()) {
-                ValueText(context.getString(R.string.widget_sos_name), fontSize = 14.sp, color = WidgetColors.sosText)
-                CaptionText(status)
+    val size = LocalSize.current
+    val tall = size.height >= SosWidget.TALL.height
+    GlassPanel(
+        onClick = null,
+        padding = 10.dp,
+        verticalPadding = 6.dp,
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        if (tall) {
+            Column(modifier = GlanceModifier.fillMaxWidth()) {
+                ValueText(
+                    LocalContext.current.getString(R.string.widget_sos_name),
+                    fontSize = 14.sp,
+                    color = WidgetColors.sosText,
+                )
+                CaptionText(status, maxLines = 2)
+                Spacer(GlanceModifier.height(8.dp))
+                SosButtons(status = null)
             }
-            Spacer(GlanceModifier.width(6.dp))
-            PillButton(
-                text = context.getString(R.string.safety_widget_card_btn),
-                onClick = actionStartActivity(cardIntent),
-                style = PillStyle.CHIP,
-            )
-            Spacer(GlanceModifier.width(6.dp))
-            PillButton(
-                text = context.getString(R.string.widget_sos_button),
-                onClick = sosAction(),
-                style = PillStyle.SOS,
-                contentDescription = context.getString(R.string.widget_sos_cd),
-            )
+        } else {
+            SosButtons(status.takeIf { size.width >= SosWidget.WIDE_STATUS.width })
         }
+    }
+}
+
+@Composable
+private fun SosButtons(status: String?) {
+    val context = LocalContext.current
+    Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        if (status != null) {
+            Column(modifier = GlanceModifier.defaultWeight()) { CaptionText(status, maxLines = 2) }
+            Spacer(GlanceModifier.width(6.dp))
+        }
+        PillButton(
+            text = context.getString(R.string.safety_widget_card_btn),
+            onClick = actionStartActivity(EmergencyCardActivity.openIntent(context)),
+            style = PillStyle.CHIP,
+            modifier = if (status == null) GlanceModifier.defaultWeight() else GlanceModifier,
+            maxLines = 2,
+        )
+        Spacer(GlanceModifier.width(6.dp))
+        PillButton(
+            text = context.getString(R.string.widget_sos_button),
+            onClick = sosAction(),
+            style = PillStyle.SOS,
+            contentDescription = context.getString(R.string.widget_sos_cd),
+        )
     }
 }

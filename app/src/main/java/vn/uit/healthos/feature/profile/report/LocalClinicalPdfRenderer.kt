@@ -483,7 +483,8 @@ class LocalClinicalPdfRenderer @Inject constructor(
         canvas.drawText("HEALTHOS · TÓM TẮT LÂM SÀNG", MARGIN_H, y + 10f, brandPaint)
         canvas.drawText("Ngày xuất: ${model.generatedDateLabel}", PAGE_WIDTH - MARGIN_H, y + 10f, metaRightPaint)
 
-        y += 28f
+        // Leaves room for stacked accents such as "Ắ", which rise above the capital letters.
+        y += 32f
         canvas.drawText("BÁO CÁO TÓM TẮT SỨC KHỎE", MARGIN_H, y, titlePaint)
 
         // Compact pill on the right indicating local offline synthesis
@@ -535,7 +536,7 @@ class LocalClinicalPdfRenderer @Inject constructor(
         val demographics = buildList {
             model.dateOfBirth?.let { add("Ngày sinh: $it") }
             model.genderLabel?.let { add("Giới tính: $it") }
-            model.heightCm?.let { add("Cao: ${it.roundToInt()} cm") }
+            model.heightCm?.let { add("Cao: ${formatOneDecimal(it)} cm") }
             model.weightKg?.let { add("Nặng: ${formatOneDecimal(it)} kg") }
             if (model.bmi != null) {
                 val cat = model.bmiCategory?.let { " ($it)" }.orEmpty()
@@ -553,9 +554,9 @@ class LocalClinicalPdfRenderer @Inject constructor(
             allergyText,
             if (model.allergies != null) alertPaint else valuePaint,
             innerWidth,
-            maxLines = 2,
+            maxLines = 4,
         )
-        val conditionLayout = buildLayout(conditionText, valuePaint, innerWidth, maxLines = 2)
+        val conditionLayout = buildLayout(conditionText, valuePaint, innerWidth, maxLines = 4)
         val iceLayout = buildLayout(iceText, labelPaint, innerWidth, maxLines = 1)
 
         // Measure the blood type pill first so the patient name truncates cleanly before reaching it.
@@ -722,6 +723,7 @@ class LocalClinicalPdfRenderer @Inject constructor(
         val headerRect = RectF(MARGIN_H, startY, PAGE_WIDTH - MARGIN_H, startY + headerH)
         canvas.drawRoundRect(headerRect, 7f, 7f, fillPaint(COLOR_SURFACE))
         val colNameX = MARGIN_H + 10f
+        val nameWidth = 204
         val colGuideX = MARGIN_H + 225f
         val colAdhX = PAGE_WIDTH - MARGIN_H - 10f
 
@@ -739,13 +741,13 @@ class LocalClinicalPdfRenderer @Inject constructor(
         var rowY = startY + headerH
         drawnMeds.forEach { med ->
             canvas.drawLine(MARGIN_H, rowY, PAGE_WIDTH - MARGIN_H, rowY, dividerPaint)
-            val title = listOfNotNull(med.name, med.strength).joinToString(" · ")
+            val title = fitMedicationTitle(med.name, med.strength, nameWidth.toFloat(), cellBoldPaint::measureText)
             val guide = buildList {
                 if (med.dosesPerDay > 0) add("${med.dosesPerDay} liều/ngày")
                 med.instructions?.let(::add)
             }.joinToString(" · ").ifBlank { "Theo đơn" }
 
-            val titleLayout = buildLayout(title, cellBoldPaint, 205, maxLines = 1)
+            val titleLayout = buildLayout(title, cellBoldPaint, nameWidth + 1, maxLines = 1)
             val guideLayout = buildLayout(guide, cellPaint, 210, maxLines = 1)
             drawLayout(canvas, titleLayout, colNameX, rowY + 6f)
             drawLayout(canvas, guideLayout, colGuideX, rowY + 6f)
@@ -913,6 +915,23 @@ class LocalClinicalPdfRenderer @Inject constructor(
         private const val MARGIN_BOTTOM = 28f
         internal const val CONTENT_WIDTH = PAGE_WIDTH - MARGIN_H * 2
         private const val FOOTER_HEIGHT = 50f
+
+        private const val MIN_MEDICATION_NAME_CHARS = 12
+
+        /** "Name · strength" on one line. Only the name is shortened: "500 mg" cut to "50…" reads as another dose. */
+        internal fun fitMedicationTitle(
+            name: String,
+            strength: String?,
+            maxWidth: Float,
+            measure: (String) -> Float,
+        ): String {
+            val suffix = strength?.let { " · $it" }.orEmpty()
+            if (measure(name + suffix) <= maxWidth) return name + suffix
+            val candidates = (name.length - 1 downTo minOf(MIN_MEDICATION_NAME_CHARS, name.length))
+                .asSequence()
+                .map { name.take(it).trimEnd() + "…" + suffix }
+            return candidates.firstOrNull { measure(it) <= maxWidth } ?: candidates.lastOrNull() ?: (name + suffix)
+        }
 
         internal fun computePatientNameMaxWidthPx(
             contentWidth: Float,

@@ -42,7 +42,7 @@ fun diffDoseCache(
 
 private fun mergeDose(local: DoseCacheEntity?, remote: DoseCacheEntity, hasQueuedAction: Boolean): DoseCacheEntity {
     if (local == null) return remote
-    // The occurrences feed carries no plan metadata; keep what the today feed cached earlier.
+    // An older server sends occurrences without plan details; keep what the today feed cached earlier.
     val withPlan = if (remote.planId.isBlank() && local.planId.isNotBlank()) {
         remote.copy(planId = local.planId, planName = local.planName, strength = remote.strength ?: local.strength)
     } else {

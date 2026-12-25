@@ -99,4 +99,28 @@ class NextDoseSelectorTest {
 
         assertEquals(NextDoseSelector.MAX_LATER_DOSES, agenda.laterToday.size)
     }
+
+    @Test
+    fun aDoseOfALaterDayShowsItsDateAndCannotBeAnsweredYet() {
+        val evening = dose("evening", at(20))
+        val tomorrow = dose("tomorrow", at(7, 30, plusDays = 1))
+
+        val today = NextDoseSelector.select(listOf(evening, tomorrow), nowMs = at(10), zone = zone)
+        assertEquals(false, today.nextIsOnLaterDay)
+        assertEquals("20:00", NextDoseSelector.dueText(evening, nowMs = at(10), zone = zone))
+
+        val afterTheLastDose = NextDoseSelector.select(listOf(tomorrow), nowMs = at(21), zone = zone)
+        assertEquals(true, afterTheLastDose.nextIsOnLaterDay)
+        assertEquals("07:30, 25/11", NextDoseSelector.dueText(tomorrow, nowMs = at(21), zone = zone))
+    }
+
+    @Test
+    fun aLateDoseCanStillBeAnsweredAfterMidnight() {
+        val late = dose("late", at(23, 30))
+
+        val agenda = NextDoseSelector.select(listOf(late), nowMs = at(0, 30, plusDays = 1), zone = zone)
+
+        assertEquals("late", agenda.next?.occurrenceId)
+        assertEquals(false, agenda.nextIsOnLaterDay)
+    }
 }

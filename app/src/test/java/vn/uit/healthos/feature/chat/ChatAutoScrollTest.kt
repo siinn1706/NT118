@@ -39,6 +39,20 @@ class ChatAutoScrollTest {
     }
 
     @Test
+    fun sentMessageScrollsWhenItsReplyPlaceholderArrivesInTheSameFrame() {
+        val before = snap(msg("u1", isUser = true), msg("r1"))
+        val after = snap(msg("u1", isUser = true), msg("r1"), msg("u2", isUser = true), msg("r2", content = ""))
+        assertTrue(ChatAutoScroll.shouldScrollToEnd(before, after, followingBottom = false))
+    }
+
+    @Test
+    fun messagesGettingTheirServerIdsDoNotScroll() {
+        val before = snap(msg("local-u", isUser = true), msg("local-r"))
+        val after = snap(msg("u", isUser = true), msg("r"))
+        assertFalse(ChatAutoScroll.shouldScrollToEnd(before, after, followingBottom = false))
+    }
+
+    @Test
     fun newReplyFollowedOnlyAtBottom() {
         val before = snap(msg("u1", isUser = true))
         val after = snap(msg("u1", isUser = true), msg("r1"))

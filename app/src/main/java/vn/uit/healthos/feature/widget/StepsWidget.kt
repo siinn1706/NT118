@@ -30,7 +30,7 @@ import vn.uit.healthos.feature.home.TodayMetrics
 /** Today's steps (2x1 bar, 2x2 ring) with a small action that queues the day's total for sync. */
 class StepsWidget : GlanceAppWidget() {
 
-    override val sizeMode: SizeMode = SizeMode.Responsive(setOf(BAR, SQUARE, SQUARE_HINT))
+    override val sizeMode: SizeMode = SizeMode.Responsive(setOf(BAR, SYNC_BAR, WIDE_BAR, SQUARE, SQUARE_SYNC, SQUARE_HINT, LARGE))
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val entryPoint = widgetEntryPoint(context)
@@ -60,8 +60,12 @@ class StepsWidget : GlanceAppWidget() {
 
     companion object {
         val BAR = DpSize(110.dp, 40.dp)
+        val SYNC_BAR = DpSize(150.dp, 40.dp)
+        val WIDE_BAR = DpSize(200.dp, 40.dp)
         val SQUARE = DpSize(110.dp, 110.dp)
-        val SQUARE_HINT = DpSize(110.dp, 150.dp)
+        val SQUARE_SYNC = DpSize(144.dp, 110.dp)
+        val SQUARE_HINT = DpSize(144.dp, 160.dp)
+        val LARGE = DpSize(144.dp, 200.dp)
     }
 }
 
@@ -75,59 +79,77 @@ private fun StepsContent(metrics: TodayMetrics, tall: Boolean, hint: WidgetHint.
     val progress = progressOf(metrics.stepsToday.toDouble(), metrics.stepGoal.toDouble())
     val goal = context.getString(R.string.widget_steps_goal, formatCount(metrics.stepGoal))
     val sync = actionRunCallback<SyncStepsAction>()
-    val syncLabel = context.getString(R.string.widget_steps_sync)
     val syncDescription = context.getString(R.string.widget_steps_sync_cd)
+    val size = LocalSize.current
 
-    GlassPanel(onClick = openAppAction(WidgetIntents.Destination.HOME), padding = if (tall) 12.dp else 10.dp) {
+    GlassPanel(
+        onClick = openAppAction(WidgetIntents.Destination.HOME),
+        padding = if (tall) 12.dp else 10.dp,
+        verticalPadding = if (tall) 10.dp else 6.dp,
+        contentAlignment = if (tall) Alignment.TopStart else Alignment.CenterStart,
+    ) {
         if (tall) {
             Column(modifier = GlanceModifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 WidgetHeader(R.drawable.widget_ic_walk, context.getString(R.string.widget_steps_name))
                 Spacer(GlanceModifier.height(6.dp))
-                ProgressRing(
-                    progress = progress,
-                    ringColor = WidgetColors.RING_GOOD,
-                    size = 64.dp,
-                    contentDescription = null,
-                ) {
-                    ValueText(formatCount(metrics.stepsToday), fontSize = 15.sp)
-                    CaptionText(context.getString(R.string.widget_steps_unit))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ProgressRing(
+                        progress = progress,
+                        ringColor = WidgetColors.RING_GOOD,
+                        size = 64.dp,
+                        contentDescription = null,
+                    ) {
+                        ValueText(formatCount(metrics.stepsToday), fontSize = 13.sp)
+                        CaptionText(context.getString(R.string.widget_steps_unit))
+                    }
+                    if (size.width >= StepsWidget.SQUARE_SYNC.width) {
+                        Spacer(GlanceModifier.width(8.dp))
+                        PillButton(
+                            text = "",
+                            onClick = sync,
+                            style = PillStyle.CHIP,
+                            icon = R.drawable.widget_ic_sync,
+                            contentDescription = syncDescription,
+                        )
+                    }
                 }
-                Spacer(GlanceModifier.height(4.dp))
-                CaptionText(goal)
+                // The hint says how much is left, so it replaces the goal where both would not fit.
+                if (hint == null || size.height >= StepsWidget.LARGE.height) {
+                    Spacer(GlanceModifier.height(4.dp))
+                    CaptionText(goal)
+                }
                 if (hint != null) {
                     Spacer(GlanceModifier.height(4.dp))
-                    HintLine(hint)
+                    HintLine(hint, maxLines = if (size.height >= StepsWidget.LARGE.height) 3 else 2)
                 }
-                Spacer(GlanceModifier.height(6.dp))
-                PillButton(
-                    text = syncLabel,
-                    onClick = sync,
-                    style = PillStyle.CHIP,
-                    icon = R.drawable.widget_ic_sync,
-                    contentDescription = syncDescription,
-                )
             }
         } else {
             Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                WidgetIcon(R.drawable.widget_ic_walk, WidgetColors.accent, size = 20.dp)
-                Spacer(GlanceModifier.width(8.dp))
+                val wide = size.width >= StepsWidget.WIDE_BAR.width
                 Column(modifier = GlanceModifier.defaultWeight()) {
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        ValueText(formatCount(metrics.stepsToday), fontSize = 18.sp)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        WidgetIcon(R.drawable.widget_ic_walk, WidgetColors.accent, size = 16.dp)
                         Spacer(GlanceModifier.width(4.dp))
-                        CaptionText(context.getString(R.string.widget_steps_unit))
+                        ValueText(formatCount(metrics.stepsToday), fontSize = if (wide) 18.sp else 14.sp)
+                        if (wide) {
+                            Spacer(GlanceModifier.width(4.dp))
+                            CaptionText(context.getString(R.string.widget_steps_unit))
+                        }
                     }
                     Spacer(GlanceModifier.height(4.dp))
                     ProgressBar(progress)
                 }
-                Spacer(GlanceModifier.width(8.dp))
-                PillButton(
-                    text = "",
-                    onClick = sync,
-                    style = PillStyle.CHIP,
-                    icon = R.drawable.widget_ic_sync,
-                    contentDescription = syncDescription,
-                )
+                // Without room for both, the count wins over the button.
+                if (size.width >= StepsWidget.SYNC_BAR.width) {
+                    Spacer(GlanceModifier.width(8.dp))
+                    PillButton(
+                        text = "",
+                        onClick = sync,
+                        style = PillStyle.CHIP,
+                        icon = R.drawable.widget_ic_sync,
+                        contentDescription = syncDescription,
+                    )
+                }
             }
         }
     }

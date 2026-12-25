@@ -13,6 +13,7 @@ import vn.uit.healthos.core.designsystem.theme.AccentPreset
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -81,12 +82,14 @@ fun OnboardingScreen(
     val density = LocalDensity.current
     var barHeightPx by remember { mutableIntStateOf(0) }
     val barHeight = with(density) { barHeightPx.toDp() }
+    // One scroll position per step, so a new step opens at its title.
+    val scrollState = key(state.step) { rememberScrollState() }
 
     Box(modifier = modifier.fillMaxSize().imePadding()) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scrollState)
                 .padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = barHeight + 20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
@@ -138,22 +141,6 @@ fun OnboardingScreen(
                     onSelect = onAccentChange,
                 )
             }
-
-            state.validationError?.let { code ->
-                GlassBanner(
-                    message = onboardingErrorText(code),
-                    tone = GlassBannerTone.Error,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-
-            state.errorMessage?.let { msg ->
-                GlassBanner(
-                    message = msg.asString(),
-                    tone = GlassBannerTone.Error,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
         }
 
         ScrollEdgeEffect(
@@ -164,36 +151,47 @@ fun OnboardingScreen(
                 .height(barHeight + 24.dp),
         )
 
-        // Two separate glass capsules float on the background (iOS 26 bottom toolbar), never glass inside a glass slab.
-        // They share the line only while both labels fit on one line; otherwise they stack at full width.
-        AdaptiveColumns(
+        Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .onSizeChanged { barHeightPx = it.height }
                 .padding(horizontal = 16.dp, vertical = 12.dp),
-            maxColumns = 2,
-            horizontalSpacing = 12.dp,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (state.step > OnboardingSteps.BODY) {
-                SecondaryButton(
-                    text = stringResource(R.string.action_back),
-                    onClick = onPrevious,
-                    enabled = !state.loading,
-                )
+            // Next to the button that was pressed: at the end of the form it would sit below the fold.
+            val error = state.validationError?.let { onboardingErrorText(it) } ?: state.errorMessage?.asString()
+            if (error != null) {
+                GlassBanner(message = error, tone = GlassBannerTone.Error, modifier = Modifier.fillMaxWidth())
             }
-            if (!OnboardingSteps.isLast(state.step)) {
-                PrimaryButton(
-                    text = stringResource(R.string.action_continue),
-                    onClick = onNext,
-                    loading = state.loading,
-                )
-            } else {
-                PrimaryButton(
-                    text = stringResource(R.string.onboarding_complete_action),
-                    onClick = onComplete,
-                    loading = state.loading,
-                )
+
+            // Two separate glass capsules float on the background (iOS 26 bottom toolbar), never glass inside a glass
+            // slab. They share the line only while both labels fit on one line; otherwise they stack at full width.
+            AdaptiveColumns(
+                modifier = Modifier.fillMaxWidth(),
+                maxColumns = 2,
+                horizontalSpacing = 12.dp,
+            ) {
+                if (state.step > OnboardingSteps.BODY) {
+                    SecondaryButton(
+                        text = stringResource(R.string.action_back),
+                        onClick = onPrevious,
+                        enabled = !state.loading,
+                    )
+                }
+                if (!OnboardingSteps.isLast(state.step)) {
+                    PrimaryButton(
+                        text = stringResource(R.string.action_continue),
+                        onClick = onNext,
+                        loading = state.loading,
+                    )
+                } else {
+                    PrimaryButton(
+                        text = stringResource(R.string.onboarding_complete_action),
+                        onClick = onComplete,
+                        loading = state.loading,
+                    )
+                }
             }
         }
     }

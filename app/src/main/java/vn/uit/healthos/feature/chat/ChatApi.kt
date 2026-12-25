@@ -79,6 +79,8 @@ data class QuickReminderCreateBody(
     val time: String,
     val repeat: String,
     val note: String? = null,
+    /** Zone [time] is meant in; the server would otherwise assume Vietnam. */
+    val tzid: String? = null,
 )
 
 @Serializable

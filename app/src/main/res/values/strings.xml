@@ -423,10 +423,10 @@
     <string name="share_target_preview_cd">Ảnh vừa chia sẻ tới HealthOS</string>
     <string name="share_target_option_meal_title">Phân tích dinh dưỡng bữa ăn</string>
     <string name="share_target_option_meal_subtitle">Nhận diện món ăn và ước tính calo</string>
-    <string name="share_target_option_meds_title">Quét nhãn thuốc tạo lịch uống</string>
+    <string name="share_target_option_meds_title">Quét nhãn thuốc</string>
     <string name="share_target_option_meds_subtitle">Đọc tên thuốc, hàm lượng và khung giờ offline</string>
     <string name="share_target_option_chat_title">Đính kèm hỏi Bác sĩ AI</string>
-    <string name="share_target_option_chat_subtitle">Đính kèm ảnh vào khung trò chuyện với Bác sĩ AI</string>
+    <string name="share_target_option_chat_subtitle">Gửi kèm ảnh khi trò chuyện</string>
     <string name="share_target_error_too_large">Ảnh vượt quá giới hạn 10 MB nên không thể xử lý.</string>
     <string name="share_target_error_invalid_image">Không thể đọc ảnh được chia sẻ. Vui lòng chọn tệp JPEG, PNG hoặc WEBP hợp lệ.</string>
 </resources>

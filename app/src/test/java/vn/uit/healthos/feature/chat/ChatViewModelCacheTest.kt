@@ -178,7 +178,7 @@ class ChatViewModelCacheTest {
     }
 
     @Test
-    fun `quick reminder validates HHmm inline and refreshes meds only for medicine reminders`() = runTest {
+    fun `quick reminder validates HHmm inline and arms the alarm of every reminder type`() = runTest {
         repository.rememberSession(
             ChatSession("conv", emptyList(), hasMoreHistory = false, nextCursor = null, syncedAtMs = System.currentTimeMillis()),
         )
@@ -204,14 +204,15 @@ class ChatViewModelCacheTest {
         advanceUntilIdle()
         assertNull(vm.state.value.reminderDraft)
         assertEquals(1, api.createdReminders.size)
-        assertEquals(0, medsRefreshes)
+        assertEquals(1, medsRefreshes)
 
         vm.updateReminderDraft(ReminderDraftUi(title = "Metformin", time = "08:00", type = "medicine"))
         vm.saveQuickReminder()
         advanceUntilIdle()
         assertNull(vm.state.value.reminderDraft)
         assertEquals(2, api.createdReminders.size)
-        assertEquals(1, medsRefreshes)
+        assertEquals(2, medsRefreshes)
+        assertEquals(setOf(java.time.ZoneId.systemDefault().id), api.createdReminders.mapTo(HashSet()) { it.tzid })
     }
 
     @Test

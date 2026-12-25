@@ -2,6 +2,7 @@ package vn.uit.healthos.feature.meds
 
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
@@ -287,6 +288,84 @@ class DoseActionOutboxTest {
         assertFalse(dao.getAll().isEmpty())
     }
 
+    @Test
+    fun everyKnownReminderTypeIsCachedWithItsTypeAndArmed() = runTest {
+        val dao = FakeDoseCacheDao()
+        val futureIso = Instant.ofEpochMilli(System.currentTimeMillis() + 7_200_000L).toString()
+        val armed = mutableListOf<String>()
+        fun occurrence(type: String) =
+            """{"id":"occ-$type","reminder_id":"rem-$type","title":"$type","type":"$type","scheduled_at":"$futureIso","status":"pending"}"""
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = MockResponse().setResponseCode(200).setBody(
+                if (request.path?.startsWith("/v1/reminders/occurrences") == true) {
+                    """{"data":[${listOf("medicine", "exercise", "appointment", "future-type").joinToString { occurrence(it) }}]}"""
+                } else {
+                    """{"data":[]}"""
+                },
+            )
+        }
+
+        createRepository(
+            tokenStore = FakeTokenStore(SessionTokens("acc-a", "ref-a", "user-a")),
+            doseCacheDao = dao,
+            onScheduleAlarms = { doses, _ -> armed += doses.map { it.occurrenceId } },
+        ).refreshAndReschedule()
+
+        assertEquals(listOf("occ-medicine", "occ-exercise", "occ-appointment"), armed)
+        assertEquals(listOf("medicine", "exercise", "appointment"), dao.getAll().map { it.type })
+    }
+
+    @Test
+    fun remindersWithoutAPlanAreListedAndDeletingOneStopsItsAlarm() = runTest {
+        val futureIso = Instant.ofEpochMilli(System.currentTimeMillis() + 7_200_000L).toString()
+        val dao = FakeDoseCacheDao(
+            listOf("walk", "checkup").map { id ->
+                DoseCacheEntity("occ-$id", "rem-$id", "", id, null, System.currentTimeMillis() + 7_200_000L, "pending", type = "exercise")
+            },
+        )
+        val stopped = mutableListOf<String>()
+        var deleteStatus = 500
+        fun reminder(id: String, extra: String = "") =
+            """{"id":"rem-$id","type":"exercise","title":"$id","time":"18:00","repeat":"daily","done":false$extra}"""
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    request.method == "DELETE" -> MockResponse().setResponseCode(deleteStatus)
+                    path == "/v1/reminders" -> MockResponse().setBody(
+                        """{"data":[${reminder("walk")},${reminder("checkup")},""" +
+                            """${reminder("dose", ""","medication_plan_id":"plan-1"""")},""" +
+                            """{"id":"rem-past","type":"appointment","title":"past","time":"08:00","repeat":"once","done":false}]}""",
+                    )
+                    path.startsWith("/v1/reminders/occurrences") -> MockResponse().setBody(
+                        """{"data":[{"id":"occ-checkup","reminder_id":"rem-checkup","title":"checkup","type":"exercise",""" +
+                            """"scheduled_at":"$futureIso","status":"pending"}]}""",
+                    )
+                    else -> MockResponse().setBody("""{"data":[]}""")
+                }
+            }
+        }
+        val repo = createRepository(
+            tokenStore = FakeTokenStore(SessionTokens("acc-a", "ref-a", "user-a")),
+            doseCacheDao = dao,
+            onStopAlarm = { stopped += it },
+        )
+        suspend fun listed() = repo.cachedPlans.first()?.value?.reminders.orEmpty().map { it.id }
+
+        repo.refreshPlans()
+        assertEquals(listOf("rem-walk", "rem-checkup"), listed())
+
+        assertTrue(repo.deleteReminder("rem-checkup") is ApiResult.Failure)
+        assertEquals(listOf("rem-walk", "rem-checkup"), listed())
+        assertFalse("occ-checkup" in stopped)
+
+        // Already gone on the server: the alarm must still go quiet here.
+        deleteStatus = 404
+        assertTrue(repo.deleteReminder("rem-checkup") is ApiResult.Success)
+        assertEquals(listOf("rem-walk"), listed())
+        assertTrue("occ-checkup" in stopped)
+    }
+
     private fun createRepository(
         tokenStore: TokenStore,
         doseCacheDao: DoseCacheDao,
@@ -334,7 +413,7 @@ class DoseActionOutboxTest {
         }
 
         override fun observeInWindow(startMs: Long, endMs: Long): Flow<List<DoseCacheEntity>> =
-            flowOf(items.values.filter { it.scheduledAtMs in startMs until endMs })
+            flowOf(items.values.filter { it.type == "medicine" && it.scheduledAtMs in startMs until endMs })
 
         override suspend fun getInWindow(startMs: Long, endMs: Long): List<DoseCacheEntity> =
             items.values.filter { it.scheduledAtMs in startMs until endMs }
@@ -347,6 +426,9 @@ class DoseActionOutboxTest {
 
         override suspend fun getForPlan(planId: String, reminderIds: List<String>): List<DoseCacheEntity> =
             items.values.filter { it.planId == planId || it.reminderId in reminderIds }
+
+        override suspend fun getForReminder(reminderId: String): List<DoseCacheEntity> =
+            items.values.filter { it.reminderId == reminderId }
 
         override suspend fun deleteByIds(occurrenceIds: List<String>) {
             occurrenceIds.forEach { items.remove(it) }

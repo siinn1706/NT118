@@ -143,4 +143,15 @@ class AppDatabaseMigrationTest {
             v6.keys.forEach { table -> assertTrue("$table must not be touched: $sql", !sql.contains("`$table`")) }
         }
     }
+
+    @Test
+    fun `7 to 8 only adds the dose type in place, medicine for the doses cached before`() {
+        val v7 = schema(7).entities()
+        val v8 = schema(8).entities()
+        val executed = recordMigration(7, 8)
+
+        assertEquals(v7.keys, v8.keys)
+        assertEquals(setOf("type"), v8.getValue("dose_cache").columns() - v7.getValue("dose_cache").columns())
+        assertEquals(listOf("ALTER TABLE `dose_cache` ADD COLUMN `type` TEXT NOT NULL DEFAULT 'medicine'"), executed)
+    }
 }
