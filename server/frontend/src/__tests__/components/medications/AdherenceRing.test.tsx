@@ -8,15 +8,13 @@ import { IntlWrapper } from "@/__tests__/test-utils";
 // the Vietnamese strings in `messages/vi.json::dashboard.medications.detail.adherence`.
 
 describe("AdherenceRing", () => {
-  it("renders an em-dash when there's no data", () => {
+  it("renders a dash when there's no data", () => {
     render(<AdherenceRing adherence={null} />, { wrapper: IntlWrapper });
-    expect(screen.getByText("—")).toBeInTheDocument();
-    expect(screen.getByRole("img").getAttribute("aria-label")).toMatch(
-      /chưa có dữ liệu/i,
-    );
+    expect(screen.getByText("-")).toBeInTheDocument();
+    expect(screen.getByText(/chưa có dữ liệu/i)).toBeInTheDocument();
   });
 
-  it("renders an em-dash when scheduled is zero", () => {
+  it("renders a dash when scheduled is zero", () => {
     render(
       <AdherenceRing
         adherence={{
@@ -32,10 +30,10 @@ describe("AdherenceRing", () => {
       />,
       { wrapper: IntlWrapper },
     );
-    expect(screen.getByText("—")).toBeInTheDocument();
+    expect(screen.getByText("-")).toBeInTheDocument();
   });
 
-  it("renders the percent and ARIA summary when there's data", () => {
+  it("renders the percent and screen reader summary when there's data", () => {
     render(
       <AdherenceRing
         adherence={{
@@ -53,9 +51,7 @@ describe("AdherenceRing", () => {
     );
     expect(screen.getByText("50%")).toBeInTheDocument();
     // Vietnamese template: "Tuân thủ: {percent}% — đã uống {taken} trong {scheduled}"
-    expect(screen.getByRole("img").getAttribute("aria-label")).toMatch(
-      /50%.*5.*10/,
-    );
+    expect(screen.getByText(/50%.*5.*10/)).toBeInTheDocument();
   });
 
   it("clamps percent into 0..100", () => {
