@@ -102,7 +102,7 @@ async def test_default_seed_updates_conflicting_default_code_to_canonical_values
 
     await subscription_service.seed_default_subscription_plans(db, commit=False)
     await db.commit()
-    # The seed writes with a bulk upsert, so the row already loaded in this session has to be read again.
+    # The upsert bypasses the session, which would otherwise return the object it already holds.
     updated = (
         await db.execute(
             select(SubscriptionPlan)

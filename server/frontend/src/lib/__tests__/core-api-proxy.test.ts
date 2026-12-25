@@ -1189,7 +1189,7 @@ describe("coreProxy error normalization, contract, and timeout", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it("rejects cross-origin writes with 403 before reaching Core", async () => {
+  it("rejects cross-origin mutations with 403 before reaching Core", async () => {
     setCookieStore({ [SESSION_COOKIE_NAME]: "access-token" });
 
     const { coreProxy } = await import("@/lib/core-api-proxy");

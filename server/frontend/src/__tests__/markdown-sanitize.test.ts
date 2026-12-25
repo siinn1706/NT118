@@ -9,7 +9,7 @@
  */
 
 import { sanitize } from "hast-util-sanitize";
-import { aiMarkdownSchema } from "@/lib/markdown-sanitize";
+import { aiMarkdownSchema } from "../lib/markdown-sanitize";
 import type { Element, Root, Text } from "hast";
 
 // ---------------------------------------------------------------------------

@@ -78,7 +78,7 @@ describe("MessageBubble AI metadata", () => {
         content: "Ảnh bữa trưa",
         type: "image",
         attachments: [{
-          url: "https://storage.example/chat/lunch.png",
+          url: "https://storage.local/chat/lunch.png",
           name: "lunch.png",
           size: 2048,
           mime_type: "image/png",
@@ -87,7 +87,7 @@ describe("MessageBubble AI metadata", () => {
       false,
     );
 
-    expect(screen.getByAltText("lunch.png")).toHaveAttribute("src", "https://storage.example/chat/lunch.png");
+    expect(screen.getByAltText("lunch.png")).toHaveAttribute("src", "https://storage.local/chat/lunch.png");
     expect(screen.getByText("lunch.png")).toBeInTheDocument();
   });
 });

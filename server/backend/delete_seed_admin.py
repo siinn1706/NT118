@@ -63,7 +63,7 @@ async def run(*, confirm: bool, revoke_role_only: bool) -> None:
                 print(f"[delete] Revoked admin role from '{email}'; user row kept.")
             else:
                 # Legacy --confirm path: delete the user row.
-                # Role grants restrict the user's deletion instead of cascading.
+                # Role grants restrict the deletion of their user instead of cascading.
                 await db.execute(delete(UserRole).where(UserRole.user_id == user.id))
                 await db.delete(user)
                 await db.commit()

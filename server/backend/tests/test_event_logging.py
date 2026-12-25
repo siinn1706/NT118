@@ -10,8 +10,10 @@ from app.core.event_logging import hash_email, log_event
 from app.core.logging_setup import JsonFormatter
 
 
-def test_text_logging_injects_request_id_for_propagated_records(capsys):
+def test_text_logging_injects_request_id_for_propagated_records(capsys, caplog):
     """Third-party propagated records must still satisfy the text formatter."""
+    # SQLAlchemy raises its own loggers to WARNING unless the engine echoes.
+    caplog.set_level(logging.INFO, logger="sqlalchemy.engine.Engine")
     from app.core import logging_setup
 
     root = logging.getLogger()

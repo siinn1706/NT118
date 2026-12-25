@@ -474,6 +474,10 @@ async def test_history_rejects_invalid_window(authed_client):
 
 @pytest.mark.asyncio
 async def test_history_returns_plan_owned_dose_rows(persisted_user):
+    # Doses are only created from today on, so the window follows the clock.
+    now = datetime.datetime.now(datetime.timezone.utc)
+    range_from = now - datetime.timedelta(days=1)
+    range_to = now + datetime.timedelta(days=3)
     fake = _FakeRedis()
     app.dependency_overrides[get_redis] = lambda: fake
 
@@ -481,10 +485,6 @@ async def test_history_returns_plan_owned_dose_rows(persisted_user):
         return persisted_user
 
     app.dependency_overrides[get_current_user] = override
-    # Doses are only created from now on, so the window has to move with the clock.
-    now = datetime.datetime.now(datetime.timezone.utc)
-    window_start = now - datetime.timedelta(days=1)
-    window_end = now + datetime.timedelta(days=3)
     try:
         transport = ASGITransport(app=app)
         async with AsyncClient(transport=transport, base_url="http://test") as client:
@@ -502,8 +502,8 @@ async def test_history_returns_plan_owned_dose_rows(persisted_user):
             history_res = await client.get(
                 "/v1/medications/history",
                 params={
-                    "from": window_start.isoformat(),
-                    "to": window_end.isoformat(),
+                    "from": range_from.isoformat(),
+                    "to": range_to.isoformat(),
                 },
             )
     finally:
@@ -521,7 +521,7 @@ async def test_history_returns_plan_owned_dose_rows(persisted_user):
     scheduled_at = datetime.datetime.fromisoformat(
         row["scheduled_at"].replace("Z", "+00:00")
     )
-    assert window_start <= scheduled_at < window_end
+    assert range_from <= scheduled_at < range_to
 
 
 @pytest.mark.asyncio

@@ -15,7 +15,7 @@ interface AdherenceRingProps {
 }
 
 /**
- * Tiny SVG progress ring + percent label. Renders "—" when there are no
+ * Tiny SVG progress ring + percent label. Renders "-" when there are no
  * scheduled doses in the period (avoids showing a misleading 0%).
  */
 export function AdherenceRing({
@@ -79,7 +79,7 @@ export function AdherenceRing({
         )}
       </svg>
       <span className="absolute text-xs font-semibold text-foreground" aria-hidden="true">
-        {empty ? "—" : `${percent}%`}
+        {empty ? "-" : `${percent}%`}
       </span>
     </div>
   );

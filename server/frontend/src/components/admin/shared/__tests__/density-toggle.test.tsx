@@ -28,6 +28,6 @@ describe("DensityToggle", () => {
 
   it("is a group with an accessible name", () => {
     render(<DensityToggle value="compact" onChange={vi.fn()} />);
-    expect(screen.getByRole("group", { name: "Row density" })).toBeTruthy();
+    expect(screen.getByRole("group", { name: "Row density" })).toBeInTheDocument();
   });
 });
