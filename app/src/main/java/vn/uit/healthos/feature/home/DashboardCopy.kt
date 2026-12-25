@@ -133,5 +133,5 @@ object DashboardCopy {
         return UiText.Res(insightCopy[code] ?: R.string.home_insight_generic)
     }
 
-    private const val SOURCE_AI = "ai"
+    const val SOURCE_AI = "ai"
 }

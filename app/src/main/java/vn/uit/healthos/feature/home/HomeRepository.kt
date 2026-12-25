@@ -3,6 +3,7 @@ package vn.uit.healthos.feature.home
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -19,6 +20,12 @@ import java.time.LocalDate
 import java.time.ZoneId
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+
+/** The AI usually needs 3 to 20 seconds for its exercise suggestions. */
+private val AI_EXERCISE_WAITS = listOf(8.seconds, 20.seconds)
+private val exerciseListSerializer = ListSerializer(ExerciseSuggestionDto.serializer())
 
 data class CachedDashboard(
     val summary: DashboardSummaryDto?,
@@ -74,6 +81,26 @@ class HomeRepository internal constructor(
             )
         }
     }.flowOn(Dispatchers.Default)
+
+    /**
+     * The server answers with rule-based suggestions while the AI is still writing. Asks again after each of [waits]
+     * and shows the AI suggestions as soon as they exist.
+     */
+    suspend fun awaitAiExercises(waits: List<Duration> = AI_EXERCISE_WAITS) {
+        for (wait in waits) {
+            val shown = cacheDao.get()?.exercisesJson?.let { raw ->
+                runCatching { json.decodeFromString(exerciseListSerializer, raw) }.getOrNull()
+            }
+            if (shown.isNullOrEmpty() || shown.any { it.source == DashboardCopy.SOURCE_AI }) return
+            delay(wait)
+            val latest = (apiCall(json) { api.getExerciseSuggestions().data } as? ApiResult.Success)?.data ?: continue
+            if (latest.none { it.source == DashboardCopy.SOURCE_AI }) continue
+            cacheDao.get()?.let { cached ->
+                cacheDao.upsert(cached.copy(exercisesJson = json.encodeToString(exerciseListSerializer, latest)))
+            }
+            return
+        }
+    }
 
     suspend fun refresh(): ApiResult<Unit> = coroutineScope {
         val zone = zoneProvider()
