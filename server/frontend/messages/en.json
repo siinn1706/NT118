@@ -299,6 +299,12 @@
       "TIMEOUT_ERROR": "The request timed out"
     }
   },
+  "offlineSync": {
+    "sentTitle": "Meals saved offline were sent",
+    "sentBody": "Open your meal diary to check them.",
+    "rejectedTitle": "A saved meal could not be sent",
+    "rejectedBody": "The server did not accept it. Please log that meal again."
+  },
   "camera": {
     "title": "Capture or Upload Meal Photo",
     "aiSubtitle": "AI will identify ingredients and estimate nutrition automatically",

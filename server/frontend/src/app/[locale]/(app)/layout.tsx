@@ -3,6 +3,7 @@ import { AppShell } from "@/components/dashboard/shell";
 import { AccentColorProvider } from "@/components/providers/accent-color-provider";
 import { ThemeModeBootstrap } from "@/components/providers/theme-mode-bootstrap";
 import { ClientStorageMigration } from "@/components/providers/client-storage-migration";
+import { OfflineQueueSync } from "@/components/providers/offline-queue-sync";
 import { headers } from "next/headers";
 
 interface SessionResponse {
@@ -100,6 +101,7 @@ export default async function AppLayout({
     <>
       <ThemeModeBootstrap serverThemeMode={initialThemeMode} />
       <ClientStorageMigration />
+      <OfflineQueueSync />
       <AccentColorProvider initialAccent={initialAccent}>
         <AppShell userName={user.name} userAvatar={user.avatarUrl ?? undefined}>
           {children}

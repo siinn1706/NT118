@@ -216,6 +216,14 @@ export interface FlushOptions {
 }
 
 /**
+ * Statuses that say "not now" rather than "never": the session has expired, or too much was sent at once.
+ * What the user saved must survive them.
+ */
+export function isTemporaryRefusal(status: number): boolean {
+  return status === 401 || status === 429;
+}
+
+/**
  * Attempt to drain every entry in queue order. Returns the count of
  * successfully flushed entries. The queue is mutated in place.
  *
@@ -249,6 +257,8 @@ export async function flush(opts: FlushOptions = {}): Promise<number> {
           opts.onSuccess?.(entry, res);
           continue;
         }
+        // The entries behind this one would be refused too; all of them wait for the next flush.
+        if (isTemporaryRefusal(res.status)) break;
         if (res.status >= 400 && res.status < 500) {
           remove(entry.id);
           opts.onDrop?.(entry, "client-error");

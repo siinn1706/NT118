@@ -299,6 +299,12 @@
       "TIMEOUT_ERROR": "Yêu cầu hết thời gian chờ"
     }
   },
+  "offlineSync": {
+    "sentTitle": "Đã gửi bữa ăn lưu lúc mất mạng",
+    "sentBody": "Mở nhật ký bữa ăn để xem lại.",
+    "rejectedTitle": "Không gửi được bữa ăn đã lưu",
+    "rejectedBody": "Máy chủ không nhận bữa ăn này. Vui lòng nhập lại."
+  },
   "camera": {
     "title": "Chụp hoặc tải ảnh bữa ăn",
     "aiSubtitle": "AI sẽ nhận diện thành phần và ước lượng dinh dưỡng tự động",
