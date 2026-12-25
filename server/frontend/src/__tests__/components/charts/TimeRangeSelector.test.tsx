@@ -24,4 +24,25 @@ describe('TimeRangeSelector', () => {
     // Active button has variant="default", non-active has variant="outline"
     expect(btn.closest('button')).toHaveAttribute('data-variant', 'default');
   });
+
+  it('shows the custom button only where a custom range is supported', () => {
+    const { rerender } = render(<TimeRangeSelector value="7d" onChange={vi.fn()} />, { wrapper: IntlWrapper });
+    expect(screen.queryByText('Tùy chỉnh')).not.toBeInTheDocument();
+    rerender(<TimeRangeSelector value="7d" onChange={vi.fn()} onCustomRange={vi.fn()} />);
+    expect(screen.getByText('Tùy chỉnh')).toBeInTheDocument();
+  });
+
+  it('applies a custom range and refuses one that ends before it starts', () => {
+    const onCustomRange = vi.fn();
+    render(<TimeRangeSelector value="7d" onChange={vi.fn()} onCustomRange={onCustomRange} />, { wrapper: IntlWrapper });
+    fireEvent.click(screen.getByText('Tùy chỉnh'));
+    fireEvent.change(screen.getByLabelText('Từ ngày'), { target: { value: '2026-12-10' } });
+    fireEvent.change(screen.getByLabelText('Đến ngày'), { target: { value: '2026-12-01' } });
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    expect(screen.getByText('Áp dụng')).toBeDisabled();
+
+    fireEvent.change(screen.getByLabelText('Đến ngày'), { target: { value: '2026-12-20' } });
+    fireEvent.click(screen.getByText('Áp dụng'));
+    expect(onCustomRange).toHaveBeenCalledWith('2026-12-10', '2026-12-20');
+  });
 });

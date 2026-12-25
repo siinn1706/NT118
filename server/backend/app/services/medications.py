@@ -58,6 +58,7 @@ from app.schemas.medications import (
 )
 from app.schemas.reminders import ReminderCreateBody
 from app.services import reminders as reminder_svc
+from app.services.local_day import local_today
 from app.services.reminder_recurrence import DEFAULT_TZID, _resolve_tz, reminder_today_window
 
 logger = logging.getLogger(__name__)
@@ -532,7 +533,7 @@ async def create_plan(
     """
     if len(body.dose_times) > MAX_DOSES_PER_PLAN:
         raise ValueError(f"At most {MAX_DOSES_PER_PLAN} dose times per plan.")
-    start_date = body.start_date or datetime.date.today()
+    start_date = body.start_date or local_today(body.tzid)
     plan = MedicationPlan(
         user_id=user_id,
         appointment_id=appointment_id or body.appointment_id,
@@ -1083,7 +1084,7 @@ async def import_from_appointment(
                     instructions=(med.get("notes") or None),
                     prescriber=(rx.get("doctor") if isinstance(rx, dict) else None) or appt.doctor_name,
                     clinic=(rx.get("clinic") if isinstance(rx, dict) else None) or appt.clinic,
-                    start_date=datetime.date.today(),
+                    start_date=local_today(),
                     end_date=end_date,
                     dose_times=dose_times,
                     repeat=body.default_repeat,
@@ -1127,4 +1128,4 @@ def _parse_duration_to_end_date(duration_text: Optional[str]) -> Optional[dateti
         days = n * 30
     if days <= 0 or days > 365 * 2:
         return None
-    return datetime.date.today() + datetime.timedelta(days=days - 1)
+    return local_today() + datetime.timedelta(days=days - 1)

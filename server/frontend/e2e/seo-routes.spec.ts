@@ -97,7 +97,7 @@ test("/robots.txt — is reachable and contains Sitemap directive", async ({ pag
   expect(res?.status()).toBe(200);
   const body = await res?.text();
   expect(body).toContain("Sitemap:");
-  expect(body).toContain("User-agent:");
+  expect(body).toMatch(/^user-agent:/im);
 });
 
 test("/sitemap.xml — is reachable and contains article URLs", async ({ page }) => {

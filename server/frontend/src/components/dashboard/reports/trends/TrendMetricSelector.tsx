@@ -24,6 +24,7 @@ interface TrendMetricSelectorProps {
 
 export function TrendMetricSelector({ metric, period }: TrendMetricSelectorProps) {
   const t = useTranslations("trends");
+  const tReports = useTranslations("reports");
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -43,9 +44,9 @@ export function TrendMetricSelector({ metric, period }: TrendMetricSelectorProps
         className="shrink-0"
       >
         <TabsList className="h-8">
-          <TabsTrigger value="7d" className="text-xs px-3">7N</TabsTrigger>
-          <TabsTrigger value="30d" className="text-xs px-3">30N</TabsTrigger>
-          <TabsTrigger value="90d" className="text-xs px-3">90N</TabsTrigger>
+          <TabsTrigger value="7d" className="text-xs px-3">{tReports("period7d")}</TabsTrigger>
+          <TabsTrigger value="30d" className="text-xs px-3">{tReports("period30d")}</TabsTrigger>
+          <TabsTrigger value="90d" className="text-xs px-3">{tReports("period90d")}</TabsTrigger>
         </TabsList>
       </Tabs>
 

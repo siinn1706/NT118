@@ -1,7 +1,7 @@
 "use client";
 
 import { useFormContext, useWatch } from "react-hook-form";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Weight } from "lucide-react";
 
 import {
@@ -15,6 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { ProfileSection } from "./ProfileSection";
 import type { ProfileFormValues } from "@/lib/validators/profile-schema";
+import { formatNumber } from "@/lib/format-utils";
 
 interface BodyBasicsSectionProps {
   isEditing: boolean;
@@ -35,6 +36,7 @@ function BmiDisplay({
   bmi: number | null;
   t: ReturnType<typeof useTranslations>;
 }) {
+  const locale = useLocale();
   if (bmi === null) return null;
 
   let category: string;
@@ -57,7 +59,9 @@ function BmiDisplay({
   return (
     <div className="flex items-center gap-2">
       <span className="text-xs text-muted-foreground">{t("bmi.label")}:</span>
-      <span className="text-sm font-semibold text-foreground">{bmi.toFixed(1)}</span>
+      <span className="text-sm font-semibold text-foreground">
+        {formatNumber(bmi, locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}
+      </span>
       <Badge variant={variant} className="text-xs">
         {category}
       </Badge>
@@ -66,12 +70,13 @@ function BmiDisplay({
 }
 
 function ReadOnlyRow({ label, value }: { label: string; value: number | null }) {
+  const locale = useLocale();
   return (
     <div className="space-y-0.5">
       <p className="text-xs font-medium text-muted-foreground">{label}</p>
       <p className="text-sm text-foreground">
         {value != null ? (
-          value
+          formatNumber(value, locale)
         ) : (
           <span className="italic text-muted-foreground/60">N/A</span>
         )}

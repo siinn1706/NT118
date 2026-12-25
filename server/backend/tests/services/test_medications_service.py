@@ -27,6 +27,7 @@ from app.schemas.medications import (
     MedicationPlanCreateBody,
     _canonicalize_dose_times,
 )
+from app.services.local_day import local_today
 from app.services.medications import (
     _doses_per_day_for_plan,
     _infer_doses_per_day,
@@ -178,19 +179,19 @@ def test_parse_duration_returns_none_for_blank():
 
 
 def test_parse_duration_days():
-    today = datetime.date.today()
+    today = local_today()
     end = _parse_duration_to_end_date("5 days")
     assert end == today + datetime.timedelta(days=4)
 
 
 def test_parse_duration_weeks():
-    today = datetime.date.today()
+    today = local_today()
     end = _parse_duration_to_end_date("2 weeks")
     assert end == today + datetime.timedelta(days=2 * 7 - 1)
 
 
 def test_parse_duration_vietnamese_days():
-    today = datetime.date.today()
+    today = local_today()
     end = _parse_duration_to_end_date("7 ngày")
     assert end == today + datetime.timedelta(days=6)
 

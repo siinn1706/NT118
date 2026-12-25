@@ -1,13 +1,15 @@
 "use client";
 
 import { useEffect, useState, useTransition, useMemo } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Link } from "@/navigation";
 import {
   Bell, AlertTriangle, X, Wifi, WifiOff, ChevronRight,
   Heart, Activity, Footprints, Moon, Scale, ShieldCheck, TrendingUp, TrendingDown,
 } from "lucide-react";
 import { useHealthAlerts } from "@/hooks/useHealthAlerts";
+import { axisDay, formatNumber, formatUnit } from "@/lib/format-utils";
+import { metricName } from "@/lib/health-display";
 import { fetchTrendAnalysisBatch } from "@/lib/reports-trends-client";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
@@ -18,21 +20,19 @@ import { AiAdvicePanel } from "./AiAdvicePanel";
 
 interface MetricAnomalyData {
   metric: string;
-  metricLabel: string;
-  unit: string;
   anomalies: ExtendedAnomaly[];
 }
 
-type ExtendedAnomaly = AnomalyPoint & { metric: string; metricLabel: string; unit: string };
+type ExtendedAnomaly = AnomalyPoint & { metric: string; unit: string };
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
 const ALL_METRICS = [
-  { key: "heart_rate",     label: "Nhịp tim",  Icon: Heart,      color: "#ef4444", high: 100, low: 60,  unit: "bpm"   },
-  { key: "blood_pressure", label: "Huyết áp",  Icon: Activity,   color: "#f97316", high: 140,            unit: "mmHg"  },
-  { key: "steps",          label: "Bước chân", Icon: Footprints, color: "#3b82f6",            low: 5000, unit: "bước"  },
-  { key: "sleep",          label: "Giấc ngủ",  Icon: Moon,       color: "#8b5cf6",            low: 360,  unit: "phút"  },
-  { key: "weight",         label: "Cân nặng",  Icon: Scale,      color: "#f59e0b",                       unit: "kg"    },
+  { key: "heart_rate",     Icon: Heart,      color: "#ef4444", high: 100, low: 60,  unit: "bpm"   },
+  { key: "blood_pressure", Icon: Activity,   color: "#f97316", high: 140,            unit: "mmHg"  },
+  { key: "steps",          Icon: Footprints, color: "#3b82f6",            low: 5000, unit: "steps" },
+  { key: "sleep",          Icon: Moon,       color: "#8b5cf6",            low: 6,    unit: "hours" },
+  { key: "weight",         Icon: Scale,      color: "#f59e0b",                       unit: "kg"    },
 ] as const;
 
 type MetricKey = typeof ALL_METRICS[number]["key"];
@@ -47,8 +47,6 @@ async function fetchAllAnomalies(): Promise<MetricAnomalyData[]> {
   const emptyResults = () =>
     ALL_METRICS.map((m) => ({
       metric: m.key,
-      metricLabel: m.label,
-      unit: m.unit,
       anomalies: [],
   }));
 
@@ -56,15 +54,11 @@ async function fetchAllAnomalies(): Promise<MetricAnomalyData[]> {
     const batch = await fetchTrendAnalysisBatch(ALL_METRICS.map((m) => m.key), "30d");
     return ALL_METRICS.map((m) => {
       const data = batch?.[m.key];
-      // Always use static Vietnamese label, not the API i18n key.
       return {
         metric: m.key,
-        metricLabel: m.label,
-        unit: m.unit,
         anomalies: (data?.anomalies ?? []).map((a) => ({
           ...a,
           metric: m.key,
-          metricLabel: m.label,
           unit: m.unit,
         })),
       } satisfies MetricAnomalyData;
@@ -107,6 +101,8 @@ function DeviationPill({ dev, severity }: { dev: number; severity: "critical" | 
 
 export function RealtimeAnomalyWidget() {
   const t      = useTranslations("dashboard.anomalies");
+  const tAll   = useTranslations();
+  const locale = useLocale();
   // No `enabled` arg needed: this component lives inside the (app) layout which
   // server-redirects unauthenticated users before render. useChatWs handles any
   // residual unauthenticated cases autonomously — fetchToken() failure sets
@@ -127,10 +123,11 @@ export function RealtimeAnomalyWidget() {
   }, []);
 
   const allAnomalies = useMemo(
-    () => metricData.flatMap((m) => m.anomalies).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 4),
+    () => metricData.flatMap((m) => m.anomalies).sort((a, b) => b.date.localeCompare(a.date)),
     [metricData],
   );
 
+  const recentAnomalies = allAnomalies.slice(0, 4);
   const critCount = allAnomalies.filter((a) => a.severity === "critical").length;
   const warnCount = allAnomalies.filter((a) => a.severity === "warning").length;
   const maxCount  = Math.max(...metricData.map((m) => m.anomalies.length), 1);
@@ -245,7 +242,7 @@ export function RealtimeAnomalyWidget() {
                     return (
                       <div key={m.key} className="flex items-center gap-2">
                         <m.Icon className="size-3 flex-shrink-0" style={{ color: m.color }} aria-hidden />
-                        <span className="text-[10px] text-muted-foreground w-[64px] flex-shrink-0 truncate">{m.label}</span>
+                        <span className="text-[10px] text-muted-foreground w-[64px] flex-shrink-0 truncate">{metricName(tAll, m.key)}</span>
                         <MetricCountBar count={count} max={maxCount} color={m.color} />
                         <span className={cn(
                           "text-[10px] font-semibold tabular-nums flex-shrink-0 w-4 text-right",
@@ -260,7 +257,7 @@ export function RealtimeAnomalyWidget() {
                 {hasHist && (
                   <div className="space-y-1.5">
                     <p className="text-[9px] font-semibold text-muted-foreground uppercase tracking-widest">{t("recentSection")}</p>
-                    {allAnomalies.map((a, i) => {
+                    {recentAnomalies.map((a, i) => {
                       const m       = findMetricMeta(a.metric as MetricKey);
                       const color   = m?.color ?? "#94a3b8";
                       const isCrit  = a.severity === "critical";
@@ -282,8 +279,8 @@ export function RealtimeAnomalyWidget() {
                             {/* Top row */}
                             <div className="flex items-center justify-between gap-1">
                               <div className="flex items-center gap-1 min-w-0">
-                                <time className="text-[9px] font-mono text-muted-foreground flex-shrink-0">{a.date}</time>
-                                <span className="text-[10px] font-semibold text-foreground truncate">{a.metricLabel}</span>
+                                <time className="text-[9px] font-mono text-muted-foreground flex-shrink-0">{axisDay(a.date, locale)}</time>
+                                <span className="text-[10px] font-semibold text-foreground truncate">{metricName(tAll, a.metric)}</span>
                               </div>
                               <DeviationPill dev={a.deviation_percent} severity={a.severity} />
                             </div>
@@ -291,13 +288,13 @@ export function RealtimeAnomalyWidget() {
                             {/* Value + threshold */}
                             <div className="flex items-center gap-2 mt-0.5 flex-wrap">
                               <span className="text-xs font-bold tabular-nums" style={{ color }}>
-                                {a.value} {a.unit}
+                                {formatUnit(a.value, a.unit, locale)}
                               </span>
                               {threshHi != null && a.value > threshHi && (
-                                <span className="text-[9px] text-muted-foreground">ngưỡng &gt; {threshHi}</span>
+                                <span className="text-[9px] text-muted-foreground">{t("aboveThreshold", { value: formatNumber(threshHi, locale) })}</span>
                               )}
                               {threshLo != null && a.value < threshLo && (
-                                <span className="text-[9px] text-muted-foreground">ngưỡng &lt; {threshLo}</span>
+                                <span className="text-[9px] text-muted-foreground">{t("belowThreshold", { value: formatNumber(threshLo, locale) })}</span>
                               )}
                             </div>
 

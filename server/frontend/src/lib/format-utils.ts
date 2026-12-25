@@ -2,7 +2,11 @@
  * Centralized locale-aware formatting utilities.
  * Use these instead of hardcoding "vi-VN" / "en-US" throughout the app.
  * All functions accept a `locale` string: "vi" | "en" (or any BCP-47 tag).
+ *
+ * Instants are written in the app's zone. Most pages are first drawn on a server whose clock
+ * runs on UTC: without a zone that page shows a time seven hours off.
  */
+import { APP_TIME_ZONE } from "@/lib/local-day";
 
 // ─── Locale tag mapping ──────────────────────────────────────────────────────
 
@@ -27,10 +31,32 @@ export function formatDate(
         : style === "long"
           ? { day: "2-digit", month: "long", year: "numeric" }
           : { day: "2-digit", month: "2-digit", year: "numeric" };
-    return new Intl.DateTimeFormat(localeTag, options).format(new Date(date));
+    return new Intl.DateTimeFormat(localeTag, { ...options, timeZone: APP_TIME_ZONE }).format(new Date(date));
   } catch {
     return String(date);
   }
+}
+
+/** A calendar day (`YYYY-MM-DD`): it has no time zone, so it never moves to the day before. */
+export function formatDay(day: string, locale: string): string {
+  try {
+    return new Intl.DateTimeFormat(getLocaleTag(locale), {
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+      timeZone: "UTC",
+    }).format(new Date(`${day}T00:00:00Z`));
+  } catch {
+    return day;
+  }
+}
+
+/** `2026-12-05` as a chart axis label: `5/12`, or `12/5` in English. Anything else stays as it is. */
+export function axisDay(day: string, locale: string): string {
+  const parts = /^\d{4}-(\d{2})-(\d{2})$/.exec(day);
+  if (!parts) return day;
+  const [month, date] = [Number(parts[1]), Number(parts[2])];
+  return locale === "en" ? `${month}/${date}` : `${date}/${month}`;
 }
 
 export function formatTime(date: string | Date, locale: string): string {
@@ -38,6 +64,7 @@ export function formatTime(date: string | Date, locale: string): string {
     return new Intl.DateTimeFormat(getLocaleTag(locale), {
       hour: "2-digit",
       minute: "2-digit",
+      timeZone: APP_TIME_ZONE,
     }).format(new Date(date));
   } catch {
     return String(date);
@@ -52,6 +79,7 @@ export function formatDateTime(date: string | Date, locale: string): string {
       year: "numeric",
       hour: "2-digit",
       minute: "2-digit",
+      timeZone: APP_TIME_ZONE,
     }).format(new Date(date));
   } catch {
     return String(date);
@@ -89,6 +117,8 @@ const UNIT_MAP: Record<string, Record<string, string>> = {
   spo2:    { vi: "SpO₂",     en: "SpO₂"   },  // universal
   "%":     { vi: "%",        en: "%"       },  // universal
   hours:   { vi: "giờ",      en: "hours"   },
+  gio:     { vi: "giờ",      en: "hours"   },  // spelling used by the report API
+  "kg/m2": { vi: "kg/m²",    en: "kg/m²"   },  // universal
   minutes: { vi: "phút",     en: "min"     },
   points:  { vi: "điểm",     en: "points"  },
   badges:  { vi: "huy hiệu", en: "badges"  },
@@ -100,6 +130,13 @@ const UNIT_MAP: Record<string, Record<string, string>> = {
 /** Returns the localised label for a unit key, e.g. getUnitLabel("steps", "vi") → "bước" */
 export function getUnitLabel(unitKey: string, locale: string): string {
   return UNIT_MAP[unitKey]?.[locale] ?? UNIT_MAP[unitKey]?.["en"] ?? unitKey;
+}
+
+const WHOLE_UNITS = new Set(["steps", "kcal", "bpm", "mmHg", "ml"]);
+
+/** An average or total without decimals nobody can use: 7.737 steps, 7,2 hours. */
+export function formatMeasure(value: number, unitKey: string, locale: string): string {
+  return formatNumber(value, locale, { maximumFractionDigits: WHOLE_UNITS.has(unitKey) ? 0 : 1 });
 }
 
 /** Returns formatted value + unit label, e.g. formatUnit(5000, "steps", "vi") → "5.000 bước" */

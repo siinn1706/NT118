@@ -108,3 +108,26 @@ async def test_public_card_missing_client_ip_returns_400():
         )
     assert exc_info.value.status_code == 400
     assert exc_info.value.detail["code"] == "MISSING_CLIENT_IP"
+
+
+@pytest.mark.asyncio
+async def test_public_card_rate_limit_tells_the_caller_when_to_retry(monkeypatch):
+    async def _missing_token(_db, *, plaintext_token: str):
+        return None
+
+    monkeypatch.setattr(ep_mod.emergency_svc, "lookup_active_token", _missing_token)
+    redis = _FakeRedis()
+    redis.counts["rl:emerg:public:198.51.100.0/24"] = ep_mod._RATE_LIMIT_MAX
+
+    with pytest.raises(ApiException) as exc_info:
+        await ep_mod.get_public_emergency_card(
+            token="a" * 24,
+            request=_make_request("172.18.0.4", {"CF-Connecting-IP": "198.51.100.10"}),
+            response=Response(),
+            db=SimpleNamespace(),
+            redis=redis,
+        )
+
+    assert exc_info.value.status_code == 429
+    assert exc_info.value.headers == {"Retry-After": "300"}
+    assert exc_info.value.detail["details"] == {"retry_after_s": 300}

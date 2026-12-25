@@ -45,6 +45,7 @@ from app.services import idempotency as idem_svc
 from app.services import meals as meal_svc
 from app.services.ai_worker_health import assert_ai_worker_ready_for_meal_analysis
 from app.services.idempotency import IdempotencyOutcome
+from app.services.local_day import day_end, day_start, local_time_sql
 from app.services.upload_security import (
     UploadTooLargeError,
     detect_image_mime,
@@ -52,7 +53,7 @@ from app.services.upload_security import (
     normalize_content_type,
     read_upload_bounded,
 )
-from app.tasks.meal_analysis import analyze_meal_image
+from app.tasks.meal_analysis import DEFAULT_PHOTO_MEAL_NAME, analyze_meal_image
 
 router = APIRouter(prefix="/meals", tags=["Meals"])
 logger = logging.getLogger(__name__)
@@ -465,17 +466,18 @@ async def get_calories_summary(
     current_user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> DataResponse[list[CalorieSummaryPoint]]:
-    """Returns daily calorie totals for a date range."""
+    """Returns calorie totals per local day, both ends included."""
     from sqlalchemy import and_
 
     _validate_date_range(date_from, date_to)
 
-    start_dt = datetime.datetime.combine(date_from, datetime.time.min, tzinfo=datetime.timezone.utc)
-    end_dt = datetime.datetime.combine(date_to, datetime.time.max, tzinfo=datetime.timezone.utc)
+    start_dt = day_start(date_from)
+    end_dt = day_end(date_to)
+    local_day = func.date(local_time_sql(Meal.logged_at))
 
     stmt = (
         select(
-            func.date(Meal.logged_at).label("d"),
+            local_day.label("d"),
             func.coalesce(
                 func.sum(Meal.nutrition_result["calories"].as_float()),
                 0.0,
@@ -488,7 +490,7 @@ async def get_calories_summary(
                 Meal.logged_at <= end_dt,
             )
         )
-        .group_by(func.date(Meal.logged_at))
+        .group_by("d")
         .order_by("d")
     )
     rows = (await db.execute(stmt)).mappings().all()
@@ -672,7 +674,7 @@ async def analyze_meal_photo(
     if not image.filename:
         raise _bad_request("image file is required")
 
-    meal_name = (name or "").strip() or "Photo meal"
+    meal_name = (name or "").strip() or DEFAULT_PHOTO_MEAL_NAME
     image_bytes, content_type, file_ext = await _read_validated_meal_image(image)
     await assert_ai_worker_ready_for_meal_analysis()
     key = f"{current_user.id}/{uuid.uuid4()}.{file_ext}"

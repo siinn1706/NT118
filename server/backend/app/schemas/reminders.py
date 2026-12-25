@@ -98,7 +98,14 @@ class ReminderOccurrenceDTO(BaseModel):
     skipped_at: Optional[datetime.datetime] = None
 
 
-class ReminderOccurrenceListResponse(DataResponse[list[ReminderOccurrenceDTO]]):
+class ReminderOccurrenceListItemDTO(ReminderOccurrenceDTO):
+    """Also names the medicine, so an alarm on a coming day can show its strength."""
+
+    medication_plan_id: Optional[uuid.UUID] = None
+    strength: Optional[str] = None
+
+
+class ReminderOccurrenceListResponse(DataResponse[list[ReminderOccurrenceListItemDTO]]):
     ...
 
 

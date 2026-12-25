@@ -525,6 +525,36 @@ async def test_history_returns_plan_owned_dose_rows(persisted_user):
 
 
 @pytest.mark.asyncio
+async def test_upcoming_occurrences_name_the_medicine_and_its_strength(persisted_user):
+    now = datetime.datetime.now(datetime.timezone.utc)
+    app.dependency_overrides[get_redis] = lambda: _FakeRedis()
+    app.dependency_overrides[get_current_user] = lambda: persisted_user
+    try:
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            plan_res = await client.post(
+                "/v1/medications",
+                json={"name": "Metformin", "strength": "500 mg", "dose_times": ["08:00"], "tzid": "Asia/Ho_Chi_Minh"},
+            )
+            reminder_res = await client.post(
+                "/v1/reminders",
+                json={"title": "Walk", "type": "exercise", "time": "18:00", "repeat": "daily"},
+            )
+            res = await client.get(
+                "/v1/reminders/occurrences",
+                params={"from": now.isoformat(), "to": (now + datetime.timedelta(days=2)).isoformat()},
+            )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert plan_res.status_code == 201
+    assert reminder_res.status_code == 201
+    assert res.status_code == 200
+    details = {row["title"]: (row["medication_plan_id"], row["strength"]) for row in res.json()["data"]}
+    assert details == {"Metformin": (plan_res.json()["data"]["id"], "500 mg"), "Walk": (None, None)}
+
+
+@pytest.mark.asyncio
 async def test_list_returns_empty_envelope_when_no_plans(authed_client):
     res = await authed_client.get("/v1/medications")
     assert res.status_code == 200

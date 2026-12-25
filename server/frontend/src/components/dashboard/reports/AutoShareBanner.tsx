@@ -10,13 +10,11 @@ import type { HealthReport } from "@/types/api";
 interface AutoShareBannerProps {
   report: HealthReport;
   onOpenShareDialog: () => void;
-  onOpenSettings: () => void;
 }
 
 export function AutoShareBanner({
   report,
   onOpenShareDialog,
-  onOpenSettings,
 }: AutoShareBannerProps) {
   const t = useTranslations("share.autoShare");
 
@@ -41,6 +39,9 @@ export function AutoShareBanner({
 
   // ── Normal report ────────────────────────────────────────────────────────
   if (report.status === "normal") {
+    // Nothing measured is not the same as nothing wrong.
+    const hasReadings = report.sections.some((s) => s.data.some((point) => point.value > 0));
+    if (!hasReadings) return null;
     return (
       <div className="rounded-xl border border-emerald-200 dark:border-emerald-800/40 bg-emerald-50 dark:bg-emerald-950/20 p-4 flex flex-col sm:flex-row sm:items-center gap-3">
         <p className="flex-1 text-sm font-medium text-emerald-700 dark:text-emerald-400">
@@ -66,10 +67,7 @@ export function AutoShareBanner({
         <div className="flex items-center gap-2 flex-1 min-w-0">
           <AlertTriangle className="size-5 text-amber-500 shrink-0" aria-hidden />
           <p className="text-sm font-medium text-amber-700 dark:text-amber-400">
-            Phát hiện chỉ số bất thường.{" "}
-            {autoShareSettings.default_recipients.length === 0
-              ? "Chưa có người liên hệ để gửi tự động."
-              : "Tự động gửi đã bị tắt."}
+            {t("abnormal")}
           </p>
         </div>
         <div className="flex gap-2 shrink-0">
@@ -80,16 +78,7 @@ export function AutoShareBanner({
             onClick={onOpenShareDialog}
           >
             <Share2 className="size-3.5" aria-hidden />
-            Chia sẻ
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-8 text-xs gap-1.5"
-            onClick={onOpenSettings}
-          >
-            <Settings className="size-3.5" aria-hidden />
-            Cài đặt
+            {t("share")}
           </Button>
         </div>
       </div>
@@ -102,7 +91,7 @@ export function AutoShareBanner({
       <div className="rounded-xl border border-border bg-card p-4 flex items-center gap-3">
         <Share2 className="size-5 text-primary shrink-0" aria-hidden />
         <p className="flex-1 text-sm text-muted-foreground">
-          Đã tự động gửi báo cáo đến {autoShareSettings.default_recipients.length} người thân.
+          {t("sentTo", { count: autoShareSettings.default_recipients.length })}
         </p>
       </div>
     );
@@ -132,10 +121,9 @@ export function AutoShareBanner({
             </p>
             {autoShareSettings.default_recipients.length > 0 && (
               <p className="text-[11px] text-muted-foreground mt-1">
-                Gửi đến:{" "}
-                {autoShareSettings.default_recipients
-                  .map((r) => r.name)
-                  .join(", ")}
+                {t("sendingTo", {
+                  names: autoShareSettings.default_recipients.map((r) => r.name).join(", "),
+                })}
               </p>
             )}
           </div>

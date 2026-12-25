@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import type { UserProfile } from "@/types/api";
 import { getLocaleTag } from "@/lib/format-utils";
+import { APP_TIME_ZONE } from "@/lib/local-day";
 import { normalizeApiMediaUrl } from "@/lib/media-url";
 
 interface ProfileHeaderProps {
@@ -35,6 +36,7 @@ function formatMemberSince(isoDate: string, locale: string): string {
   return new Date(isoDate).toLocaleDateString(getLocaleTag(locale), {
     month: "long",
     year: "numeric",
+    timeZone: APP_TIME_ZONE,
   });
 }
 

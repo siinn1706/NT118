@@ -1,6 +1,5 @@
 import { getTranslations, getLocale } from "next-intl/server";
 import { Brain, ShieldCheck } from "lucide-react";
-import { headers } from "next/headers";
 import type { Metadata } from "next";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -11,6 +10,8 @@ import { RiskGaugeRow } from "@/components/dashboard/risk/RiskGaugeRow";
 import { RiskRefreshButton } from "@/components/dashboard/risk/RiskRefreshButton";
 import { PageHeader } from "@/components/shared/page";
 import { StaleDataIndicator } from "@/components/shared/state";
+import { formatDateTime } from "@/lib/format-utils";
+import { serverGet } from "@/lib/server-get";
 import type { RiskPredictionSummary } from "@/types/api";
 
 /**
@@ -19,22 +20,10 @@ import type { RiskPredictionSummary } from "@/types/api";
  * that visually reads as "worst possible health" (plan §B2).
  */
 async function fetchRiskPredictions(): Promise<RiskPredictionSummary | null> {
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
-  try {
-    const reqHeaders = await headers();
-    const res = await fetch(`${appUrl}/api/v1/health/risk-predictions?timeframe=current`, {
-      cache: "no-store",
-      headers: { cookie: reqHeaders.get("cookie") ?? "" },
-    });
-    if (res.ok) {
-      const json = await res.json();
-      const data = json?.data;
-      if (data) {
-        return data as RiskPredictionSummary;
-      }
-    }
-  } catch {}
-  return null;
+  const json = await serverGet<{ data?: RiskPredictionSummary }>(
+    "/api/v1/health/risk-predictions?timeframe=current"
+  );
+  return json?.data ?? null;
 }
 
 function HealthScoreRing({ score, scoreGood, scoreAverage, scoreNeedsWork }: {
@@ -103,13 +92,7 @@ export default async function RiskPage() {
   const hasData = data !== null;
 
   const generated = data?.generatedAt
-    ? new Date(data.generatedAt).toLocaleDateString(locale, {
-        day: "2-digit",
-        month: "2-digit",
-        year: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-      })
+    ? formatDateTime(data.generatedAt, locale)
     : t("noInfo");
 
   const risks = data?.risks ?? [];

@@ -160,10 +160,10 @@ export function ChatThemePicker({
           <div className="absolute inset-0 flex items-center justify-center px-4">
             <div className="flex items-center gap-3">
               <div className="px-3.5 py-2 rounded-2xl rounded-bl-sm bg-secondary/90 text-xs text-foreground backdrop-blur-sm shadow-sm">
-                Xin chào! 👋 Tôi có thể giúp gì?
+                {t("themePreview.incoming")}
               </div>
               <div className="px-3.5 py-2 rounded-2xl rounded-br-sm bg-primary/90 text-xs text-primary-foreground backdrop-blur-sm shadow-sm">
-                Hỏi về sức khỏe
+                {t("themePreview.outgoing")}
               </div>
             </div>
           </div>

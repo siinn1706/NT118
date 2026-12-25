@@ -61,9 +61,6 @@ export async function KpiRingWidget({ summary }: KpiRingWidgetProps) {
     return (
       <div className="rounded-xl border border-destructive/30 bg-card p-4">
         <p className="text-sm font-semibold text-foreground">{t("loadError")}</p>
-        <p className="mt-1 text-xs text-muted-foreground">
-          {summary.error?.message ?? t("noData")}
-        </p>
       </div>
     );
   }
@@ -99,7 +96,7 @@ export async function KpiRingWidget({ summary }: KpiRingWidgetProps) {
             )}
             <div className="text-center">
               <p className="text-base font-bold text-foreground">
-                {hasValue ? (item.current as number).toLocaleString(getLocaleTag(locale)) : "--"}
+                {hasValue ? Math.round(item.current as number).toLocaleString(getLocaleTag(locale)) : "--"}
               </p>
               <p className="text-[11px] text-muted-foreground font-medium">
                 {t(key as Parameters<typeof t>[0])}

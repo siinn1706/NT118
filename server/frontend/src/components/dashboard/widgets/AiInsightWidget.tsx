@@ -67,7 +67,7 @@ export async function AiInsightWidget({ summary }: AiInsightWidgetProps) {
       <div className="px-5 py-4">
         {hasError ? (
           <p className="text-sm text-muted-foreground">
-            {summary.error?.message ?? t("loadError")}
+            {t("loadError")}
           </p>
         ) : insight ? (
           <>

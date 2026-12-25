@@ -9,7 +9,7 @@
  *   - BFF has NO business logic — only proxy + session check
  *   - Never expose Core BE directly to the browser
  *   - Bearer callers (mobile) get 401 directly — no server-side refresh
- *   - Cross-origin requests → 403 before any Core call
+ *   - Cross-origin writes (POST/PUT/PATCH/DELETE) → 403 before any Core call
  */
 
 import { cookies } from "next/headers";

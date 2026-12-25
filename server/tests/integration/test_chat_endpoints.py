@@ -44,6 +44,10 @@ async def _override_db():
         async def commit(self) -> None:
             return None
 
+        async def execute(self, *args, **kwargs):
+            # The only direct query left once the chat service is stubbed: who else is in the conversation.
+            return types.SimpleNamespace(scalars=lambda: types.SimpleNamespace(all=lambda: [OTHER_USER_ID]))
+
     yield DummyAsyncSession()
 
 

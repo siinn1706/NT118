@@ -26,6 +26,11 @@ interface Props {
   className?: string;
 }
 
+/** Message key of a matched signal, inside `dashboard.visitPrep.routing`. */
+export function signalKey(signal: { copy_key: string }): string {
+  return signal.copy_key.replace(/^visitPrep\.routing\./, "");
+}
+
 const IS_DEV = process.env.NODE_ENV !== "production";
 
 interface BucketVisuals {
@@ -217,7 +222,7 @@ export function RoutingOutcomeCard({
                   className={cn("mt-0.5 size-3.5 flex-shrink-0", cfg.iconColor)}
                   aria-hidden
                 />
-                <span>{t(sig.copy_key.replace(/^visitPrep\.routing\./, "") as never)}</span>
+                <span>{t(signalKey(sig) as never)}</span>
               </li>
             ))}
           </ul>

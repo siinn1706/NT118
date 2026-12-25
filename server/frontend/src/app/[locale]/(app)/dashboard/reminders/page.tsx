@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
+import { toast } from "sonner";
 import {
   Bell,
   Plus,
@@ -17,6 +18,13 @@ import {
 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
+import {
+  rowsForTab,
+  toOccurrenceRows,
+  type ReminderOccurrence,
+  type ReminderRow,
+  type ReminderTab,
+} from "@/lib/reminder-occurrences";
 import { Link } from "@/navigation";
 import {
   AddReminderDialog,
@@ -42,107 +50,45 @@ import {
 import { Button } from "@/components/ui/button";
 
 type FilterType = "all" | "medicine" | "appointment" | "exercise";
-type StateTab = "today" | "upcoming" | "missed" | "completed" | "all";
 
-const STATE_TABS: StateTab[] = ["today", "upcoming", "missed", "completed", "all"];
+const STATE_TABS: ReminderTab[] = ["today", "upcoming", "missed", "completed", "all"];
 const FILTER_TYPES: FilterType[] = ["all", "medicine", "appointment", "exercise"];
 
-async function fetchReminders(params: { type?: FilterType; state?: StateTab }): Promise<{
+interface LoadResult<T> {
   ok: boolean;
-  data: Reminder[];
-}> {
-  const search = new URLSearchParams();
-  if (params.type && params.type !== "all") search.set("type", params.type);
-  if (params.state && params.state !== "all") search.set("state", params.state);
-  const qs = search.toString();
+  data: T[];
+}
+
+async function fetchList<T>(url: string): Promise<LoadResult<T>> {
   try {
-    const res = await fetch(`/api/v1/reminders${qs ? `?${qs}` : ""}`);
+    const res = await fetch(url);
     if (!res.ok) return { ok: false, data: [] };
     const json = await res.json().catch(() => null);
-    if (Array.isArray(json?.data)) return { ok: true, data: json.data };
-    return { ok: true, data: [] };
+    return { ok: true, data: Array.isArray(json?.data) ? json.data : [] };
   } catch {
     return { ok: false, data: [] };
   }
 }
 
-// B7 P5 — today tab is server-driven via the occurrences endpoint.
-type OccurrenceFromApi = {
-  id: string;
-  reminder_id: string;
-  title: string;
-  type: "medicine" | "appointment" | "exercise";
-  scheduled_at: string;
-  status: string;
-};
+function fetchSchedules(type: FilterType): Promise<LoadResult<Reminder>> {
+  return fetchList<Reminder>(`/api/v1/reminders${type === "all" ? "" : `?type=${type}`}`);
+}
 
-async function fetchTodayOccurrences(filterType?: FilterType): Promise<{
-  ok: boolean;
-  data: Reminder[];
-}> {
+async function fetchTodayRows(type: FilterType): Promise<LoadResult<ReminderRow>> {
   const tzid =
     (typeof Intl !== "undefined" && Intl.DateTimeFormat().resolvedOptions().timeZone) ||
     "Asia/Ho_Chi_Minh";
   const search = new URLSearchParams({ today: "true", tzid });
-  try {
-    const res = await fetch(`/api/v1/reminders/occurrences?${search.toString()}`);
-    if (!res.ok) return { ok: false, data: [] };
-    const json = await res.json().catch(() => null);
-    const list: OccurrenceFromApi[] = Array.isArray(json?.data) ? json.data : [];
-    // Map occurrences → the legacy `Reminder` shape the rest of the page expects.
-    const reminders: Reminder[] = list.flatMap((o) => {
-        if (filterType && filterType !== "all" && o.type !== filterType) return [];
-        const dt = new Date(o.scheduled_at);
-        const hh = String(dt.getHours()).padStart(2, "0");
-        const mm = String(dt.getMinutes()).padStart(2, "0");
-        return [{
-          // Use the parent reminder id for skip/snooze actions; keep occurrence
-          // id available via the spread for future per-occurrence actions.
-          id: o.reminder_id,
-          type: o.type,
-          title: o.title,
-          time: `${hh}:${mm}`,
-          repeat: "once",
-          done: o.status === "done",
-        }];
-      });
-    return { ok: true, data: reminders };
-  } catch {
-    return { ok: false, data: [] };
-  }
+  const [slots, schedules] = await Promise.all([
+    fetchList<ReminderOccurrence>(`/api/v1/reminders/occurrences?${search.toString()}`),
+    fetchSchedules(type),
+  ]);
+  const wanted = type === "all" ? slots.data : slots.data.filter((slot) => slot.type === type);
+  return { ok: slots.ok, data: toOccurrenceRows(wanted, schedules.data) };
 }
 
-function isSameDay(a: Date, b: Date): boolean {
-  return (
-    a.getFullYear() === b.getFullYear() &&
-    a.getMonth() === b.getMonth() &&
-    a.getDate() === b.getDate()
-  );
-}
-
-function classifyClientSide(reminders: Reminder[], tab: StateTab): Reminder[] {
-  if (tab === "all") return reminders;
-  const now = new Date();
-  const todayMinutes = now.getHours() * 60 + now.getMinutes();
-
-  return reminders.filter((r) => {
-    if (tab === "completed") return r.done;
-    if (r.done) return false;
-
-    const [hh, mm] = r.time.split(":").map((n) => parseInt(n, 10));
-    const reminderMinutes =
-      Number.isFinite(hh) && Number.isFinite(mm) ? hh * 60 + mm : 0;
-
-      if (tab === "today") {
-        if (r.repeat !== "once") return true;
-        const next = (r as unknown as Record<string, unknown>).nextOccurrenceAt;
-        if (typeof next === "string") return isSameDay(new Date(next), now);
-        return false;
-      }
-    if (tab === "upcoming") return reminderMinutes > todayMinutes;
-    if (tab === "missed") return reminderMinutes <= todayMinutes;
-    return true;
-  });
+function rowKey(row: ReminderRow): string {
+  return row.occurrence_id ?? row.id;
 }
 
 function RemindersPageInner() {
@@ -150,26 +96,24 @@ function RemindersPageInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
 
-  const initialState = (searchParams.get("state") as StateTab) ?? "today";
+  const initialState = (searchParams.get("state") as ReminderTab) ?? "today";
   const initialType = (searchParams.get("type") as FilterType) ?? "all";
 
-  const [reminders, setReminders] = useState<Reminder[]>([]);
+  const [reminders, setReminders] = useState<ReminderRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorState, setErrorState] = useState<string | null>(null);
   const [filter, setFilter] = useState<FilterType>(initialType);
-  const [stateTab, setStateTab] = useState<StateTab>(initialState);
+  const [stateTab, setStateTab] = useState<ReminderTab>(initialState);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
-  const [pendingDelete, setPendingDelete] = useState<Reminder | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<ReminderRow | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
     setErrorState(null);
-    const loader =
-      stateTab === "today"
-        ? fetchTodayOccurrences(filter)
-        : fetchReminders({ type: filter, state: stateTab });
+    const loader: Promise<LoadResult<ReminderRow>> =
+      stateTab === "all" ? fetchSchedules(filter) : fetchTodayRows(filter);
     loader.then((r) => {
       if (cancelled) return;
       if (!r.ok) setErrorState(t("reminders.loadErrorBody"));
@@ -192,23 +136,29 @@ function RemindersPageInner() {
     router.replace(qs ? `?${qs}` : "?", { scroll: false });
   }, [filter, stateTab]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const toggleDone = async (id: string) => {
-    const reminder = reminders.find((r) => r.id === id);
-    if (!reminder) return;
-
+  /** A slot can only be ticked off; a whole schedule can be closed and opened again. */
+  const toggleDone = async (row: ReminderRow) => {
+    if (row.occurrence_id && row.done) return;
     const previous = reminders;
     setReminders((prev) =>
-      prev.map((r) => (r.id === id ? { ...r, done: !r.done } : r)),
+      prev.map((r) => (rowKey(r) === rowKey(row) ? { ...r, done: !r.done } : r)),
     );
     try {
-      const res = await fetch(`/api/v1/reminders/${id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ done: !reminder.done }),
-      });
+      const res = row.occurrence_id
+        ? await fetch(`/api/v1/reminders/${row.id}/done`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ occurrence_id: row.occurrence_id }),
+          })
+        : await fetch(`/api/v1/reminders/${row.id}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ done: !row.done }),
+          });
       if (!res.ok) throw new Error("BFF failed");
     } catch {
       setReminders(previous);
+      toast.error(t("reminders.ackFailed"));
     }
   };
 
@@ -221,24 +171,30 @@ function RemindersPageInner() {
       if (!res.ok) throw new Error("BFF failed");
     } catch {
       setReminders(previous);
+      toast.error(t("reminders.deleteFailed"));
     }
   };
 
-  const skipOccurrence = async (id: string) => {
+  const skipOccurrence = async (row: ReminderRow) => {
     setPendingDelete(null);
     try {
-      await fetch(`/api/v1/reminders/${id}/skip`, { method: "POST" });
+      const res = await fetch(`/api/v1/reminders/${row.id}/skip`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(row.occurrence_id ? { occurrence_id: row.occurrence_id } : {}),
+      });
+      if (!res.ok) throw new Error("BFF failed");
+    } catch {
+      toast.error(t("reminders.skipFailed"));
     } finally {
       setRefreshKey((k) => k + 1);
     }
   };
 
-  const handleAddReminder = (reminder: Reminder) => {
-    setReminders((prev) => [reminder, ...prev]);
-  };
+  const handleAddReminder = () => setRefreshKey((k) => k + 1);
 
   const displayed = useMemo(
-    () => classifyClientSide(reminders, stateTab),
+    () => rowsForTab(reminders, stateTab),
     [reminders, stateTab],
   );
 
@@ -298,10 +254,10 @@ function RemindersPageInner() {
         </div>
 
         {/* State tabs */}
-        <Tabs value={stateTab} onValueChange={(v) => setStateTab(v as StateTab)}>
-          <TabsList variant="line" className="flex-wrap">
+        <Tabs value={stateTab} onValueChange={(v) => setStateTab(v as ReminderTab)}>
+          <TabsList variant="line" className="w-full sm:w-fit">
             {STATE_TABS.map((tab) => (
-              <TabsTrigger key={tab} value={tab}>
+              <TabsTrigger key={tab} value={tab} className="px-1 text-xs sm:px-2 sm:text-sm">
                 {t(`reminders.tabs.${tab}` as Parameters<typeof t>[0])}
               </TabsTrigger>
             ))}
@@ -374,9 +330,8 @@ function RemindersPageInner() {
                 const Icon = cfg.icon;
                 const isAppointmentLinked = Boolean(r.appointment_id);
                 // Plan-owned reminders surface a small chip linking to the
-                // medication detail (review P3-linked-chip). The DTO field
-                // arrives in either camelCase or snake_case depending on
-                // where the row was hydrated; check both for safety.
+                // medication detail. The DTO field arrives in either camelCase
+                // or snake_case depending on where the row was hydrated.
                 const linkedPlanId =
                   (r as unknown as { medication_plan_id?: string | null })
                     .medication_plan_id ??
@@ -385,9 +340,9 @@ function RemindersPageInner() {
                   null;
                 return (
                   <li
-                    key={r.id}
+                    key={rowKey(r)}
                     className={cn(
-                      "flex items-start gap-4 px-5 py-4 transition-colors",
+                      "flex flex-wrap items-start gap-x-4 gap-y-2 px-5 py-4 transition-colors sm:flex-nowrap",
                       r.done && "opacity-50",
                     )}
                   >
@@ -404,15 +359,15 @@ function RemindersPageInner() {
                       <div className="flex items-center gap-2 flex-wrap">
                         <p
                           className={cn(
-                            "text-sm font-medium text-foreground",
+                            "min-w-0 break-words text-sm font-medium text-foreground",
                             r.done && "line-through",
                           )}
                         >
                           {r.title}
                         </p>
                         <span
-                          className="text-[10px] px-1.5 py-0.5 rounded-full border"
-                          style={{ color: cfg.color, borderColor: `${cfg.color}40` }}
+                          className="text-[10px] px-1.5 py-0.5 rounded-full border text-muted-foreground"
+                          style={{ borderColor: cfg.color }}
                         >
                           {cfg.label}
                         </span>
@@ -425,7 +380,7 @@ function RemindersPageInner() {
                         {linkedPlanId && (
                           <Link
                             href={`/dashboard/medications/${linkedPlanId}`}
-                            className="text-[10px] px-1.5 py-0.5 rounded-full border border-warm-gold/40 text-warm-gold inline-flex items-center gap-1 hover:bg-warm-gold/10 transition-colors"
+                            className="text-[10px] px-1.5 py-0.5 rounded-full border border-warm-gold text-foreground inline-flex items-center gap-1 hover:bg-warm-gold/20 transition-colors"
                           >
                             <Pill className="size-2.5" />
                             {t("reminders.medicationLinked")}
@@ -442,7 +397,7 @@ function RemindersPageInner() {
                             <Repeat className="size-3" />
                             <RecurringExplanation
                               repeat={r.repeat as ReminderRepeat}
-                              time={r.time}
+                              time={r.schedule_time ?? r.time}
                             />
                           </span>
                         )}
@@ -453,10 +408,11 @@ function RemindersPageInner() {
                     </div>
 
                     {/* Actions */}
-                    <div className="flex items-center gap-1.5 flex-shrink-0 mt-0.5">
-                      {!r.done && <SnoozeMenu reminderId={r.id} onSnoozed={() => setRefreshKey((k) => k + 1)} />}
+                    <div className="flex w-full flex-shrink-0 items-center justify-end gap-1.5 sm:mt-0.5 sm:w-auto">
+                      {!r.done && <SnoozeMenu reminderId={r.id} occurrenceId={r.occurrence_id} onSnoozed={() => setRefreshKey((k) => k + 1)} />}
                       <button type="button"
-                        onClick={() => toggleDone(r.id)}
+                        onClick={() => toggleDone(r)}
+                        disabled={Boolean(r.occurrence_id) && r.done}
                         aria-label={t("reminders.ack")}
                         className={cn(
                           "size-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer",
@@ -509,7 +465,7 @@ function RemindersPageInner() {
               {pendingDelete?.repeat !== "once" && (
                 <Button
                   variant="outline"
-                  onClick={() => pendingDelete && skipOccurrence(pendingDelete.id)}
+                  onClick={() => pendingDelete && skipOccurrence(pendingDelete)}
                 >
                   {t("reminders.skipOccurrence")}
                 </Button>

@@ -15,7 +15,7 @@ import {
 import { Link } from "@/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "@/navigation";
-import { formatTime } from "@/lib/format-utils";
+import { formatNumber, formatTime } from "@/lib/format-utils";
 import { consumeMealDiaryRefreshRequest } from "@/lib/meal-diary-refresh";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
@@ -35,6 +35,7 @@ interface TodayMealsWidgetProps {
 function MealCard({ meal, tm }: { meal: Meal; tm: ReturnType<typeof useTranslations> }) {
   const [expanded, setExpanded] = useState(false);
   const locale = useLocale();
+  const grams = (value: number) => `${formatNumber(value, locale, { maximumFractionDigits: 1 })}g`;
   const hr = formatTime(meal.logged_at, locale);
   const nr = meal.nutrition_result;
 
@@ -105,19 +106,19 @@ function MealCard({ meal, tm }: { meal: Meal; tm: ReturnType<typeof useTranslati
                     <div className="rounded-md bg-[#41BCE6]/10 px-2 py-1.5 text-center">
                       <p className="text-[10px] text-muted-foreground">{tm("protein")}</p>
                       <p className="text-xs font-bold text-[#41BCE6] tabular-nums">
-                        {nr.protein_g}g
+                        {grams(nr.protein_g)}
                       </p>
                     </div>
                     <div className="rounded-md bg-[#E7DEA7]/20 px-2 py-1.5 text-center">
                       <p className="text-[10px] text-muted-foreground">{tm("carbs")}</p>
                       <p className="text-xs font-bold text-[#b5a97a] dark:text-[#E7DEA7] tabular-nums">
-                        {nr.carbs_g}g
+                        {grams(nr.carbs_g)}
                       </p>
                     </div>
                     <div className="rounded-md bg-[#E3B79A]/20 px-2 py-1.5 text-center">
                       <p className="text-[10px] text-muted-foreground">{tm("fat")}</p>
                       <p className="text-xs font-bold text-[#c4825a] dark:text-[#E3B79A] tabular-nums">
-                        {nr.fat_g}g
+                        {grams(nr.fat_g)}
                       </p>
                     </div>
                   </div>
@@ -127,19 +128,19 @@ function MealCard({ meal, tm }: { meal: Meal; tm: ReturnType<typeof useTranslati
                       <div className="rounded-md bg-rose-500/10 px-2 py-1.5 text-center">
                         <p className="text-[10px] text-muted-foreground">{tm("saturates")}</p>
                         <p className="text-xs font-bold text-rose-500 tabular-nums">
-                          {(nr.saturates_g ?? 0).toFixed(1)}g
+                          {grams(nr.saturates_g ?? 0)}
                         </p>
                       </div>
                       <div className="rounded-md bg-fuchsia-500/10 px-2 py-1.5 text-center">
                         <p className="text-[10px] text-muted-foreground">{tm("sugar")}</p>
                         <p className="text-xs font-bold text-fuchsia-500 tabular-nums">
-                          {(nr.sugar_g ?? 0).toFixed(1)}g
+                          {grams(nr.sugar_g ?? 0)}
                         </p>
                       </div>
                       <div className="rounded-md bg-sky-500/10 px-2 py-1.5 text-center">
                         <p className="text-[10px] text-muted-foreground">{tm("salt")}</p>
                         <p className="text-xs font-bold text-sky-500 tabular-nums">
-                          {(nr.salt_g ?? 0).toFixed(1)}g
+                          {grams(nr.salt_g ?? 0)}
                         </p>
                       </div>
                     </div>

@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import { EChartWrapper } from "@/components/charts/EChartWrapper";
 import type { EChartsOption } from "echarts-for-react";
 import type { ReportSection } from "@/types/api";
+import { measured } from "@/lib/health-display";
 import { METRIC_COLORS } from "@/lib/metric-colors";
 
 interface DetailChartProps {
@@ -25,17 +26,19 @@ const COLORS = {
   text:      "#9CA3AF",
 };
 
-interface VitalsLabels {
-  hr: string;
-  sys: string;
-  dia: string;
-}
+/** Text of a `dashboard.reports` message. */
+type Label = (key: string) => string;
 
-function buildVitalsOption(section: ReportSection, labels: VitalsLabels): EChartsOption {
+function buildVitalsOption(section: ReportSection, label: Label): EChartsOption {
   const dates = section.data.map((d) => d.date);
-  const hr    = section.data.map((d) => d.value);
-  const sys   = section.data.map((d) => d.value2 ?? null);
-  const dia   = section.data.map((d) => d.value3 ?? null);
+  const hr    = section.data.map((d) => measured(d.value));
+  const sys   = section.data.map((d) => measured(d.value2));
+  const dia   = section.data.map((d) => measured(d.value3));
+  const labels = {
+    hr: label("detail.vitalsHr"),
+    sys: label("detail.vitalsSys"),
+    dia: label("detail.vitalsDia"),
+  };
 
   // HR (~40-180 bpm) and BP (~60-200 mmHg) overlap if forced onto a single
   // axis: a 90 bpm reading reads identically to a 90 mmHg diastolic value,
@@ -62,6 +65,8 @@ function buildVitalsOption(section: ReportSection, labels: VitalsLabels): EChart
       },
     },
     legend: {
+      // Three names do not fit on a phone; a second row would cover the dates.
+      type: "scroll",
       data: hasBp ? [labels.hr, labels.sys, labels.dia] : [labels.hr],
       bottom: 0,
       textStyle: { color: COLORS.text, fontSize: 11 },
@@ -105,6 +110,7 @@ function buildVitalsOption(section: ReportSection, labels: VitalsLabels): EChart
         data: hr,
         yAxisIndex: 0,
         smooth: true,
+        connectNulls: true,
         symbol: "circle",
         symbolSize: 5,
         lineStyle: { color: METRIC_COLORS.hr, width: 2 },
@@ -119,7 +125,9 @@ function buildVitalsOption(section: ReportSection, labels: VitalsLabels): EChart
               data: sys,
               yAxisIndex: 1,
               smooth: true,
-              symbol: "none",
+              connectNulls: true,
+              symbol: "circle",
+              symbolSize: 4,
               lineStyle: { color: METRIC_COLORS.systolic, width: 2 },
               itemStyle: { color: METRIC_COLORS.systolic },
             },
@@ -129,7 +137,9 @@ function buildVitalsOption(section: ReportSection, labels: VitalsLabels): EChart
               data: dia,
               yAxisIndex: 1,
               smooth: true,
-              symbol: "none",
+              connectNulls: true,
+              symbol: "circle",
+              symbolSize: 4,
               lineStyle: { color: METRIC_COLORS.diastolic, width: 1.5, type: "dashed" },
               itemStyle: { color: METRIC_COLORS.diastolic },
             },
@@ -139,16 +149,17 @@ function buildVitalsOption(section: ReportSection, labels: VitalsLabels): EChart
   };
 }
 
-function buildNutritionOption(section: ReportSection): EChartsOption {
+function buildNutritionOption(section: ReportSection, label: Label): EChartsOption {
   const dates    = section.data.map((d) => d.date);
-  const calories = section.data.map((d) => d.value);
-  const protein  = section.data.map((d) => d.value2 ?? null);
-  const carbs    = section.data.map((d) => d.value3 ?? null);
+  const calories = section.data.map((d) => measured(d.value));
+  const protein  = section.data.map((d) => measured(d.value2));
+  const carbs    = section.data.map((d) => measured(d.value3));
+  const names    = { calories: label("detail.calories"), protein: label("detail.protein"), carbs: label("detail.carbs") };
 
   return {
     tooltip: { trigger: "axis", backgroundColor: COLORS.tooltip, textStyle: { color: "#E8F8FD", fontSize: 12 } },
     legend: {
-      data: ["Calo (kcal)", "Protein (g)", "Carbs (g)"],
+      data: [names.calories, names.protein, names.carbs],
       bottom: 0,
       textStyle: { color: COLORS.text, fontSize: 11 },
     },
@@ -164,21 +175,23 @@ function buildNutritionOption(section: ReportSection): EChartsOption {
       { type: "value", name: "g",    splitLine: { show: false },                            axisLabel: { color: COLORS.text, fontSize: 10 } },
     ],
     series: [
-      { name: "Calo (kcal)", type: "bar", data: calories, yAxisIndex: 0, itemStyle: { color: COLORS.primary, borderRadius: [3, 3, 0, 0] }, barMaxWidth: 20 },
-      { name: "Protein (g)", type: "line", data: protein, yAxisIndex: 1, smooth: true, symbol: "circle", symbolSize: 4, lineStyle: { color: COLORS.secondary, width: 2 }, itemStyle: { color: COLORS.secondary } },
-      { name: "Carbs (g)",   type: "line", data: carbs,   yAxisIndex: 1, smooth: true, symbol: "none",   lineStyle: { color: COLORS.tertiary, width: 2, type: "dashed" }, itemStyle: { color: COLORS.tertiary } },
+      { name: names.calories, type: "bar", data: calories, yAxisIndex: 0, itemStyle: { color: COLORS.primary, borderRadius: [3, 3, 0, 0] }, barMaxWidth: 20 },
+      { name: names.protein, type: "line", data: protein, yAxisIndex: 1, smooth: true, connectNulls: true, symbol: "circle", symbolSize: 4, lineStyle: { color: COLORS.secondary, width: 2 }, itemStyle: { color: COLORS.secondary } },
+      { name: names.carbs, type: "line", data: carbs, yAxisIndex: 1, smooth: true, connectNulls: true, symbol: "circle", symbolSize: 4, lineStyle: { color: COLORS.tertiary, width: 2, type: "dashed" }, itemStyle: { color: COLORS.tertiary } },
     ],
   };
 }
 
-function buildActivityOption(section: ReportSection): EChartsOption {
+function buildActivityOption(section: ReportSection, label: Label): EChartsOption {
   const dates = section.data.map((d) => d.date);
-  const steps = section.data.map((d) => d.value);
-  const calo  = section.data.map((d) => d.value2 ?? null);
+  const steps = section.data.map((d) => measured(d.value));
+  const calo  = section.data.map((d) => measured(d.value2));
+  const names = { steps: label("detail.steps"), burned: label("detail.caloriesBurned") };
+  const hasBurned = calo.some((v) => v !== null);
 
   return {
     tooltip: { trigger: "axis", backgroundColor: COLORS.tooltip, textStyle: { color: "#E8F8FD", fontSize: 12 } },
-    legend: { data: ["Số bước", "Calo đốt (kcal)"], bottom: 0, textStyle: { color: COLORS.text, fontSize: 11 } },
+    legend: { data: hasBurned ? [names.steps, names.burned] : [names.steps], bottom: 0, textStyle: { color: COLORS.text, fontSize: 11 } },
     grid: { top: 12, right: 56, bottom: 48, left: 56, containLabel: false },
     xAxis: {
       type: "category", data: dates,
@@ -186,33 +199,37 @@ function buildActivityOption(section: ReportSection): EChartsOption {
       axisTick: { show: false },
     },
     yAxis: [
-      { type: "value", name: "Bước",  splitLine: { lineStyle: { color: COLORS.gridLine } }, axisLabel: { color: COLORS.text, fontSize: 10 } },
-      { type: "value", name: "kcal",  splitLine: { show: false },                            axisLabel: { color: COLORS.text, fontSize: 10 }, position: "right" },
+      { type: "value", splitLine: { lineStyle: { color: COLORS.gridLine } }, axisLabel: { color: COLORS.text, fontSize: 10 } },
+      { type: "value", name: hasBurned ? "kcal" : "", splitLine: { show: false }, axisLabel: { color: COLORS.text, fontSize: 10 }, position: "right" },
     ],
     series: [
       {
-        name: "Số bước", type: "bar", data: steps, yAxisIndex: 0,
+        name: names.steps, type: "bar", data: steps, yAxisIndex: 0,
         itemStyle: { color: COLORS.accent, borderRadius: [3, 3, 0, 0] },
-        markLine: { data: [{ yAxis: 10000, name: "Mục tiêu" }], label: { formatter: "10k bước", color: COLORS.text, fontSize: 10 }, lineStyle: { color: COLORS.tertiary, type: "dashed" } },
+        markLine: { data: [{ yAxis: 10000 }], label: { formatter: label("detail.stepsGoal"), position: "insideEndTop", color: COLORS.text, fontSize: 10 }, lineStyle: { color: COLORS.tertiary, type: "dashed" } },
         barMaxWidth: 20,
       },
-      {
-        name: "Calo đốt (kcal)", type: "line", data: calo, yAxisIndex: 1, smooth: true,
-        symbol: "circle", symbolSize: 4,
-        lineStyle: { color: COLORS.secondary, width: 2 }, itemStyle: { color: COLORS.secondary },
-      },
+      ...(hasBurned
+        ? [{
+            name: names.burned, type: "line" as const, data: calo, yAxisIndex: 1, smooth: true, connectNulls: true,
+            symbol: "circle", symbolSize: 4,
+            lineStyle: { color: COLORS.secondary, width: 2 }, itemStyle: { color: COLORS.secondary },
+          }]
+        : []),
     ],
   };
 }
 
-function buildSleepOption(section: ReportSection): EChartsOption {
+function buildSleepOption(section: ReportSection, label: Label): EChartsOption {
   const dates   = section.data.map((d) => d.date);
-  const hours   = section.data.map((d) => d.value);
-  const quality = section.data.map((d) => d.value2 ?? null);
+  const hours   = section.data.map((d) => measured(d.value));
+  const quality = section.data.map((d) => measured(d.value2));
+  const names   = { hours: label("sleepChart.hours"), quality: label("sleepChart.qualityPercent") };
+  const hasQuality = quality.some((v) => v !== null);
 
   return {
     tooltip: { trigger: "axis", backgroundColor: COLORS.tooltip, textStyle: { color: "#E8F8FD", fontSize: 12 } },
-    legend: { data: ["Số giờ", "Chất lượng (%)"], bottom: 0, textStyle: { color: COLORS.text, fontSize: 11 } },
+    legend: { data: hasQuality ? [names.hours, names.quality] : [names.hours], bottom: 0, textStyle: { color: COLORS.text, fontSize: 11 } },
     grid: { top: 12, right: 56, bottom: 48, left: 48, containLabel: false },
     xAxis: {
       type: "category", data: dates,
@@ -220,38 +237,43 @@ function buildSleepOption(section: ReportSection): EChartsOption {
       axisTick: { show: false },
     },
     yAxis: [
-      { type: "value", name: "Giờ", min: 0, max: 12, splitLine: { lineStyle: { color: COLORS.gridLine } }, axisLabel: { color: COLORS.text, fontSize: 10 } },
-      { type: "value", name: "%",   min: 0, max: 100, splitLine: { show: false }, position: "right", axisLabel: { color: COLORS.text, fontSize: 10 } },
+      { type: "value", min: 0, max: 12, splitLine: { lineStyle: { color: COLORS.gridLine } }, axisLabel: { color: COLORS.text, fontSize: 10 } },
+      { type: "value", show: hasQuality, name: "%", min: 0, max: 100, splitLine: { show: false }, position: "right", axisLabel: { color: COLORS.text, fontSize: 10 } },
     ],
     series: [
       {
-        name: "Số giờ", type: "bar", data: hours, yAxisIndex: 0,
+        name: names.hours, type: "bar", data: hours, yAxisIndex: 0,
         itemStyle: { color: COLORS.tertiary, borderRadius: [3, 3, 0, 0] },
         markArea: { data: [[{ yAxis: 7 }, { yAxis: 9 }]], itemStyle: { color: `${COLORS.primary}15` }, label: { show: false } },
         barMaxWidth: 20,
       },
-      {
-        name: "Chất lượng (%)", type: "line", data: quality, yAxisIndex: 1, smooth: true,
-        symbol: "circle", symbolSize: 4,
-        lineStyle: { color: COLORS.accent, width: 2 }, itemStyle: { color: COLORS.accent },
-        areaStyle: { color: `${COLORS.accent}15` },
-      },
+      ...(hasQuality
+        ? [{
+            name: names.quality, type: "line" as const, data: quality, yAxisIndex: 1, smooth: true, connectNulls: true,
+            symbol: "circle", symbolSize: 4,
+            lineStyle: { color: COLORS.accent, width: 2 }, itemStyle: { color: COLORS.accent },
+            areaStyle: { color: `${COLORS.accent}15` },
+          }]
+        : []),
     ],
   };
 }
 
-function buildBmiOption(section: ReportSection): EChartsOption {
+function buildBmiOption(section: ReportSection, label: Label): EChartsOption {
   const dates   = section.data.map((d) => d.date);
   const bmi     = section.data.map((d) => d.value);
-  const weights = section.data.map((d) => d.value2 ?? null);
+  const weights = section.data.map((d) => measured(d.value2));
+  const weightName = label("detail.weight");
+  // A fixed 40 kg floor hides the line of a lighter person.
+  const lightest = Math.min(40, ...weights.filter((v): v is number => v !== null));
 
   return {
     tooltip: { trigger: "axis", backgroundColor: COLORS.tooltip, textStyle: { color: "#E8F8FD", fontSize: 12 } },
-    legend: { data: ["BMI", "Cân nặng (kg)"], bottom: 0, textStyle: { color: COLORS.text, fontSize: 11 } },
+    legend: { data: ["BMI", weightName], bottom: 0, textStyle: { color: COLORS.text, fontSize: 11 } },
     grid: { top: 12, right: 56, bottom: 48, left: 48, containLabel: false },
     xAxis: {
       type: "category", data: dates,
-      axisLabel: { color: COLORS.text, fontSize: 10, rotate: 30 },
+      axisLabel: { color: COLORS.text, fontSize: 10, rotate: dates.length > 14 ? 30 : 0 },
       axisTick: { show: false },
     },
     yAxis: [
@@ -259,7 +281,7 @@ function buildBmiOption(section: ReportSection): EChartsOption {
         type: "value", name: "BMI", min: 15, max: 40,
         splitLine: { lineStyle: { color: COLORS.gridLine } }, axisLabel: { color: COLORS.text, fontSize: 10 },
       },
-      { type: "value", name: "kg", min: 40, splitLine: { show: false }, position: "right", axisLabel: { color: COLORS.text, fontSize: 10 } },
+      { type: "value", name: "kg", min: Math.floor(lightest), splitLine: { show: false }, position: "right", axisLabel: { color: COLORS.text, fontSize: 10 } },
     ],
     series: [
       {
@@ -277,14 +299,14 @@ function buildBmiOption(section: ReportSection): EChartsOption {
         },
       },
       {
-        name: "Cân nặng (kg)", type: "line", data: weights, yAxisIndex: 1, smooth: true,
-        symbol: "none", lineStyle: { color: COLORS.secondary, width: 1.5, type: "dashed" }, itemStyle: { color: COLORS.secondary },
+        name: weightName, type: "line", data: weights, yAxisIndex: 1, smooth: true, connectNulls: true,
+        symbol: "circle", symbolSize: 4, lineStyle: { color: COLORS.secondary, width: 1.5, type: "dashed" }, itemStyle: { color: COLORS.secondary },
       },
     ],
   };
 }
 
-function buildMedicationOption(section: ReportSection): EChartsOption {
+function buildMedicationOption(section: ReportSection, label: Label): EChartsOption {
   const dates = section.data.map((d) => d.date);
   const comp  = section.data.map((d) => d.value);
 
@@ -302,12 +324,12 @@ function buildMedicationOption(section: ReportSection): EChartsOption {
     },
     series: [
       {
-        name: "Tuân thủ (%)", type: "bar", data: comp, barMaxWidth: 20,
+        name: label("detail.adherence"), type: "bar", data: comp, barMaxWidth: 20,
         itemStyle: {
           color: (params: { data: number }) => params.data >= 100 ? COLORS.primary : params.data >= 50 ? COLORS.tertiary : COLORS.critical,
           borderRadius: [3, 3, 0, 0],
         },
-        markLine: { data: [{ yAxis: 90 }], lineStyle: { color: COLORS.tertiary, type: "dashed" }, label: { formatter: "Mục tiêu 90%", color: COLORS.text, fontSize: 10 } },
+        markLine: { data: [{ yAxis: 90 }], lineStyle: { color: COLORS.tertiary, type: "dashed" }, label: { formatter: label("detail.adherenceGoal"), position: "insideEndTop", color: COLORS.text, fontSize: 10 } },
       },
     ],
   };
@@ -316,26 +338,23 @@ function buildMedicationOption(section: ReportSection): EChartsOption {
 // ─── Main component ──────────────────────────────────────────────────────────
 
 export function DetailChart({ section, height = 340 }: DetailChartProps) {
-  const t = useTranslations("dashboard.reports.detail");
-  const vitalsLabels = useMemo<VitalsLabels>(
-    () => ({ hr: t("vitalsHr"), sys: t("vitalsSys"), dia: t("vitalsDia") }),
-    [t],
-  );
+  const t = useTranslations("dashboard.reports");
 
   // useMemo must run unconditionally — hooks order would change if the
   // empty-state early-return preceded it (React would crash on the next
   // mount when data appears).
   const option = useMemo<EChartsOption>(() => {
+    const label: Label = (key) => t(key as Parameters<typeof t>[0]);
     switch (section.category) {
-      case "vitals":     return buildVitalsOption(section, vitalsLabels);
-      case "nutrition":  return buildNutritionOption(section);
-      case "activity":   return buildActivityOption(section);
-      case "sleep":      return buildSleepOption(section);
-      case "bmi":        return buildBmiOption(section);
-      case "medication": return buildMedicationOption(section);
-      default:           return buildVitalsOption(section, vitalsLabels);
+      case "vitals":     return buildVitalsOption(section, label);
+      case "nutrition":  return buildNutritionOption(section, label);
+      case "activity":   return buildActivityOption(section, label);
+      case "sleep":      return buildSleepOption(section, label);
+      case "bmi":        return buildBmiOption(section, label);
+      case "medication": return buildMedicationOption(section, label);
+      default:           return buildVitalsOption(section, label);
     }
-  }, [section, vitalsLabels]);
+  }, [section, t]);
 
   if (!section.data?.length) {
     return (
@@ -343,7 +362,7 @@ export function DetailChart({ section, height = 340 }: DetailChartProps) {
         className="flex items-center justify-center rounded-xl border border-border bg-card text-sm text-muted-foreground"
         style={{ height }}
       >
-        {t("noData")}
+        {t("detail.noData")}
       </div>
     );
   }

@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { Link } from "@/navigation";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
+import { formatNumber } from "@/lib/format-utils";
 import {
   Dumbbell, Clock, Flame, Footprints, Heart, Moon,
   CheckCircle2, AlertTriangle, Lightbulb, Target, Info,
@@ -331,6 +332,7 @@ type FetchState =
 
 export function ExerciseSuggestionsWidget() {
   const t      = useTranslations("dashboard.exercise");
+  const locale = useLocale();
   const [tab, setTab] = useState<Tab>("rec");
   const [fetchState, setFetchState] = useState<FetchState>({
     status: "loading",
@@ -413,7 +415,7 @@ export function ExerciseSuggestionsWidget() {
           <div className="flex items-center gap-1 flex-shrink-0 bg-orange-50 dark:bg-orange-950/30 border border-orange-200/60 dark:border-orange-900/40 px-2.5 py-1.5 rounded-full">
             <TrendingUp className="size-3 text-orange-500" aria-hidden />
             <span className="text-[10px] font-bold text-orange-600 dark:text-orange-400 tabular-nums">
-              ~{totalKcalWeekly.toLocaleString()} kcal
+              ~{formatNumber(totalKcalWeekly, locale)} kcal
             </span>
             <span className="text-[9px] text-muted-foreground">{t("perWeek")}</span>
           </div>
@@ -487,7 +489,7 @@ export function ExerciseSuggestionsWidget() {
                   <p className="text-[10px] text-muted-foreground mt-1 leading-none">{t("trainingDays")}</p>
                 </div>
                 <div className="rounded-xl bg-orange-50/80 dark:bg-orange-950/20 border border-orange-200/60 dark:border-orange-900/40 p-3">
-                  <p className="text-lg font-bold tabular-nums text-orange-500 leading-none">~{totalKcalWeekly.toLocaleString()}</p>
+                  <p className="text-lg font-bold tabular-nums text-orange-500 leading-none">~{formatNumber(totalKcalWeekly, locale)}</p>
                   <p className="text-[10px] text-muted-foreground mt-1 leading-none">{t("estimatedKcal")}</p>
                 </div>
               </div>

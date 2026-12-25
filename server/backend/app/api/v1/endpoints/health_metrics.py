@@ -25,6 +25,7 @@ from app.schemas.health_metrics import (
     PeriodComparisonResponse,
 )
 from app.services import health_metrics as health_metric_svc
+from app.services.local_day import local_today
 
 router = APIRouter(prefix="/health-metrics", tags=["Health Metrics"])
 _MAX_DATE_RANGE_DAYS = 366
@@ -119,7 +120,7 @@ async def compare_metrics_endpoint(
 ):
     days_map = {"7d": 7, "30d": 30, "90d": 90}
     days = days_map[period]
-    date_to = datetime.datetime.now(datetime.timezone.utc).date()
+    date_to = local_today()
     date_from = date_to - datetime.timedelta(days=days - 1)
     try:
         metric_types = [MetricTypeEnum(m.strip()) for m in metrics.split(",") if m.strip()]

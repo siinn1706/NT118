@@ -27,6 +27,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { MedicationDisclaimer } from "@/components/dashboard/medications/MedicationDisclaimer";
 import { cn } from "@/lib/utils";
 import type { MedicationForm, MedicationPlan } from "@/types/api";
+import { deviceToday } from "@/lib/local-day";
 
 const FORMS: MedicationForm[] = [
   "tablet",
@@ -64,10 +65,6 @@ function detectTzid(): string {
   }
 }
 
-function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
-}
-
 export function AddMedicationDialog({
   open,
   onOpenChange,
@@ -87,7 +84,7 @@ export function AddMedicationDialog({
   const [repeat, setRepeat] = React.useState<Repeat>("daily");
   const [weekdayMask, setWeekdayMask] = React.useState(0);
   const [dayOfMonth, setDayOfMonth] = React.useState(1);
-  const [startDate, setStartDate] = React.useState(() => todayIso());
+  const [startDate, setStartDate] = React.useState(() => deviceToday());
   const [endDate, setEndDate] = React.useState("");
   const [instructions, setInstructions] = React.useState("");
   const [prescriber, setPrescriber] = React.useState("");
@@ -108,7 +105,7 @@ export function AddMedicationDialog({
     setRepeat("daily");
     setWeekdayMask(0);
     setDayOfMonth(1);
-    setStartDate(todayIso());
+    setStartDate(deviceToday());
     setEndDate("");
     setInstructions("");
     setPrescriber("");

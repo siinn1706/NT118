@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 import type { UserGoal } from "@/data/gamification";
 import { ACTIVITY_CONFIG } from "@/data/gamification";
 import { useTranslations, useLocale } from "next-intl";
-import { getLocaleTag } from "@/lib/format-utils";
+import { formatNumber } from "@/lib/format-utils";
 
 interface DailyProgressRingsProps {
   goals: UserGoal[];
@@ -30,12 +30,12 @@ function GoalRing({
 
   const displayValue =
     goal.dailyTarget >= 1000
-      ? `${(goal.todayProgress / 1000).toFixed(1)}k`
-      : goal.todayProgress.toLocaleString(getLocaleTag(locale));
+      ? `${formatNumber(goal.todayProgress / 1000, locale, { maximumFractionDigits: 1 })}k`
+      : formatNumber(goal.todayProgress, locale);
   const targetValue =
     goal.dailyTarget >= 1000
-      ? `${(goal.dailyTarget / 1000).toFixed(0)}k`
-      : goal.dailyTarget.toLocaleString(getLocaleTag(locale));
+      ? `${formatNumber(goal.dailyTarget / 1000, locale, { maximumFractionDigits: 1 })}k`
+      : formatNumber(goal.dailyTarget, locale);
 
   return (
     <div className="flex flex-col items-center gap-2">

@@ -33,6 +33,9 @@ interface OAuthLink {
   last_used_at?: string | null;
 }
 
+/** Internal record of the email code sign-in, not an account the user linked. */
+const EMAIL_CODE_PROVIDER = "otp";
+
 const PROVIDER_META: Record<Provider, { label: string; icon: React.ElementType }> = {
   google: { label: "Google", icon: GoogleIcon },
   github: { label: "GitHub", icon: Github },
@@ -81,7 +84,7 @@ export function LinkedAccountsSection() {
       }
       const json = await res.json().catch(() => null);
       const list = Array.isArray(json?.data) ? (json.data as OAuthLink[]) : [];
-      setLinks(list);
+      setLinks(list.filter((link) => (link.provider as string) !== EMAIL_CODE_PROVIDER));
     } catch {
       setError(t("loadError"));
     } finally {

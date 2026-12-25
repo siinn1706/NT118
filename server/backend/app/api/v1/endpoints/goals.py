@@ -12,6 +12,7 @@ from app.core.security import get_current_user
 from app.models.core import MetricTypeEnum, User
 from app.schemas.health_metrics import GoalProgressPoint, GoalProgressResponse
 from app.services import health_metrics as health_metric_svc
+from app.services.local_day import local_today
 
 router = APIRouter(prefix="/goals", tags=["Goals"])
 
@@ -30,9 +31,9 @@ async def get_goal_progress(
 ):
     days_map = {"7d": 7, "30d": 30, "90d": 90}
     days = days_map[period]
-    now = datetime.datetime.now(datetime.timezone.utc).date()
-    date_from = now - datetime.timedelta(days=days - 1)
+    today = local_today()
+    date_from = today - datetime.timedelta(days=days - 1)
     data = await health_metric_svc.calculate_goal_progress(
-        db, current_user.id, metric, target, date_from, now
+        db, current_user.id, metric, target, date_from, today
     )
     return GoalProgressResponse(data=[GoalProgressPoint(**row) for row in data])

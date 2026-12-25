@@ -1,24 +1,31 @@
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import { AlertTriangle, CheckCircle2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { formatDay, formatNumber, formatUnit } from "@/lib/format-utils";
 import type { AnomalyPoint } from "@/types/api";
 
 interface AnomalyTimelineProps {
   anomalies: AnomalyPoint[];
   unit: string;
+  /** False when nothing was measured, so that there is nothing to call normal. */
+  hasReadings: boolean;
 }
 
-export async function AnomalyTimeline({ anomalies, unit }: AnomalyTimelineProps) {
-  const [t, tReports] = await Promise.all([
+export async function AnomalyTimeline({ anomalies, unit, hasReadings }: AnomalyTimelineProps) {
+  const [t, tReports, tDashboard, locale] = await Promise.all([
     getTranslations("trends"),
     getTranslations("reports"),
+    getTranslations("dashboard.reports"),
+    getLocale(),
   ]);
 
   if (anomalies.length === 0) {
     return (
       <div className="rounded-xl border border-border bg-card p-5 flex items-center gap-3">
-        <CheckCircle2 className="size-5 text-emerald-500 shrink-0" aria-hidden />
-        <p className="text-sm text-muted-foreground">{t("noAnomalies")}</p>
+        {hasReadings && <CheckCircle2 className="size-5 text-emerald-500 shrink-0" aria-hidden />}
+        <p className="text-sm text-muted-foreground">
+          {hasReadings ? t("noAnomalies") : tDashboard("noData")}
+        </p>
       </div>
     );
   }
@@ -46,7 +53,7 @@ export async function AnomalyTimeline({ anomalies, unit }: AnomalyTimelineProps)
                       dateTime={a.date}
                       className="text-xs font-mono text-muted-foreground"
                     >
-                      {a.date}
+                      {formatDay(a.date, locale)}
                     </time>
                     <Badge
                       variant={isCritical ? "destructive" : "secondary"}
@@ -56,10 +63,12 @@ export async function AnomalyTimeline({ anomalies, unit }: AnomalyTimelineProps)
                     </Badge>
                   </div>
                   <p className="text-xs text-foreground mt-0.5">
-                    <strong className="tabular-nums">{a.value.toLocaleString()} {unit}</strong>
+                    <strong className="tabular-nums">{formatUnit(a.value, unit, locale)}</strong>
                     {a.deviation_percent !== 0 && (
                       <span className="ml-1.5 text-muted-foreground">
-                        ({a.deviation_percent > 0 ? "+" : ""}{a.deviation_percent.toFixed(1)}% so với trung bình)
+                        ({t("versusAverage", {
+                          change: `${a.deviation_percent > 0 ? "+" : ""}${formatNumber(a.deviation_percent, locale, { maximumFractionDigits: 1 })}`,
+                        })})
                       </span>
                     )}
                   </p>

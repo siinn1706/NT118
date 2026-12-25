@@ -5,6 +5,8 @@ import dynamic from "next/dynamic";
 import { useTheme } from "next-themes";
 import type { EChartsOption, EChartsReactProps } from "echarts-for-react";
 import type * as echarts from "echarts";
+import { useLocale } from "next-intl";
+import { axisDay, formatDay, formatNumber } from "@/lib/format-utils";
 
 function resolveCssVar(value: string): string {
   if (typeof window === "undefined") return value;
@@ -26,6 +28,34 @@ function resolveChartColors(obj: unknown): unknown {
     );
   }
   return obj;
+}
+
+/**
+ * ECharts writes numbers the English way and days as `2026-12-05`. Gives the axes and the
+ * tooltip the reader's own notation wherever a chart does not set a format itself.
+ * The short day also leaves room for more than three labels on a phone.
+ */
+function withLocalLabels(option: EChartsOption, locale: string): EChartsOption {
+  const number = (value: unknown) =>
+    typeof value === "number" ? formatNumber(value, locale, { maximumFractionDigits: 1 }) : String(value ?? "--");
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const local = (axis: any): any => {
+    if (Array.isArray(axis)) return axis.map(local);
+    if (axis?.type === "value") return { ...axis, axisLabel: { formatter: number, ...axis.axisLabel } };
+    if (axis?.type !== "category") return axis;
+    return {
+      ...axis,
+      axisLabel: { formatter: (day: string) => axisDay(day, locale), ...axis.axisLabel },
+      // The heading of the tooltip.
+      axisPointer: { label: { formatter: ({ value }: { value: unknown }) => formatDay(String(value), locale) } },
+    };
+  };
+  return {
+    ...option,
+    ...(option.xAxis && { xAxis: local(option.xAxis) }),
+    ...(option.yAxis && { yAxis: local(option.yAxis) }),
+    ...(option.tooltip && { tooltip: { valueFormatter: number, ...option.tooltip } }),
+  };
 }
 
 const ReactECharts = dynamic(() => import("echarts-for-react"), {
@@ -54,12 +84,13 @@ export interface EChartWrapperProps extends Omit<EChartsReactProps, "option"> {
 export function EChartWrapper({ option, height = 280, className, ref, ...rest }: EChartWrapperProps) {
     const chartRef = useRef<echarts.ECharts | null>(null);
     const { resolvedTheme } = useTheme();
+    const locale = useLocale();
 
     // Re-resolve CSS variables on every theme change (canvas does not process CSS vars)
     // eslint-disable-next-line react-hooks/exhaustive-deps
     const resolvedOption = useMemo(
-      () => resolveChartColors(option) as EChartsOption,
-      [option, resolvedTheme]
+      () => withLocalLabels(resolveChartColors(option) as EChartsOption, locale),
+      [option, resolvedTheme, locale]
     );
 
     const onChartReady = useCallback((chart: echarts.ECharts) => {

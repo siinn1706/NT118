@@ -1198,9 +1198,11 @@ describe("coreProxy error normalization, contract, and timeout", () => {
       headers: {
         host: "localhost",
         origin: "https://evil.example.com",
+        "content-type": "application/json",
       },
+      body: JSON.stringify({}),
     });
-    const res = await coreProxy(req, "/v1/users/me");
+    const res = await coreProxy(req, "/v1/users/me", { method: "PATCH" });
 
     expect(res.status).toBe(403);
     expect(fetchMock).not.toHaveBeenCalled();

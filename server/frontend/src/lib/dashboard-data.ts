@@ -52,6 +52,7 @@ export interface ExerciseSuggestion {
 
 export interface ReminderItem {
   id: string;
+  occurrence_id: string;
   type: "medicine" | "appointment" | "exercise";
   title: string;
   time: string;
@@ -282,8 +283,15 @@ export async function getVitalsTimeseries(days: number = 7): Promise<DataSlice<V
   }
 }
 
+/** The page renders on the server, so times use the same default zone as the API's "today" window. */
+const reminderTimeFormat = new Intl.DateTimeFormat("en-GB", {
+  hour: "2-digit",
+  minute: "2-digit",
+  timeZone: "Asia/Ho_Chi_Minh",
+});
+
 /**
- * Returns the upcoming reminders for the current user as a {@link DataSlice}
+ * Returns today's still open reminders for the current user as a {@link DataSlice}
  * so the dashboard widget can distinguish between "no data yet" (empty),
  * "couldn't reach the API" (recoverable_error), and "loaded successfully".
  *
@@ -294,7 +302,7 @@ export async function getVitalsTimeseries(days: number = 7): Promise<DataSlice<V
 export async function getUpcomingReminders(): Promise<DataSlice<ReminderItem[]>> {
   try {
     const reqHeaders = await headers();
-    const res = await fetch(bffUrl(reqHeaders, "/api/v1/reminders/upcoming"), {
+    const res = await fetch(bffUrl(reqHeaders, "/api/v1/reminders/occurrences?today=true&status=pending,fired,snoozed"), {
       cache: "no-store",
       headers: { cookie: reqHeaders.get("cookie") ?? "" },
     });
@@ -331,12 +339,13 @@ export async function getUpcomingReminders(): Promise<DataSlice<ReminderItem[]>>
             return null;
           }
           return {
-            id: typeof row.id === "string" ? row.id : "",
+            id: typeof row.reminder_id === "string" ? row.reminder_id : "",
+            occurrence_id: typeof row.id === "string" ? row.id : "",
             type: row.type,
             title:
               typeof row.title === "string" && row.title.trim() ? row.title : "",
-            time: typeof row.time === "string" ? row.time : "--",
-            done: Boolean(row.done),
+            time: typeof row.scheduled_at === "string" ? reminderTimeFormat.format(new Date(row.scheduled_at)) : "--",
+            done: false,
           };
         },
       )

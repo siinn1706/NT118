@@ -623,6 +623,7 @@ async def test_dashboard_hydration_goal_sums_local_day_hydration_ml(monkeypatch)
 
     monkeypatch.setattr(dashboard_svc, "_latest_metrics", AsyncMock(return_value=[]))
     monkeypatch.setattr(dashboard_svc, "_today_meals", AsyncMock(return_value=[]))
+    monkeypatch.setattr(dashboard_svc, "_today_steps", AsyncMock(return_value=None))
 
     class _FakeRes:
         def scalar_one(self):
@@ -707,6 +708,7 @@ def test_update_meal_status_sync_preserves_notes_and_guards_status(monkeypatch):
 
     meal = SimpleNamespace(
         id=meal_id,
+        name="Bữa trưa",
         status=MealStatusEnum.PROCESSING,
         nutrition_result={"notes": "Less sugar", "source": "manual"},
     )
@@ -728,6 +730,8 @@ def test_update_meal_status_sync_preserves_notes_and_guards_status(monkeypatch):
     compiled_params = executed[1].compile().params
     assert compiled_params["nutrition_result"]["notes"] == "Less sugar"
     assert compiled_params["nutrition_result"]["calories"] == 450.0
+    # A name the person typed is never replaced by the recognised dish.
+    assert "name" not in compiled_params
 
     # If meal is already ANALYZED (query with status IN (PENDING, PROCESSING) returns None), no update runs.
     executed.clear()
@@ -741,6 +745,39 @@ def test_update_meal_status_sync_preserves_notes_and_guards_status(monkeypatch):
     meal_analysis.update_meal_status_sync(meal_id, MealStatusEnum.FAILED, {"__error__": {"code": "X"}})
     assert len(executed) == 1
     assert db_none.committed is False
+
+
+@pytest.mark.parametrize(
+    ("status", "nutrition", "expected_name"),
+    [
+        (MealStatusEnum.ANALYZED, {"dish_name": " Phở bò ", "calories": 450.0}, "Phở bò"),
+        (MealStatusEnum.ANALYZED, {"dish_name": "x" * 400}, "x" * Meal.name.type.length),
+        (MealStatusEnum.ANALYZED, {"calories": 450.0}, None),
+        (MealStatusEnum.FAILED, {"__error__": {"code": "X"}}, None),
+    ],
+)
+def test_unnamed_photo_meal_takes_the_recognised_dish_name(monkeypatch, status, nutrition, expected_name):
+    executed: list = []
+    meal = SimpleNamespace(
+        id=uuid.uuid4(),
+        name=meal_analysis.DEFAULT_PHOTO_MEAL_NAME,
+        status=MealStatusEnum.PROCESSING,
+        nutrition_result=None,
+    )
+
+    def execute(stmt):
+        executed.append(stmt)
+        return SimpleNamespace(scalar_one_or_none=lambda: meal)
+
+    @contextmanager
+    def fake_ctx():
+        yield SimpleNamespace(execute=execute, commit=lambda: None)
+
+    monkeypatch.setattr(meal_analysis, "get_sync_db_context", fake_ctx)
+
+    meal_analysis.update_meal_status_sync(meal.id, status, nutrition)
+
+    assert executed[1].compile().params.get("name") == expected_name
 
 
 # ── 8. _metrics_guard Cloudflare-via-Docker-bridge + CORS Idempotency-Key ───
@@ -1205,6 +1242,7 @@ async def test_dashboard_summary_endpoint_handles_malformed_timezone_without_500
     user = SimpleNamespace(id=uid, email="u@test.com", display_name="User", profile=None)
     monkeypatch.setattr(dashboard_svc, "_latest_metrics", AsyncMock(return_value=[]))
     monkeypatch.setattr(dashboard_svc, "_today_meals", AsyncMock(return_value=[]))
+    monkeypatch.setattr(dashboard_svc, "_today_steps", AsyncMock(return_value=None))
 
     class _FakeDb:
         async def execute(self, _stmt):
@@ -1316,6 +1354,7 @@ async def test_soft_delete_account_normalizes_mixed_case_oauth_email_for_otp_loo
     monkeypatch.setattr(users_ep, "audit", AsyncMock())
     monkeypatch.setattr(notif_svc, "enqueue", AsyncMock(return_value=SimpleNamespace(id=uuid.uuid4())))
     monkeypatch.setattr(notif_svc, "emit_notification_created", AsyncMock())
+    monkeypatch.setattr("app.services.notification_text.recipient_locale", AsyncMock(return_value="vi"))
 
     body = users_ep.DeleteAccountBody(
         confirmation_email="Alice.OAuth@Example.COM",

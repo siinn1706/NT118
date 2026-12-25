@@ -9,7 +9,9 @@ import { useTheme } from "next-themes";
 import { toast } from "sonner";
 import {
   User,
-  Bell,
+  Pill,
+  Stethoscope,
+  Dumbbell,
   Lock,
   Globe,
   Moon,
@@ -40,6 +42,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { saveResponseAsFile } from "@/lib/download-file";
+import {
+  fetchNotificationPrefs,
+  saveNotificationPref,
+  type NotificationCategory,
+  type NotificationPrefs,
+} from "@/lib/notification-preferences";
 
 const AccentColorSetting = dynamic(
   () => import("@/components/settings/accent-color-setting"),
@@ -51,16 +59,11 @@ const AccentColorSetting = dynamic(
 
 type ThemeOption = "system" | "light" | "dark";
 
-const NOTIF_DEFAULTS = {
-  healthAlerts: true,
-  reminders: true,
-  weeklyReports: false,
-  promotions: false,
-  chatMessages: true,
-} as const;
-
-type NotificationPrefs = typeof NOTIF_DEFAULTS;
-type NotificationKey = keyof NotificationPrefs;
+const NOTIFICATION_SWITCHES = [
+  { key: "med", icon: Pill },
+  { key: "appt", icon: Stethoscope },
+  { key: "activity", icon: Dumbbell },
+] as const;
 
 const LOCALE_LABELS: Record<string, string> = { vi: "Tiếng Việt", en: "English" };
 
@@ -76,37 +79,6 @@ function pushThemeModeToBackend(value: ThemeOption): void {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ theme_mode: value }),
   });
-}
-
-async function fetchNotificationPrefs(): Promise<NotificationPrefs | null> {
-  try {
-    const res = await fetch("/api/v1/preferences/me");
-    if (!res.ok) return null;
-    const parsed = (await res.json().catch(() => null)) as Record<string, unknown> | null;
-    const directNotif = parsed?.notifications;
-    const nestedNotif =
-      parsed?.data && typeof parsed.data === "object"
-        ? (parsed.data as Record<string, unknown>).notifications
-        : undefined;
-    const raw = directNotif ?? nestedNotif;
-    if (!raw || typeof raw !== "object") return null;
-    return { ...NOTIF_DEFAULTS, ...(raw as Partial<NotificationPrefs>) };
-  } catch {
-    return null;
-  }
-}
-
-async function pushNotificationPrefs(value: NotificationPrefs): Promise<boolean> {
-  try {
-    const res = await fetch("/api/v1/preferences/me", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ notifications: value }),
-    });
-    return res.ok;
-  } catch {
-    return false;
-  }
 }
 
 interface SettingRowProps {
@@ -218,7 +190,7 @@ function SettingsPageInner() {
     getMountedClientSnapshot,
     getMountedServerSnapshot,
   );
-  const [notifications, setNotifications] = useState<NotificationPrefs>(NOTIF_DEFAULTS);
+  const [notifications, setNotifications] = useState<NotificationPrefs>({ med: true, appt: true, activity: true });
   const [downloadDialogOpen, setDownloadDialogOpen] = useState(false);
   const [downloadSubmitting, setDownloadSubmitting] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
@@ -234,13 +206,11 @@ function SettingsPageInner() {
     });
   }, []);
 
-  const handleNotificationToggle = async (key: NotificationKey, value: boolean) => {
-    const previous = notifications;
-    const next: NotificationPrefs = { ...notifications, [key]: value };
-    setNotifications(next);
-    const ok = await pushNotificationPrefs(next);
+  const handleNotificationToggle = async (key: NotificationCategory, value: boolean) => {
+    setNotifications((current) => ({ ...current, [key]: value }));
+    const ok = await saveNotificationPref(key, value);
     if (!ok) {
-      setNotifications(previous);
+      setNotifications((current) => ({ ...current, [key]: !value }));
       toast.error(t("settingsPage.notifications.saveFailed"));
     }
   };
@@ -453,50 +423,17 @@ function SettingsPageInner() {
 
       {/* Notifications */}
       <SettingGroup title={t("settingsPage.sections.notifications")}>
-        {(
-          [
-            {
-              key: "healthAlerts" as const,
-              icon: Bell,
-              label: t("settingsPage.notifications.healthAlerts"),
-              description: t("settingsPage.notifications.healthAlertsDesc"),
-            },
-            {
-              key: "reminders" as const,
-              icon: Bell,
-              label: t("settingsPage.notifications.reminders"),
-              description: t("settingsPage.notifications.remindersDesc"),
-            },
-            {
-              key: "weeklyReports" as const,
-              icon: Bell,
-              label: t("settingsPage.notifications.weeklyReports"),
-              description: t("settingsPage.notifications.weeklyReportsDesc"),
-            },
-            {
-              key: "chatMessages" as const,
-              icon: Bell,
-              label: t("settingsPage.notifications.chatMessages"),
-              description: t("settingsPage.notifications.chatMessagesDesc"),
-            },
-            {
-              key: "promotions" as const,
-              icon: Bell,
-              label: t("settingsPage.notifications.promotions"),
-              description: t("settingsPage.notifications.promotionsDesc"),
-            },
-          ] as {
-            key: keyof typeof notifications;
-            icon: React.ElementType;
-            label: string;
-            description: string;
-          }[]
-        ).map(({ key, icon, label, description }) => (
-          <SettingRow key={key} icon={icon} label={label} description={description}>
+        {NOTIFICATION_SWITCHES.map(({ key, icon }) => (
+          <SettingRow
+            key={key}
+            icon={icon}
+            label={t(`settingsPage.notifications.${key}`)}
+            description={t(`settingsPage.notifications.${key}Desc`)}
+          >
             <Toggle
               checked={notifications[key]}
               onChange={(v) => void handleNotificationToggle(key, v)}
-              ariaLabel={label}
+              ariaLabel={t(`settingsPage.notifications.${key}`)}
             />
           </SettingRow>
         ))}

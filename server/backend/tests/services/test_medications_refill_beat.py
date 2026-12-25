@@ -41,6 +41,8 @@ from app.schemas.medications import (
     MedicationRefillBody,
 )
 from app.services import medications as med_svc
+from app.services.local_day import local_today
+from app.services.notification_text import notification_titles
 from app.tasks.medications import (
     compute_medication_signals,
     resume_expired_medication_pauses,
@@ -79,7 +81,9 @@ async def _refill_notif_count(user_id: uuid.UUID, plan_id: uuid.UUID) -> int:
                         Notification.user_id == user_id,
                         Notification.kind == NotificationKindEnum.REMINDER.value,
                         Notification.reference_id == plan_id,
-                        Notification.title.like("Refill%"),
+                        Notification.title.in_(
+                            notification_titles("refill_due") + notification_titles("refill_overdue")
+                        ),
                     )
                 )
             ).scalar_one()
@@ -355,7 +359,7 @@ async def test_review_within_lead_window_fires(temp_user):
                 name="Review Test",
                 dose_times=["08:00"],
                 repeat="daily",
-                review_due_at=datetime.date.today() + datetime.timedelta(days=3),
+                review_due_at=local_today() + datetime.timedelta(days=3),
             ),
         )
         await db.commit()
@@ -377,7 +381,7 @@ async def test_review_outside_lead_window_does_not_fire(temp_user):
                 name="Far Review",
                 dose_times=["08:00"],
                 repeat="daily",
-                review_due_at=datetime.date.today() + datetime.timedelta(days=30),
+                review_due_at=local_today() + datetime.timedelta(days=30),
             ),
         )
         await db.commit()

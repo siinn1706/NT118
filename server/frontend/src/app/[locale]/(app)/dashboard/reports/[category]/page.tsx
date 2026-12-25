@@ -5,9 +5,10 @@ import { Link } from "@/navigation";
 import { ChevronRight, Home } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 
-import { getReportSection, getHealthReport } from "@/lib/reports-data";
+import { getHealthReport } from "@/lib/reports-data";
 import { getProfileData } from "@/lib/profile-data";
-import { getCategoryMeta, formatPeriodLabel } from "@/lib/report-utils";
+import { getCategoryMeta } from "@/lib/report-utils";
+import { sectionSummary } from "@/lib/health-display";
 import { KeyStatsRow } from "@/components/dashboard/reports/detail/KeyStatsRow";
 import { DetailChart } from "@/components/dashboard/reports/detail/DetailChart";
 import { DetailDataTable } from "@/components/dashboard/reports/detail/DetailDataTable";
@@ -25,6 +26,13 @@ const VALID_CATEGORIES: ReportCategory[] = [
   "medication",
 ];
 
+/** `dashboard.reports.detail` heading of the second value a category carries. */
+const SECONDARY_LABEL: Partial<Record<ReportCategory, string>> = {
+  vitals: "vitalsSys",
+  nutrition: "protein",
+  bmi: "weight",
+};
+
 interface DetailPageProps {
   params: Promise<{ locale: string; category: string }>;
   searchParams: Promise<{ period?: string }>;
@@ -41,20 +49,29 @@ export default async function CategoryDetailPage({ params, searchParams }: Detai
   const period: ReportPeriod =
     rawPeriod === "30d" || rawPeriod === "90d" ? rawPeriod : "7d";
 
-  const [section, report, profile] = await Promise.all([
-    getReportSection(period, category),
-    getHealthReport(period),
-    getProfileData(),
-  ]);
+  const [report, profile] = await Promise.all([getHealthReport(period), getProfileData()]);
+  const section = report.sections.find((candidate) => candidate.category === category);
 
   if (!section) notFound();
 
-  const t = await getTranslations("reports");
+  const [t, tDetail, tTrends, tAll] = await Promise.all([
+    getTranslations("reports"),
+    getTranslations("dashboard.reports.detail"),
+    getTranslations("trends"),
+    getTranslations(),
+  ]);
   const meta = getCategoryMeta(category as ReportCategory);
   const CategoryIcon = meta.icon;
 
   const primaryStats = section.stats;
-  const hasSecondary = section.data.some((d) => d.value2 !== undefined);
+  // Adherence is the one series where 0 is a result; elsewhere it marks a day without a reading.
+  const zeroIsReading = category === "medication";
+  const hasReadings = section.data.some((d) => zeroIsReading || d.value > 0);
+  const secondaryKey = SECONDARY_LABEL[category as ReportCategory];
+  const secondaryLabel =
+    secondaryKey && section.data.some((d) => d.value2 !== undefined)
+      ? tDetail(secondaryKey as Parameters<typeof tDetail>[0])
+      : undefined;
 
   return (
     <>
@@ -71,12 +88,12 @@ export default async function CategoryDetailPage({ params, searchParams }: Detai
             {t(`categories.${category}`)}
           </span>
         }
-        description={`${t("period")}: ${formatPeriodLabel(period)} · ${section.summary}`}
+        description={`${t("period")}: ${t(`period${period}`)} · ${sectionSummary(tAll, section.summary)}`}
         breadcrumbs={
           <nav aria-label="Breadcrumb" className="flex items-center gap-1">
             <Link href="/dashboard" className="hover:text-foreground transition-colors flex items-center gap-1">
               <Home className="size-3" aria-hidden />
-              Dashboard
+              {tTrends("breadcrumb.root")}
             </Link>
             <ChevronRight className="size-3" aria-hidden />
             <Link href={`/dashboard/reports?period=${period}`} className="hover:text-foreground transition-colors">
@@ -93,7 +110,7 @@ export default async function CategoryDetailPage({ params, searchParams }: Detai
         <Suspense fallback={<div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           {Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-20 rounded-xl" />)}
         </div>}>
-          <KeyStatsRow stats={primaryStats} higherIsBetter={meta.higherIsBetter} />
+          <KeyStatsRow stats={primaryStats} higherIsBetter={meta.higherIsBetter} hasReadings={hasReadings} />
         </Suspense>
       )}
 
@@ -103,17 +120,18 @@ export default async function CategoryDetailPage({ params, searchParams }: Detai
       </Suspense>
 
       {/* Data Table */}
-      {section.data.length > 0 && (
+      {hasReadings && (
         <DetailDataTable
           data={section.data}
           unit={primaryStats?.unit ?? ""}
-          hasSecondary={hasSecondary}
+          secondaryLabel={secondaryLabel}
+          zeroIsReading={zeroIsReading}
         />
       )}
 
       {/* Alerts */}
       <Suspense fallback={<Skeleton className="h-32 rounded-xl" />}>
-        <CategoryAlertsList alerts={section.alerts} />
+        <CategoryAlertsList alerts={section.alerts} hasReadings={hasReadings} />
       </Suspense>
 
       {/* Sticky action bar */}
@@ -132,6 +150,6 @@ export async function generateMetadata({ params }: DetailPageProps) {
   const [{ category }, t] = await Promise.all([params, getTranslations("reports")]);
   const label = VALID_CATEGORIES.includes(category as ReportCategory)
     ? t(`categories.${category}`)
-    : "Báo cáo";
+    : t("title");
   return { title: `${label} — HealthOS` };
 }

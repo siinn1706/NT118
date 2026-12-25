@@ -245,7 +245,7 @@ export function DevicesPageClient({ initialDevices = EMPTY_DEVICES }: DevicesPag
           <button
             type="button"
             className="absolute inset-0 cursor-default"
-            aria-label="Close Health Connect explainer"
+            aria-label={t("hc.modalDismiss")}
             onClick={() => setHcExplainerOpen(false)}
           />
           <div

@@ -5,6 +5,7 @@
 import { memo, useCallback, useRef, useState } from "react";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { useTranslations, useLocale } from "next-intl";
+import { formatNumber } from "@/lib/format-utils";
 import { cn } from "@/lib/utils";
 import { Pin, CheckCheck, Check, Clock, AlertCircle, CloudOff, RefreshCw, X, Image as ImageIcon, Paperclip } from "lucide-react";
 import { MessageActions } from "./MessageActions";
@@ -468,6 +469,7 @@ function AttachmentPreview({
   attachment: NonNullable<Message["attachments"]>[number];
   isOwn: boolean;
 }) {
+  const locale = useLocale();
   // Validate URL scheme, host allowlist, and MIME before rendering.
   // Returns null for non-HTTPS URLs or non-allowlisted CDN hosts.
   const safe = sanitizeAttachmentForRender({
@@ -522,7 +524,7 @@ function AttachmentPreview({
         >
           <ImageIcon className="size-3" aria-hidden />
           <span className="truncate">{safe.name}</span>
-          <span className="shrink-0">{formatBytes(attachment.size)}</span>
+          <span className="shrink-0">{formatBytes(attachment.size, locale)}</span>
         </span>
       </a>
     );
@@ -541,17 +543,17 @@ function AttachmentPreview({
       <Paperclip className="size-3.5 shrink-0" aria-hidden />
       <span className="min-w-0 flex-1 truncate">{safe.name}</span>
       <span className={cn("shrink-0", isOwn ? "text-white/65" : "text-muted-foreground")}>
-        {formatBytes(attachment.size)}
+        {formatBytes(attachment.size, locale)}
       </span>
     </a>
   );
 }
 
-function formatBytes(value: number): string {
+function formatBytes(value: number, locale: string): string {
   if (!Number.isFinite(value) || value <= 0) return "";
   if (value < 1024) return `${value} B`;
   if (value < 1024 * 1024) return `${Math.round(value / 1024)} KB`;
-  return `${(value / (1024 * 1024)).toFixed(1)} MB`;
+  return `${formatNumber(value / (1024 * 1024), locale, { maximumFractionDigits: 1 })} MB`;
 }
 
 function MessageStatus({

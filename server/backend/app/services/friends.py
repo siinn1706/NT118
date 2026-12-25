@@ -29,7 +29,6 @@ from app.models.core import (
     ConversationMember,
     ConversationTypeEnum,
     User,
-    UserPreference,
 )
 from app.models.social import Friendship, FriendshipStatusEnum
 from app.schemas.social import (
@@ -40,6 +39,8 @@ from app.schemas.social import (
 )
 from app.services import chat as chat_svc
 from app.services import notifications as notifications_svc
+from app.services.notification_text import notification_text
+from app.services.notification_text import recipient_locale as _recipient_locale
 from app.services.user_visibility import (
     LIKE_ESCAPE_CHAR,
     SEARCH_MIN_LENGTH,
@@ -58,21 +59,6 @@ BLOCKED = FriendshipStatusEnum.BLOCKED.value
 NOTIFICATION_KIND_SOCIAL = "social"
 SEARCH_LIMIT_MAX = 20
 DECLINE_COOLDOWN = datetime.timedelta(days=7)
-
-_NOTIFICATION_TEXT = {
-    "en": {
-        "received_title": "New friend request",
-        "received_body": "{name} sent you a friend request.",
-        "accepted_title": "Friend request accepted",
-        "accepted_body": "{name} accepted your friend request.",
-    },
-    "vi": {
-        "received_title": "Lời mời kết bạn mới",
-        "received_body": "{name} đã gửi cho bạn lời mời kết bạn.",
-        "accepted_title": "Đã chấp nhận lời mời kết bạn",
-        "accepted_body": "{name} đã chấp nhận lời mời kết bạn của bạn.",
-    },
-}
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -575,14 +561,6 @@ def _frame(event: str, payload: dict) -> dict:
     }
 
 
-async def _recipient_locale(db: AsyncSession, user_id: uuid.UUID) -> str:
-    result = await db.execute(
-        select(UserPreference.locale).where(UserPreference.user_id == user_id)
-    )
-    locale = result.scalar_one_or_none()
-    return locale if locale in _NOTIFICATION_TEXT else "en"
-
-
 async def _notify_in_app(
     db: AsyncSession,
     recipient_id: uuid.UUID,
@@ -592,12 +570,13 @@ async def _notify_in_app(
     reference_id: uuid.UUID,
 ) -> None:
     try:
-        text = _NOTIFICATION_TEXT[await _recipient_locale(db, recipient_id)]
+        text = notification_text(
+            f"friend_request_{kind_key}", await _recipient_locale(db, recipient_id), name=actor_name
+        )
         await notifications_svc.enqueue(
             db,
             recipient_id,
-            title=text[f"{kind_key}_title"],
-            body=text[f"{kind_key}_body"].format(name=actor_name),
+            **text,
             kind=NOTIFICATION_KIND_SOCIAL,
             reference_id=reference_id,
             commit=True,

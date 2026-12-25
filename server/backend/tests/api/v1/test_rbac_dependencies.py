@@ -58,6 +58,7 @@ async def normal_user_id(setup_rbac):
         await db.commit()
     yield uid
     async with AsyncSessionLocal() as db:
+        await db.execute(delete(UserRole).where(UserRole.user_id == uid))
         await db.execute(delete(User).where(User.id == uid))
         await db.commit()
     await engine.dispose()

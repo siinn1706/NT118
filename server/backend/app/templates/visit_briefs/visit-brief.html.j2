@@ -99,11 +99,11 @@
   {% if triage %}
     <div class="routing {{ triage.bucket }}">
       <h2 style="margin-top:0">{{ labels.routing_header }}</h2>
-      <p class="bucket">{{ triage.bucket.replace('_', ' ') }}</p>
+      <p class="bucket">{{ triage.title }}</p>
       {% if triage.matched_signals %}
         <ul>
           {% for sig in triage.matched_signals %}
-            <li class="meta">{{ sig.signal }}</li>
+            <li class="meta">{{ sig }}</li>
           {% endfor %}
         </ul>
       {% endif %}

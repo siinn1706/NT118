@@ -18,6 +18,8 @@ import {
   RefreshCw,
   CalendarPlus,
 } from "lucide-react";
+import { formatDate, formatTime } from "@/lib/format-utils";
+import { APP_TIME_ZONE, dayOf } from "@/lib/local-day";
 import { cn } from "@/lib/utils";
 import type { Appointment, AppointmentStatus, Prescription } from "@/types/api";
 import { PrescriptionViewerDialog } from "./PrescriptionViewerDialog";
@@ -115,9 +117,9 @@ export function AppointmentHistoryTable({ appointments, onSelect }: AppointmentH
   return (
     <>
       {/* Toolbar */}
-      <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+      <div className="flex flex-col lg:flex-row lg:items-center gap-3">
         {/* Search */}
-        <div className="relative flex-1">
+        <div className="relative w-full lg:flex-1">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground pointer-events-none" />
           <input
             type="search"
@@ -175,18 +177,12 @@ export function AppointmentHistoryTable({ appointments, onSelect }: AppointmentH
               const StatusIcon = cfg.icon;
               const date = new Date(appt.date);
               const isValidDate = !Number.isNaN(date.getTime());
+              const day = isValidDate ? dayOf(date) : "";
               const dateStr = isValidDate
-                ? date.toLocaleDateString(locale, {
-                    day: "2-digit",
-                    month: "2-digit",
-                    year: "numeric",
-                  })
+                ? formatDate(date, locale)
                 : "--";
               const timeStr = isValidDate
-                ? date.toLocaleTimeString(locale, {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })
+                ? formatTime(date, locale)
                 : "--";
 
               return (
@@ -212,11 +208,11 @@ export function AppointmentHistoryTable({ appointments, onSelect }: AppointmentH
                   {/* Date column */}
                   <div className="flex-shrink-0 w-12 text-center hidden sm:block">
                     <p className="text-lg font-bold text-foreground leading-none">
-                      {isValidDate ? date.getDate().toString().padStart(2, "0") : "--"}
+                      {isValidDate ? day.slice(8) : "--"}
                     </p>
                     <p className="text-[10px] text-muted-foreground uppercase mt-0.5">
                       {isValidDate
-                        ? `${date.toLocaleString(locale, { month: "short" })} ${date.getFullYear()}`
+                        ? `${date.toLocaleString(locale, { month: "short", timeZone: APP_TIME_ZONE })} ${day.slice(0, 4)}`
                         : "N/A"}
                     </p>
                   </div>

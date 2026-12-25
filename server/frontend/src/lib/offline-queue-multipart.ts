@@ -14,11 +14,14 @@
  *
  * Failure model mirrors `offline-queue.ts`:
  *   - 2xx → drop entry, fire `onSuccess`.
- *   - 4xx → drop entry, fire `onDrop("client-error")`.
+ *   - 401 / 429 → keep this entry and the ones behind it for the next flush.
+ *   - other 4xx → drop entry, fire `onDrop("client-error")`.
  *   - network / 5xx → bump `attempts`, keep entry. After `MAX_ATTEMPTS` the
  *     entry is dropped and `onDrop("max-attempts")` is fired so the FE can
  *     surface a "View failed uploads" banner.
  */
+import { isTemporaryRefusal } from "@/lib/offline-queue";
+
 const DB_NAME_BASE = "healthos-multipart";
 const LEGACY_DB_NAME = "healthos.offline-queue.v1";
 const STORE = "multipart-entries";
@@ -272,6 +275,7 @@ export async function flushMultipart(opts: FlushMultipartOptions = {}): Promise<
           opts.onSuccess?.(entry, res);
           continue;
         }
+        if (isTemporaryRefusal(res.status)) break;
         if (res.status >= 400 && res.status < 500) {
           // oxlint-disable-next-line react-doctor/async-await-in-loop -- Queue mutation follows the current upload result.
           await removeMultipart(entry.id);

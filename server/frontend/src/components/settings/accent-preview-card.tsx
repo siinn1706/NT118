@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
+import { useTranslations } from "next-intl";
 import { useTheme } from "next-themes";
 import { deriveAccentTokens } from "@/lib/accent-utils";
 
@@ -14,6 +15,7 @@ interface AccentPreviewCardProps {
 }
 
 export function AccentPreviewCard({ accentHex }: AccentPreviewCardProps) {
+  const t = useTranslations("dashboard.settingsPage.appearance");
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === "dark";
 
@@ -25,19 +27,19 @@ export function AccentPreviewCard({ accentHex }: AccentPreviewCardProps) {
 
   return (
     <div style={scopedVars} className="rounded-lg border border-border bg-card p-4 space-y-3">
-      <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Preview</p>
+      <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">{t("preview")}</p>
       <div className="flex items-center gap-3 flex-wrap">
         <button type="button" className="px-3 py-1.5 rounded-md bg-primary text-primary-foreground text-xs font-medium">
-          Button
+          {t("previewButton")}
         </button>
         <button type="button"
           className="relative w-9 h-5 rounded-full bg-primary cursor-default"
-          aria-label="toggle preview"
+          aria-label={t("preview")}
           tabIndex={-1}
         >
           <span className="absolute right-0.5 top-0.5 size-4 rounded-full bg-white shadow" />
         </button>
-        <span className="text-xs text-foreground underline cursor-default">Link</span>
+        <span className="text-xs text-foreground underline cursor-default">{t("previewLink")}</span>
         <div className="h-6 w-16 rounded border border-border bg-transparent ring-1 ring-primary/40" />
       </div>
     </div>

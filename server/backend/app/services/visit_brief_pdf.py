@@ -12,11 +12,14 @@ system dependencies (Cairo / Pango) are missing — the FE displays the
 """
 from __future__ import annotations
 
+import datetime
 import logging
 from pathlib import Path
 from typing import Any
 
 from app.models.visit_briefs import ConcernCategoryEnum, VisitBrief
+from app.services.local_day import local_datetime
+from app.services.triage_rules import ALL_RULES_BY_BUCKET
 
 logger = logging.getLogger(__name__)
 
@@ -117,6 +120,47 @@ _CATEGORY_LABELS = {
 }
 
 
+# Same titles as the outcome card in the web app.
+_BUCKET_LABELS = {
+    "en": {
+        "emergency_now": "This may need emergency care now",
+        "urgent_same_day": "Try to be seen the same day",
+        "routine_gp": "Book a routine appointment",
+        "self_care_with_monitoring": "Self-care, but keep an eye on it",
+        "insufficient_info": "We need more information",
+    },
+    "vi": {
+        "emergency_now": "Có thể cần cấp cứu ngay",
+        "urgent_same_day": "Cố gắng được khám ngay trong ngày",
+        "routine_gp": "Đặt cuộc hẹn thường quy",
+        "self_care_with_monitoring": "Tự chăm sóc, nhưng theo dõi sát",
+        "insufficient_info": "Cần thêm thông tin",
+    },
+}
+
+_DURATION_UNITS = {
+    "en": {"hours": "hours", "days": "days", "weeks": "weeks", "months": "months"},
+    "vi": {"hours": "giờ", "days": "ngày", "weeks": "tuần", "months": "tháng"},
+}
+
+_DATE_TIME_FORMATS = {"en": "%m/%d/%Y %H:%M", "vi": "%H:%M %d/%m/%Y"}
+
+_RULES = {rule.id: rule for _, rules in ALL_RULES_BY_BUCKET for rule in rules}
+
+
+def _local_time(value: datetime.datetime | None, loc: str) -> str | None:
+    """A stored timestamp on the reader's clock."""
+    return local_datetime(value).strftime(_DATE_TIME_FORMATS[loc]) if value else None
+
+
+def _signal_text(signal: dict[str, Any], loc: str) -> str:
+    """What a matched rule looks for; a rule that has been removed since leaves only its raw match."""
+    rule = _RULES.get(signal.get("rule_id"))
+    if rule is None:
+        return str(signal.get("signal", ""))
+    return rule.description_vi if loc == "vi" else rule.description_en
+
+
 class PdfRenderUnavailable(RuntimeError):
     """Raised when WeasyPrint or its system deps aren't installed.
 
@@ -126,7 +170,7 @@ class PdfRenderUnavailable(RuntimeError):
     """
 
 
-def _serialize_brief(brief: VisitBrief) -> dict[str, Any]:
+def _serialize_brief(brief: VisitBrief, loc: str) -> dict[str, Any]:
     """Project the ORM brief into a plain dict for the Jinja template.
 
     Done inline so the template never imports ORM models. Fields the template
@@ -138,8 +182,8 @@ def _serialize_brief(brief: VisitBrief) -> dict[str, Any]:
         "status": brief.status,
         "revision": brief.revision,
         "title": brief.title,
-        "finalized_at": brief.finalized_at.isoformat() if brief.finalized_at else None,
-        "created_at": brief.created_at.isoformat() if brief.created_at else None,
+        "finalized_at": _local_time(brief.finalized_at, loc),
+        "created_at": _local_time(brief.created_at, loc),
         "symptoms": [
             {
                 "id": str(s.id),
@@ -147,7 +191,7 @@ def _serialize_brief(brief: VisitBrief) -> dict[str, Any]:
                 "concern_category": s.concern_category,
                 "severity_0_10": s.severity_0_10,
                 "duration_value": s.duration_value,
-                "duration_unit": s.duration_unit,
+                "duration_unit": _DURATION_UNITS[loc].get(s.duration_unit, s.duration_unit),
                 "triggers": s.triggers,
                 "better_with": s.better_with,
                 "worse_with": s.worse_with,
@@ -179,13 +223,14 @@ def render_html(brief: VisitBrief, *, locale: str) -> str:
         latest = max(brief.triage_outcomes, key=lambda t: t.computed_at)
         triage = {
             "bucket": latest.bucket,
+            "title": _BUCKET_LABELS[loc].get(latest.bucket, latest.bucket),
             "ruleset_version": latest.ruleset_version,
-            "matched_signals": latest.matched_signals,
-            "computed_at": latest.computed_at.isoformat(),
+            "matched_signals": [_signal_text(s, loc) for s in latest.matched_signals or []],
+            "computed_at": _local_time(latest.computed_at, loc),
         }
 
     return template.render(
-        brief=_serialize_brief(brief),
+        brief=_serialize_brief(brief, loc),
         locale=loc,
         labels=_LABELS[loc],
         category_labels=_CATEGORY_LABELS[loc],

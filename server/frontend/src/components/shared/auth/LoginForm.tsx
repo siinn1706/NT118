@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
-import { useNotification, ValidationMessages } from "@/hooks/use-notification";
+import { useNotification } from "@/hooks/use-notification";
 import { getSafePostLoginRedirectPath } from "@/lib/safe-post-login-redirect";
 import { isAdmin } from "@/lib/admin/admin-session";
 import { resolvePostLoginRedirectPath } from "@/lib/auth-post-login-redirect";
@@ -111,11 +111,11 @@ export function LoginForm() {
     const errors: Record<string, string> = {};
 
     if (!identifier.trim()) {
-      errors.identifier = ValidationMessages.required(t("loginIdentifier"));
+      errors.identifier = tErrors("required", { field: t("loginIdentifier") });
     }
 
     if (!password) {
-      errors.password = ValidationMessages.required(t("password"));
+      errors.password = tErrors("required", { field: t("password") });
     }
 
     if (errors.identifier) {

@@ -34,6 +34,7 @@ from app.models.core import (
     ReminderTypeEnum,
     User,
 )
+from app.services.daily_steps import average_daily_steps
 from app.services.reminder_recurrence import DEFAULT_TZID, reminder_today_window
 
 _LOGGER = logging.getLogger(__name__)
@@ -157,12 +158,13 @@ async def _vitals_7d(db: AsyncSession, user_id: uuid.UUID) -> dict[str, Any]:
             return None
         return round(float(statistics.mean(values)), 1)
 
+    steps_avg = average_daily_steps(rows)
     sleep_minutes_avg = _avg(grouped.get(MetricTypeEnum.SLEEP_MINUTES))
     return {
         "heart_rate_avg_bpm": _avg(grouped.get(MetricTypeEnum.HEART_RATE)),
         "systolic_avg_mmhg": _avg(grouped.get(MetricTypeEnum.BLOOD_PRESSURE_SYSTOLIC)),
         "diastolic_avg_mmhg": _avg(grouped.get(MetricTypeEnum.BLOOD_PRESSURE_DIASTOLIC)),
-        "steps_avg_per_day": _avg(grouped.get(MetricTypeEnum.STEPS)),
+        "steps_avg_per_day": round(steps_avg, 1) if steps_avg is not None else None,
         "sleep_avg_hours": (
             round(sleep_minutes_avg / 60.0, 2) if sleep_minutes_avg is not None else None
         ),

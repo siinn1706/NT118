@@ -9,7 +9,7 @@ import uuid
 from collections import defaultdict
 
 import httpx
-from sqlalchemy import and_, select
+from sqlalchemy import and_, exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -23,6 +23,8 @@ from app.models.core import (
     ReminderTypeEnum,
     User,
 )
+from app.services.daily_steps import average_daily_steps, steps_by_day
+from app.services.local_day import day_start, local_date
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -58,14 +60,18 @@ def _period_days(period: str) -> int:
     return REPORT_PERIOD_DAYS.get(period, 7)
 
 
+def _first_day(period: str) -> datetime.date:
+    return local_date(_utc_now()) - datetime.timedelta(days=_period_days(period) - 1)
+
+
 def _period_start(period: str) -> datetime.datetime:
-    days = _period_days(period)
-    now = _utc_now()
-    return now - datetime.timedelta(days=days - 1)
+    # The window opens at midnight, otherwise the first day keeps only the readings
+    # taken later in the day than the current time.
+    return day_start(_first_day(period))
 
 
 def _date_range(period: str) -> list[str]:
-    start = _period_start(period).date()
+    start = _first_day(period)
     return [(start + datetime.timedelta(days=i)).isoformat() for i in range(_period_days(period))]
 
 
@@ -73,7 +79,7 @@ def _avg(values: list[float]) -> float:
     return float(statistics.mean(values)) if values else 0.0
 
 
-def _safe_stats(values: list[float], unit: str) -> dict:
+def _safe_stats(values: list[float], unit: str, *, higher_is_better: bool = True) -> dict:
     # `has_data` / `sample_count` let renderers distinguish "no samples in the
     # period" from a genuine zero reading; the numeric fields stay 0 for
     # backward compatibility with clients that only read `average`.
@@ -99,18 +105,11 @@ def _safe_stats(values: list[float], unit: str) -> dict:
     else:
         change = round(((last - first) / abs(first)) * 100)
 
-    if abs(change) < 3:
-        trend = "stable"
-    elif change > 0:
-        trend = "improving"
-    else:
-        trend = "declining"
-
     return {
         "average": round(avg, 2),
         "min": round(mn, 2),
         "max": round(mx, 2),
-        "trend": trend,
+        "trend": _trend_direction(change, higher_is_better),
         "change_percent": change,
         "unit": unit,
         "has_data": True,
@@ -171,9 +170,13 @@ def _daily_metric_series(
 ) -> list[dict]:
     dates = _date_range(period)
     grouped: dict[str, list[float]] = defaultdict(list)
+    if metric_type == MetricTypeEnum.STEPS:
+        for day, steps in steps_by_day(metrics).items():
+            grouped[day.isoformat()].append(steps)
+        metrics = []
     for metric in metrics:
         if metric.metric_type == metric_type:
-            grouped[metric.recorded_at.date().isoformat()].append(float(metric.value))
+            grouped[local_date(metric.recorded_at).isoformat()].append(float(metric.value))
 
     result: list[dict] = []
     for date_key in dates:
@@ -182,12 +185,23 @@ def _daily_metric_series(
     return result
 
 
+def _comparable(points: list[dict]) -> list[dict]:
+    """Points that can be compared with each other, for totals that grow during the day.
+
+    Until today is over its steps or calories are only a part of the day. Compared with
+    whole days they look like a collapse, every morning.
+    """
+    today = local_date(_utc_now()).isoformat()
+    readings = [point for point in points if point["value"] > 0]
+    return [point for point in readings if point["date"] != today] or readings
+
+
 def _daily_meal_totals(meals: list[Meal], period: str) -> list[dict]:
     dates = _date_range(period)
     grouped: dict[str, list[dict]] = defaultdict(list)
     for meal in meals:
         if isinstance(meal.nutrition_result, dict):
-            grouped[meal.logged_at.date().isoformat()].append(meal.nutrition_result)
+            grouped[local_date(meal.logged_at).isoformat()].append(meal.nutrition_result)
 
     result: list[dict] = []
     for date_key in dates:
@@ -259,14 +273,13 @@ def _risk_item(
 async def get_risk_summary(db: AsyncSession, user: User) -> dict:
     metrics = await _metrics_in_period(db, user.id, "30d")
 
-    latest_by_type: dict[MetricTypeEnum, float] = {}
-    for metric in reversed(metrics):
-        latest_by_type[metric.metric_type] = float(metric.value)
+    # `metrics` runs from the oldest to the newest reading, so the newest one stays.
+    latest_by_type = {metric.metric_type: float(metric.value) for metric in metrics}
 
     heart_rate = latest_by_type.get(MetricTypeEnum.HEART_RATE)
     systolic = latest_by_type.get(MetricTypeEnum.BLOOD_PRESSURE_SYSTOLIC)
     diastolic = latest_by_type.get(MetricTypeEnum.BLOOD_PRESSURE_DIASTOLIC)
-    steps = latest_by_type.get(MetricTypeEnum.STEPS)
+    steps = average_daily_steps(metrics)
     weight = latest_by_type.get(MetricTypeEnum.WEIGHT_KG)
 
     bmi = None
@@ -432,7 +445,7 @@ async def _medication_adherence_by_day(
     ).all()
     per_day: dict[str, list[int]] = defaultdict(lambda: [0, 0])
     for scheduled_at, occurrence_status in rows:
-        bucket = per_day[scheduled_at.date().isoformat()]
+        bucket = per_day[local_date(scheduled_at).isoformat()]
         bucket[1] += 1
         if occurrence_status == ReminderOccurrenceStatusEnum.DONE.value:
             bucket[0] += 1
@@ -455,13 +468,15 @@ async def get_health_report(
     legacy_reminders: list[Reminder] = []
     if not adherence_by_day:
         # Accounts that predate materialized occurrences only have the rule
-        # rows; fall back to their archive flag as a coarse single value.
+        # rows; fall back to their archive flag as a coarse single value. A
+        # reminder that has doses, none of them due yet, says nothing about adherence.
         legacy_reminders = list(
             (
                 await db.execute(
                     select(Reminder).where(
                         Reminder.user_id == user.id,
                         Reminder.type == ReminderTypeEnum.MEDICINE,
+                        ~exists().where(ReminderOccurrence.reminder_id == Reminder.id),
                     )
                 )
             ).scalars().all()
@@ -513,6 +528,7 @@ async def get_health_report(
         for item in meal_points
     ]
     nutrition_values = [float(item["value"]) for item in nutrition_data if item["value"] > 0]
+    comparable_nutrition = [float(item["value"]) for item in _comparable(nutrition_data)]
     nutrition_alerts: list[dict] = []
     if nutrition_values and nutrition_values[-1] > 2300:
         nutrition_alerts.append(
@@ -531,7 +547,7 @@ async def get_health_report(
         )
 
     activity_data = [{"date": item["date"], "value": item["value"]} for item in steps_points]
-    activity_values = [float(item["value"]) for item in activity_data if item["value"] > 0]
+    activity_values = [float(item["value"]) for item in _comparable(activity_data)]
     activity_alerts: list[dict] = []
     if activity_values and activity_values[-1] < 5000:
         activity_alerts.append(
@@ -601,7 +617,7 @@ async def get_health_report(
         bmi_values.append(float(bmi))
         bmi_data.append(
             {
-                "date": _utc_now().date().isoformat(),
+                "date": local_date(_utc_now()).isoformat(),
                 "value": round(bmi, 2),
                 "value2": weight_kg,
             }
@@ -646,7 +662,7 @@ async def get_health_report(
     elif legacy_reminders:
         done_count = len([item for item in legacy_reminders if item.done])
         adherence = round((done_count / len(legacy_reminders)) * 100)
-        medication_data.append({"date": _utc_now().date().isoformat(), "value": adherence})
+        medication_data.append({"date": local_date(_utc_now()).isoformat(), "value": adherence})
         medication_values.append(float(adherence))
     medication_alerts: list[dict] = []
     if adherence is not None:
@@ -674,7 +690,7 @@ async def get_health_report(
             "summary": "VITALS",
             "status": _section_status(vitals_alerts),
             "data": vitals_data,
-            "stats": _safe_stats(vitals_values, "bpm"),
+            "stats": _safe_stats(vitals_values, "bpm", higher_is_better=False),
             "alerts": vitals_alerts,
         },
         {
@@ -684,7 +700,7 @@ async def get_health_report(
             "summary": "NUTRITION",
             "status": _section_status(nutrition_alerts),
             "data": nutrition_data,
-            "stats": _safe_stats(nutrition_values, "kcal"),
+            "stats": _safe_stats(comparable_nutrition, "kcal"),
             "alerts": nutrition_alerts,
         },
         {
@@ -714,7 +730,7 @@ async def get_health_report(
             "summary": "BMI",
             "status": _section_status(bmi_alerts),
             "data": bmi_data,
-            "stats": _safe_stats(bmi_values, "kg/m2"),
+            "stats": _safe_stats(bmi_values, "kg/m2", higher_is_better=False),
             "alerts": bmi_alerts,
         },
         {
@@ -740,7 +756,7 @@ async def get_health_report(
         all_alerts.extend(section["alerts"])
 
     report = {
-        "id": f"report-{period}-{_utc_now().date().isoformat()}",
+        "id": f"report-{period}-{local_date(_utc_now()).isoformat()}",
         "user_id": str(user.id),
         "period": period,
         "generated_at": _utc_now().isoformat(),
@@ -794,7 +810,7 @@ async def get_hydration_summary(
     for recorded_at, value in rows:
         if value is None or float(value) <= 0:
             continue
-        per_day[recorded_at.date().isoformat()] += float(value)
+        per_day[local_date(recorded_at).isoformat()] += float(value)
     if not per_day:
         return {"has_data": False, "days_logged": 0, "average_ml": 0, "total_ml": 0}
     total = sum(per_day.values())
@@ -886,32 +902,45 @@ def _trend_direction(change_percent: int, higher_is_better: bool) -> str:
     return "improving" if change_percent < 0 else "declining"
 
 
-def _trend_line(values: list[float]) -> list[float]:
-    if not values:
-        return []
-    if len(values) == 1:
-        return [values[0]]
-    n = len(values)
-    x_values = list(range(n))
-    x_mean = _avg([float(x) for x in x_values])
-    y_mean = _avg(values)
-    denominator = sum((x - x_mean) ** 2 for x in x_values)
+def _fit_line(values: list[float]) -> tuple[float, float] | None:
+    """Least-squares `(slope, intercept)` over the days that have a reading.
+
+    A day without a reading arrives as 0. Fitting those zeros would pull the line
+    towards zero and forecast a heart rate nobody has.
+    """
+    points = [(float(x), y) for x, y in enumerate(values) if y > 0]
+    if not points:
+        return None
+    x_mean = _avg([x for x, _ in points])
+    y_mean = _avg([y for _, y in points])
+    denominator = sum((x - x_mean) ** 2 for x, _ in points)
     if denominator == 0:
-        return [round(y_mean, 2)] * n
-    slope = sum((x - x_mean) * (y - y_mean) for x, y in zip(x_values, values)) / denominator
-    intercept = y_mean - slope * x_mean
-    return [round(intercept + slope * x, 2) for x in x_values]
+        return 0.0, y_mean
+    slope = sum((x - x_mean) * (y - y_mean) for x, y in points) / denominator
+    return slope, y_mean - slope * x_mean
+
+
+def _trend_line(values: list[float]) -> list[float]:
+    fit = _fit_line(values)
+    if fit is None:
+        return []
+    slope, intercept = fit
+    return [round(max(intercept + slope * x, 0.0), 2) for x in range(len(values))]
 
 
 def _predict_next(values: list[float], count: int = 7) -> list[float]:
-    if not values:
+    """The fitted line carried on, kept within the readings of the period.
+
+    One outlier tilts a short series enough to forecast a resting heart rate of 12.
+    """
+    fit = _fit_line(values)
+    if fit is None:
         return []
-    line = _trend_line(values)
-    if len(line) < 2:
-        return [round(values[-1], 2)] * count
-    slope = line[-1] - line[-2]
-    start = line[-1]
-    return [round(start + slope * (i + 1), 2) for i in range(count)]
+    slope, intercept = fit
+    first = len(values)
+    readings = [value for value in values if value > 0]
+    low, high = min(readings), max(readings)
+    return [round(min(max(intercept + slope * (first + i), low), high), 2) for i in range(count)]
 
 
 def _find_anomalies(
@@ -979,6 +1008,7 @@ def _build_trend_series_mapping(
             "label": "STEPS",
             "unit": "steps",
             "higher_is_better": True,
+            "grows_during_day": True,
             "series": _daily_metric_series(metrics, MetricTypeEnum.STEPS, period),
         },
         "sleep": {
@@ -1006,6 +1036,7 @@ def _build_trend_series_mapping(
             "label": "CALORIES",
             "unit": "kcal",
             "higher_is_better": True,
+            "grows_during_day": True,
             "series": [
                 {"date": item["date"], "value": item["calories"]}
                 for item in _daily_meal_totals(meals, period)
@@ -1033,7 +1064,13 @@ def _build_trend_analysis_payload(metric: str, selected: dict, period: str) -> d
         {"date": item["date"], "value": round(float(item["value"]), 2)}
         for item in selected["series"]
     ]
-    values = [point["value"] for point in data_points if point["value"] > 0]
+    if selected.get("grows_during_day"):
+        comparable = _comparable(data_points)
+    else:
+        comparable = [point for point in data_points if point["value"] > 0]
+    values = [point["value"] for point in comparable]
+    value_by_date = {point["date"]: point["value"] for point in comparable}
+    series = [value_by_date.get(point["date"], 0.0) for point in data_points]
 
     if len(values) >= 2 and values[0] != 0:
         change_percent = round(((values[-1] - values[0]) / abs(values[0])) * 100)
@@ -1041,10 +1078,10 @@ def _build_trend_analysis_payload(metric: str, selected: dict, period: str) -> d
         change_percent = 0
 
     trend = _trend_direction(change_percent, bool(selected["higher_is_better"]))
-    trend_line = _trend_line([point["value"] for point in data_points])
-    prediction = _predict_next([point["value"] for point in data_points], count=7)
+    trend_line = _trend_line(series)
+    prediction = _predict_next(series, count=7)
     anomalies = _find_anomalies(
-        data_points,
+        comparable,
         str(selected["unit"]),
         higher_is_better=bool(selected["higher_is_better"]),
     )

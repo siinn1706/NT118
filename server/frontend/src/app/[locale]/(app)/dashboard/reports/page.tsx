@@ -10,6 +10,7 @@ export async function generateMetadata(): Promise<Metadata> {
 
 import { Skeleton } from "@/components/ui/skeleton";
 import { KpiOverview } from "@/components/dashboard/reports/KpiOverview";
+import { ReportCategoryGrid } from "@/components/dashboard/reports/ReportCategoryGrid";
 import { ReportHubWrapper } from "@/components/dashboard/reports/ReportHubWrapper";
 import { PdfDownloadHandler } from "@/components/dashboard/reports/PdfDownloadHandler";
 import { PageHeader } from "@/components/shared/page";
@@ -97,9 +98,16 @@ export default async function ReportsPage({ params, searchParams }: ReportsPageP
         <PdfDownloadHandler />
       </Suspense>
 
-      <div className="rounded-xl border border-border bg-card p-8 text-center text-sm text-muted-foreground">
-        {t("detailedInDev")}
-      </div>
+      <section className="space-y-3">
+        <h2 className="text-sm font-semibold text-foreground">{t("categoriesTitle")}</h2>
+        {report.sections.length > 0 ? (
+          <ReportCategoryGrid sections={report.sections} locale={locale} period={period} />
+        ) : (
+          <p className="rounded-xl border border-border bg-card p-8 text-center text-sm text-muted-foreground">
+            {t("noData")}
+          </p>
+        )}
+      </section>
       </div>
     </>
   );

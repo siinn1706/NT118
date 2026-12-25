@@ -55,7 +55,7 @@ export interface Testimonial {
   id: string;
   quote: BilingualText;
   author: string;
-  role: string;
+  role: BilingualText;
   image: string;
 }
 

@@ -12,7 +12,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import type { HealthStatus, ReportCategory, TrendDirection } from "@/types/api";
-import { getLocaleTag } from "@/lib/format-utils";
+import { formatDate } from "@/lib/format-utils";
 
 // ─── Status helpers ──────────────────────────────────────────────────────────
 
@@ -81,12 +81,7 @@ export function getCategoryMeta(category: ReportCategory): CategoryMeta {
 
 export function formatReportDate(isoDate: string, locale = "vi"): string {
   try {
-    const localeTag = getLocaleTag(locale);
-    return new Intl.DateTimeFormat(localeTag, {
-      day: "2-digit",
-      month: "2-digit",
-      year: "numeric",
-    }).format(new Date(isoDate));
+    return formatDate(isoDate, locale);
   } catch {
     return isoDate;
   }

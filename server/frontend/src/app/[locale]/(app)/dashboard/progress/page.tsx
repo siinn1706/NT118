@@ -5,6 +5,7 @@ import { getAggregatedMetrics } from "@/lib/analytics-data";
 import type { ReportPeriod } from "@/types/api";
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
+import { isDayRange, lastDays } from "@/lib/local-day";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("dashboard.nav");
@@ -16,7 +17,7 @@ function Skeleton() {
 }
 
 interface BmiProgressPageProps {
-  searchParams: Promise<{ period?: string }>;
+  searchParams: Promise<{ period?: string; from?: string; to?: string }>;
 }
 
 const SUPPORTED_PERIODS: readonly ReportPeriod[] = ["7d", "30d", "90d"] as const;
@@ -29,27 +30,24 @@ function parsePeriod(raw: string | undefined): ReportPeriod {
     : DEFAULT_PERIOD;
 }
 
-/**
- * Translate a user-facing report window into a server-side (date_from, date_to)
- * pair so the existing aggregated endpoint can scope the query without us
- * needing the new `period=` query param landed (PR-7 will add it server-side).
- */
+/** The (date_from, date_to) pair the aggregated endpoint expects for a report window. */
 function periodToDateRange(period: ReportPeriod): { dateFrom: string; dateTo: string } {
   const days = period === "7d" ? 7 : period === "90d" ? 90 : 30;
-  const today = new Date();
-  const dateTo = today.toISOString().slice(0, 10);
-  const start = new Date(today.getTime() - (days - 1) * 86_400_000);
-  return { dateFrom: start.toISOString().slice(0, 10), dateTo };
+  const dates = lastDays(days);
+  return { dateFrom: dates[0], dateTo: dates[dates.length - 1] };
 }
 
 async function BmiProgressContent({
   period,
+  dateFrom,
+  dateTo,
   nowIso,
 }: {
-  period: ReportPeriod;
+  period: ReportPeriod | "custom";
+  dateFrom: string;
+  dateTo: string;
   nowIso: string;
 }) {
-  const { dateFrom, dateTo } = periodToDateRange(period);
   const [bmiData, weightHistory] = await Promise.all([
     getUserBmiData(),
     getAggregatedMetrics("weight_kg", "daily", dateFrom, dateTo),
@@ -60,6 +58,8 @@ async function BmiProgressContent({
       bmiData={bmiData}
       weightHistory={weightHistory}
       period={period}
+      dateFrom={dateFrom}
+      dateTo={dateTo}
       nowIso={nowIso}
     />
   );
@@ -67,7 +67,12 @@ async function BmiProgressContent({
 
 export default async function ProgressPage({ searchParams }: BmiProgressPageProps) {
   const params = await searchParams;
-  const period = parsePeriod(params.period);
+  const custom =
+    params.period === "custom" && params.from && params.to && isDayRange(params.from, params.to)
+      ? { dateFrom: params.from, dateTo: params.to }
+      : null;
+  const period = custom ? "custom" : parsePeriod(params.period);
+  const { dateFrom, dateTo } = custom ?? periodToDateRange(parsePeriod(params.period));
   // Compute "now" once on the server so `TodayInsightCard.interpretBmiSeries`
   // returns the same result during SSR and the first client render — avoids
   // hydration-time `data-insight-kind` mismatches when the visit straddles UTC
@@ -75,8 +80,8 @@ export default async function ProgressPage({ searchParams }: BmiProgressPageProp
   const nowIso = new Date().toISOString();
 
   return (
-    <Suspense key={period} fallback={<Skeleton />}>
-      <BmiProgressContent period={period} nowIso={nowIso} />
+    <Suspense key={`${dateFrom}_${dateTo}`} fallback={<Skeleton />}>
+      <BmiProgressContent period={period} dateFrom={dateFrom} dateTo={dateTo} nowIso={nowIso} />
     </Suspense>
   );
 }

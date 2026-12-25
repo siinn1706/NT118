@@ -138,9 +138,9 @@ export function AddReminderDialog({
           return;
         }
       }
-      toast.error("Không thể tạo nhắc nhở");
+      toast.error(t("createFailed"));
     } catch {
-      toast.error("Không thể tạo nhắc nhở");
+      toast.error(t("createFailed"));
     } finally {
       setSaving(false);
     }

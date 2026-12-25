@@ -27,11 +27,21 @@ from app.models.core import (
     Reminder,
     ReminderOccurrence,
     ReminderOccurrenceStatusEnum,
+    ReminderTypeEnum,
 )
+from app.services.notification_text import recipient_locale_sync, reminder_body
+from app.services.notifications import wants_category_sync
 from app.services.reminder_recurrence import compute_next_n
 from app.tasks import celery_app
 
 logger = logging.getLogger(__name__)
+
+# The switch in the notification settings that covers each type of reminder.
+_REMINDER_CATEGORY = {
+    ReminderTypeEnum.MEDICINE: "med",
+    ReminderTypeEnum.APPOINTMENT: "appt",
+    ReminderTypeEnum.EXERCISE: "activity",
+}
 
 
 @celery_app.task(name="app.tasks.reminders.materialize_reminders_horizon")
@@ -158,10 +168,14 @@ def fire_due_occurrences() -> dict:
             if reminder is None:
                 record_reminder_fire("skipped")
                 continue
+            category = _REMINDER_CATEGORY.get(reminder.type)
+            if category and not wants_category_sync(db, reminder.user_id, category):
+                record_reminder_fire("skipped")
+                continue
             notif = Notification(
                 user_id=reminder.user_id,
                 title=reminder.title,
-                body=_fire_body(reminder),
+                body=reminder.note or reminder_body(reminder.title, recipient_locale_sync(db, reminder.user_id)),
                 kind=NotificationKindEnum.REMINDER.value,
                 reference_id=occ.id,
                 link=f"/dashboard/reminders?occurrence={occ.id}",
@@ -172,11 +186,6 @@ def fire_due_occurrences() -> dict:
             fired_count += 1
             record_reminder_fire("fired")
     return {"fired": fired_count}
-
-
-def _fire_body(reminder: Reminder) -> str:
-    """Notification body — short, locale-neutral; FE can localize via `kind`."""
-    return reminder.note or f"Time for: {reminder.title}"
 
 
 # B7 review P2-4 — beat schedule is registered once in `app/tasks/__init__.py`

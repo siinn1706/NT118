@@ -7,7 +7,7 @@ import { useTranslations } from "next-intl";
 import { AlertTriangle, RotateCcw, Save } from "lucide-react";
 import { useAccentColor } from "@/components/providers/accent-color-provider";
 import { AccentPreviewCard } from "./accent-preview-card";
-import { getContrastRatio } from "@/lib/accent-utils";
+import { hasLowAccentContrast } from "@/lib/accent-utils";
 import { cn } from "@/lib/utils";
 
 // The original shipped default (light-mode base hue).
@@ -51,11 +51,7 @@ export function AccentColorSetting() {
   const isDirty = (pendingColor !== null || forceHex !== null)
     && displayHex.toUpperCase() !== savedHex;
 
-  // Contrast check against typical light (#FFFFFF) and dark (#0B0F14) backgrounds.
-  // Warn if the chosen accent would be hard to read in either context.
-  const contrastOnLight = getContrastRatio(displayHex, "#FFFFFF");
-  const contrastOnDark  = getContrastRatio(displayHex, "#0B0F14");
-  const hasLowContrast  = contrastOnLight < 4.5 || contrastOnDark < 4.5;
+  const hasLowContrast = hasLowAccentContrast(displayHex);
 
   /** One-click reset clears DB + localStorage when user has a custom saved accent or non-default UI state. */
   const canReset =

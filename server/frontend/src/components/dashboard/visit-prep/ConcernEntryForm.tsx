@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import { Trash2 } from "lucide-react";
 import type { ConcernCategory, DurationUnit, SymptomEntry } from "@/types/api";
 import { cn } from "@/lib/utils";
+import { deviceToday } from "@/lib/local-day";
 
 const CATEGORIES: ConcernCategory[] = [
   "pain",
@@ -20,7 +21,7 @@ const CATEGORIES: ConcernCategory[] = [
 
 const DURATION_UNITS: DurationUnit[] = ["hours", "days", "weeks", "months"];
 const subscribeToTodaySnapshot = () => () => {};
-const getTodaySnapshot = () => new Date().toISOString().slice(0, 10);
+const getTodaySnapshot = deviceToday;
 const getServerTodaySnapshot = () => undefined;
 
 export type ConcernDraft = Pick<

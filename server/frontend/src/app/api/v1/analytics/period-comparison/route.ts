@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getBffAuthContext } from "@/lib/bff-auth-context";
 
 import { CORE_API_URL } from "@/lib/env";
+import { lastDays } from "@/lib/local-day";
 
 export async function GET(req: NextRequest) {
   const ctx = await getBffAuthContext(req);
@@ -28,11 +29,11 @@ export async function GET(req: NextRequest) {
   } catch { /* fall through */ }
 
   // Fallback: calculate both periods from raw metrics
-  const now = new Date();
-  const currentTo = now.toISOString().slice(0, 10);
-  const currentFrom = new Date(now.getTime() - (days - 1) * 86400000).toISOString().slice(0, 10);
-  const prevTo = new Date(now.getTime() - days * 86400000).toISOString().slice(0, 10);
-  const prevFrom = new Date(now.getTime() - (2 * days - 1) * 86400000).toISOString().slice(0, 10);
+  const dates = lastDays(2 * days);
+  const prevFrom = dates[0];
+  const prevTo = dates[days - 1];
+  const currentFrom = dates[days];
+  const currentTo = dates[dates.length - 1];
 
   const token = ctx.token;
   async function fetchPeriod(from: string, to: string) {

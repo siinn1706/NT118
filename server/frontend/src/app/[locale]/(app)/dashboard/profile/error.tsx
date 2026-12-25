@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect } from "react";
+import { startTransition, useEffect } from "react";
+import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { PageHeader } from "@/components/shared/page";
 import { StateView } from "@/components/shared/state";
@@ -14,10 +15,18 @@ export default function ProfileError({ error, reset }: ProfileErrorProps) {
   const t = useTranslations("dashboard.profile");
   const tCommon = useTranslations("common");
   const tState = useTranslations("state.errors");
+  const router = useRouter();
 
   useEffect(() => {
     console.error("[ProfilePage] load error:", error);
   }, [error]);
+
+  // `reset` alone draws the failed answer again; the page has to be asked for anew.
+  const handleRetry = () =>
+    startTransition(() => {
+      router.refresh();
+      reset();
+    });
 
   return (
     <div className="max-w-[900px] mx-auto space-y-5">
@@ -32,7 +41,7 @@ export default function ProfileError({ error, reset }: ProfileErrorProps) {
             tState("description")
           )
         }
-        primaryAction={{ label: tCommon("tryAgain"), onClick: reset }}
+        primaryAction={{ label: tCommon("tryAgain"), onClick: handleRetry }}
         density="section"
       />
     </div>

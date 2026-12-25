@@ -27,6 +27,7 @@ import {
 } from "@/lib/dashboard-data";
 import type { ReportPeriod } from "@/types/api";
 import { TrendSummaryWidget } from "@/components/dashboard/widgets/TrendSummaryWidget";
+import { hourOf } from "@/lib/local-day";
 import { UpgradeBannerWidget } from "@/components/dashboard/widgets/UpgradeBannerWidget";
 
 // Skeleton loading state for chart-heavy widget
@@ -59,7 +60,7 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
   const alerts = summary.status === "success" ? summary.data?.alerts ?? [] : [];
 
   // Detect time of day for greeting
-  const hour = new Date().getHours();
+  const hour = hourOf(new Date());
   const greetingKey =
     hour < 12 ? "greeting" : hour < 18 ? "greetingAfternoon" : "greetingEvening";
   const userName =

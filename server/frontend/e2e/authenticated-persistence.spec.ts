@@ -23,11 +23,16 @@ function futureAppointmentIso(): string {
   return new Date(`${localDateInTz(future)}T10:30:00+07:00`).toISOString();
 }
 
+/** `page.request` sends no Origin, which the BFF rejects on writes; a browser always sends one. */
+function sameOrigin(page: Page): Record<string, string> {
+  return { Origin: new URL(page.url()).origin };
+}
+
 async function login(page: Page) {
   if (!email || !password) throw new Error("Missing E2E credentials");
   await page.goto("/en/login");
   await page.getByLabel(/email|username/i).fill(email);
-  await page.getByLabel(/password/i).fill(password);
+  await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: /sign in|log in/i }).click();
   await page.waitForURL(/\/en\/(dashboard|onboarding)/, { timeout: 20_000 });
   await page.goto("/en/dashboard");
@@ -66,7 +71,7 @@ test.describe("authenticated persistence regressions", () => {
   test("meal create is visible after diary reload", async ({ page }) => {
     const marker = `E2E meal ${Date.now()}`;
     const res = await page.request.post("/api/v1/meals", {
-      headers: { "Idempotency-Key": `meal-${crypto.randomUUID()}` },
+      headers: { ...sameOrigin(page), "Idempotency-Key": `meal-${crypto.randomUUID()}` },
       data: {
         name: marker,
         logged_at: localNoonIso(),
@@ -85,6 +90,7 @@ test.describe("authenticated persistence regressions", () => {
   test("appointment create is visible immediately and after reload", async ({ page }) => {
     const marker = `Dr E2E ${Date.now()}`;
     const res = await page.request.post("/api/v1/appointments", {
+      headers: sameOrigin(page),
       data: {
         appointment_date: futureAppointmentIso(),
         doctor_name: marker,
@@ -104,6 +110,7 @@ test.describe("authenticated persistence regressions", () => {
   test("medication create returns success and is visible after reload", async ({ page }) => {
     const marker = `E2E medication ${Date.now()}`;
     const res = await page.request.post("/api/v1/medications", {
+      headers: sameOrigin(page),
       data: {
         name: marker,
         dose_times: ["08:00"],
@@ -115,14 +122,15 @@ test.describe("authenticated persistence regressions", () => {
     expect(res.status()).toBe(201);
 
     await page.goto("/en/dashboard/medications");
-    await expect(page.getByText(marker)).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText(marker).first()).toBeVisible({ timeout: 20_000 });
     await page.reload();
-    await expect(page.getByText(marker)).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText(marker).first()).toBeVisible({ timeout: 20_000 });
   });
 
   test("daily reminder remains in Today after reload", async ({ page }) => {
     const marker = `E2E reminder ${Date.now()}`;
     const res = await page.request.post("/api/v1/reminders", {
+      headers: sameOrigin(page),
       data: {
         type: "medicine",
         title: marker,

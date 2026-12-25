@@ -26,6 +26,12 @@ def test_text_logging_injects_request_id_for_propagated_records(capsys, caplog):
         root.removeHandler(handler)
     root.filters.clear()
     logging_setup._CONFIGURED = False
+    # Alembic's logging config, loaded by other tests, disables this logger and raises its level.
+    engine_logger = logging.getLogger("sqlalchemy.engine.Engine")
+    original_engine_state = (engine_logger.disabled, engine_logger.level, engine_logger.propagate)
+    engine_logger.disabled = False
+    engine_logger.setLevel(logging.INFO)
+    engine_logger.propagate = True
 
     class _Settings:
         log_format = "text"
@@ -33,7 +39,7 @@ def test_text_logging_injects_request_id_for_propagated_records(capsys, caplog):
 
     try:
         logging_setup.configure_logging(_Settings())
-        logging.getLogger("sqlalchemy.engine.Engine").info("select pg_catalog.version()")
+        engine_logger.info("select pg_catalog.version()")
         captured = capsys.readouterr()
     finally:
         for handler in list(root.handlers):
@@ -44,6 +50,8 @@ def test_text_logging_injects_request_id_for_propagated_records(capsys, caplog):
         for handler in original_handlers:
             root.addHandler(handler)
         root.setLevel(original_level)
+        engine_logger.disabled, engine_level, engine_logger.propagate = original_engine_state
+        engine_logger.setLevel(engine_level)
         logging_setup._CONFIGURED = original_configured
 
     assert "Logging error" not in captured.err

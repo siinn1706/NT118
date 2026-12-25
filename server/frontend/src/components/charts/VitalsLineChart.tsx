@@ -96,9 +96,11 @@ export function VitalsLineChart({
     legend: {
       bottom: 0,
       left: "center",
-      itemWidth: 14,
-      itemHeight: 8,
-      textStyle: { color: "var(--color-muted-foreground)", fontSize: 11 },
+      padding: 0,
+      itemGap: 7,
+      itemWidth: 12,
+      itemHeight: 7,
+      textStyle: { color: "var(--color-muted-foreground)", fontSize: 10 },
     },
     grid: { top: 8, left: 12, right: 12, bottom: 40, containLabel: true },
     xAxis: {

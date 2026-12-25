@@ -10,17 +10,14 @@
  * less on the FE side too means a logged-in owner viewing their own card
  * URL sees exactly what a responder sees.
  */
-import { headers } from "next/headers";
-
 import { visitorIpHeaders } from "@/lib/client-ip";
 import { fetchWithTimeout } from "@/lib/bff-fetch-utils";
 import { CORE_API_URL } from "@/lib/env";
+import { serverGet } from "@/lib/server-get";
 import type {
   EmergencyProfileOwnerView,
   PublicEmergencyCard,
 } from "@/lib/emergency-card-types";
-
-const APP_URL = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
 
 const EMPTY_OWNER_VIEW: EmergencyProfileOwnerView = {
   is_published: false,
@@ -55,23 +52,11 @@ const EMPTY_OWNER_VIEW: EmergencyProfileOwnerView = {
   max_active_tokens: 5,
 };
 
-export async function getEmergencyOwnerView(): Promise<{
-  view: EmergencyProfileOwnerView;
-  ok: boolean;
-}> {
-  try {
-    const reqHeaders = await headers();
-    const res = await fetch(`${APP_URL}/api/v1/users/me/emergency-profile`, {
-      cache: "no-store",
-      headers: { cookie: reqHeaders.get("cookie") ?? "" },
-    });
-    if (!res.ok) return { view: EMPTY_OWNER_VIEW, ok: false };
-    const json = await res.json().catch(() => null);
-    const view = (json?.data as EmergencyProfileOwnerView | undefined) ?? null;
-    return view ? { view, ok: true } : { view: EMPTY_OWNER_VIEW, ok: false };
-  } catch {
-    return { view: EMPTY_OWNER_VIEW, ok: false };
-  }
+export async function getEmergencyOwnerView(): Promise<EmergencyProfileOwnerView> {
+  const json = await serverGet<{ data?: EmergencyProfileOwnerView }>(
+    "/api/v1/users/me/emergency-profile"
+  );
+  return json?.data ?? EMPTY_OWNER_VIEW;
 }
 
 export type PublicCardResult =

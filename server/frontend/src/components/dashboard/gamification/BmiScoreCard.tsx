@@ -2,7 +2,8 @@
 
 import { cn } from "@/lib/utils";
 import type { UserBmiData } from "@/data/gamification";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
+import { formatNumber } from "@/lib/format-utils";
 
 interface BmiScoreCardProps {
   bmi: UserBmiData;
@@ -21,6 +22,9 @@ const BMI_STATUS_CONFIG = {
 
 export function BmiScoreCard({ bmi }: BmiScoreCardProps) {
   const t = useTranslations("dashboard.progress");
+  const locale = useLocale();
+  const oneDecimal = (value: number) =>
+    formatNumber(value, locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   const config = BMI_STATUS_CONFIG[bmi.status];
   const hasBmi = bmi.bmi != null;
   const bmiValue = bmi.bmi ?? 0;
@@ -62,10 +66,10 @@ export function BmiScoreCard({ bmi }: BmiScoreCardProps) {
       <div className="flex items-end gap-4">
         <div>
           <p className="text-4xl font-bold text-foreground">
-            {hasBmi ? bmiValue.toFixed(1) : "--"}
+            {hasBmi ? oneDecimal(bmiValue) : "--"}
           </p>
           <p className="text-[11px] text-muted-foreground mt-0.5">
-            {bmi.heightCm ?? "--"}cm / {bmi.weightKg ?? "--"}kg
+            {bmi.heightCm ?? "--"} cm / {bmi.weightKg != null ? oneDecimal(bmi.weightKg) : "--"} kg
           </p>
         </div>
         <div className="pb-1">
@@ -109,18 +113,18 @@ export function BmiScoreCard({ bmi }: BmiScoreCardProps) {
           <p className="text-xs text-muted-foreground">
             {t("targetLabel")}{" "}
             <span className="text-foreground font-medium">
-              BMI {bmi.targetBmi.toFixed(1)}: {targetWeight.toFixed(1)}kg
+              BMI {oneDecimal(bmi.targetBmi)}: {oneDecimal(targetWeight)}kg
             </span>
             {weightDiff > 0 && (
               <span className="text-warning">
                 {" "}
-                ({t("needToLose")} {weightDiff.toFixed(1)}kg)
+                ({t("needToLose")} {oneDecimal(weightDiff)}kg)
               </span>
             )}
             {weightDiff < 0 && (
               <span className="text-info">
                 {" "}
-                ({t("needToGain")} {Math.abs(weightDiff).toFixed(1)}kg)
+                ({t("needToGain")} {oneDecimal(Math.abs(weightDiff))}kg)
               </span>
             )}
           </p>

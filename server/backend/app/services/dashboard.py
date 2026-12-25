@@ -25,6 +25,9 @@ from app.schemas.dashboard import (
     NutritionSuggestionDTO,
     VitalPointDTO,
 )
+from app.services.daily_steps import steps_by_day
+from app.services.local_day import day_start, local_date
+from app.services.reminder_recurrence import DEFAULT_TZID
 
 _LOGGER = logging.getLogger(__name__)
 _EXERCISE_CACHE_TTL = 3600  # 1 hour
@@ -49,7 +52,7 @@ def _resolve_tz(tzid: str | None) -> datetime.tzinfo:
 
 
 def _today_window(tzid: str | None = None) -> tuple[datetime.datetime, datetime.datetime]:
-    tz = _resolve_tz(tzid)
+    tz = _resolve_tz(tzid or DEFAULT_TZID)
     now_local = _utc_now().astimezone(tz)
     start_local = datetime.datetime.combine(now_local.date(), datetime.time.min, tzinfo=tz)
     end_local = start_local + datetime.timedelta(days=1)
@@ -86,6 +89,8 @@ async def _latest_metrics(
     # `is_deleted=false` hides Health Connect tombstones (HC reported a
     # deletion via getChanges → service flips the row). Without this the
     # KPI tiles + alerts keep using values the user already removed.
+    # One row per type: a cap on the row count let a day of frequent heart rate
+    # samples push the last weight or blood pressure out of the result.
     rows = (
         await db.execute(
             select(HealthMetric)
@@ -93,11 +98,33 @@ async def _latest_metrics(
                 HealthMetric.user_id == user_id,
                 HealthMetric.is_deleted.is_(False),
             )
-            .order_by(HealthMetric.recorded_at.desc())
-            .limit(500)
+            .distinct(HealthMetric.metric_type)
+            .order_by(HealthMetric.metric_type, HealthMetric.recorded_at.desc())
         )
     ).scalars().all()
     return list(rows)
+
+
+async def _today_steps(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    *,
+    tzid: str | None = None,
+) -> float | None:
+    """Steps walked today so far, or None when nothing has been counted yet."""
+    start, end = _today_window(tzid)
+    rows = (
+        await db.execute(
+            select(HealthMetric).where(
+                HealthMetric.user_id == user_id,
+                HealthMetric.metric_type == MetricTypeEnum.STEPS,
+                HealthMetric.is_deleted.is_(False),
+                HealthMetric.recorded_at >= start,
+                HealthMetric.recorded_at < end,
+            )
+        )
+    ).scalars().all()
+    return max(steps_by_day(rows, tzid).values(), default=None)
 
 
 async def _today_meals(
@@ -166,7 +193,7 @@ async def get_dashboard_summary(
     water_ml = await _today_hydration_ml(db, user.id, tzid=tzid)
 
     heart_rate = _latest_metric_value(metrics, MetricTypeEnum.HEART_RATE)
-    steps = _latest_metric_value(metrics, MetricTypeEnum.STEPS)
+    steps = await _today_steps(db, user.id, tzid=tzid)
     sleep_minutes = _latest_metric_value(metrics, MetricTypeEnum.SLEEP_MINUTES)
     systolic = _latest_metric_value(metrics, MetricTypeEnum.BLOOD_PRESSURE_SYSTOLIC)
     diastolic = _latest_metric_value(metrics, MetricTypeEnum.BLOOD_PRESSURE_DIASTOLIC)
@@ -278,8 +305,8 @@ async def get_vitals_timeseries(
     if days < 1:
         return []
 
-    now = _utc_now()
-    start = now - datetime.timedelta(days=days - 1)
+    first_day = local_date(_utc_now()) - datetime.timedelta(days=days - 1)
+    start = day_start(first_day)
     metric_types = (
         MetricTypeEnum.HEART_RATE,
         MetricTypeEnum.BLOOD_PRESSURE_SYSTOLIC,
@@ -303,7 +330,7 @@ async def get_vitals_timeseries(
 
     by_date: dict[str, VitalPointDTO] = {}
     for row in rows:
-        key = row.recorded_at.date().isoformat()
+        key = local_date(row.recorded_at).isoformat()
         if key not in by_date:
             by_date[key] = VitalPointDTO(date=key)
         point = by_date[key]
@@ -316,7 +343,7 @@ async def get_vitals_timeseries(
 
     result: list[VitalPointDTO] = []
     for i in range(days):
-        date_str = (start.date() + datetime.timedelta(days=i)).isoformat()
+        date_str = (first_day + datetime.timedelta(days=i)).isoformat()
         result.append(by_date.get(date_str, VitalPointDTO(date=date_str)))
     return result
 
@@ -330,8 +357,8 @@ async def get_extended_vitals_timeseries(
     if days < 1:
         return []
 
-    now = _utc_now()
-    start = now - datetime.timedelta(days=days - 1)
+    first_day = local_date(_utc_now()) - datetime.timedelta(days=days - 1)
+    start = day_start(first_day)
     metric_types = (
         MetricTypeEnum.HEART_RATE,
         MetricTypeEnum.BLOOD_PRESSURE_SYSTOLIC,
@@ -358,7 +385,7 @@ async def get_extended_vitals_timeseries(
 
     by_date: dict[str, ExtendedVitalPointDTO] = {}
     for row in rows:
-        key = row.recorded_at.date().isoformat()
+        key = local_date(row.recorded_at).isoformat()
         if key not in by_date:
             by_date[key] = ExtendedVitalPointDTO(date=key)
         point = by_date[key]
@@ -369,16 +396,16 @@ async def get_extended_vitals_timeseries(
             point.systolic = v
         elif row.metric_type == MetricTypeEnum.BLOOD_PRESSURE_DIASTOLIC:
             point.diastolic = v
-        elif row.metric_type == MetricTypeEnum.STEPS:
-            point.steps = v
         elif row.metric_type == MetricTypeEnum.SLEEP_MINUTES:
             point.sleep_minutes = v
         elif row.metric_type == MetricTypeEnum.WEIGHT_KG:
             point.weight_kg = v
+    for day, steps in steps_by_day(rows).items():
+        by_date[day.isoformat()].steps = steps
 
     result: list[ExtendedVitalPointDTO] = []
     for i in range(days):
-        date_str = (start.date() + datetime.timedelta(days=i)).isoformat()
+        date_str = (first_day + datetime.timedelta(days=i)).isoformat()
         result.append(by_date.get(date_str, ExtendedVitalPointDTO(date=date_str)))
     return result
 
@@ -559,16 +586,15 @@ async def _rule_based_exercise_suggestions(
     user_id: uuid.UUID,
 ) -> list[ExerciseSuggestionDTO]:
     """Original rule-based exercise suggestions — used as AI fallback."""
-    import datetime as _dt
     metrics = await _latest_metrics(db, user_id)
     meals = await _today_meals(db, user_id)
 
-    steps           = _latest_metric_value(metrics, MetricTypeEnum.STEPS)
+    steps           = await _today_steps(db, user_id)
     sleep_minutes   = _latest_metric_value(metrics, MetricTypeEnum.SLEEP_MINUTES)
     heart_rate      = _latest_metric_value(metrics, MetricTypeEnum.HEART_RATE)
     systolic        = _latest_metric_value(metrics, MetricTypeEnum.BLOOD_PRESSURE_SYSTOLIC)
     calories_intake = _sum_nutrition_value(meals, "calories")
-    weekday         = _dt.datetime.now().weekday()
+    weekday         = local_date(_utc_now()).weekday()
 
     suggestions: list[ExerciseSuggestionDTO] = []
 

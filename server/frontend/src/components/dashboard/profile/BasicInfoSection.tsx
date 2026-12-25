@@ -2,7 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 import { useFormContext } from "react-hook-form";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { User } from "lucide-react";
 
 import {
@@ -22,6 +22,8 @@ import {
 } from "@/components/ui/select";
 import { ProfileSection } from "./ProfileSection";
 import type { ProfileFormValues } from "@/lib/validators/profile-schema";
+import { formatDay } from "@/lib/format-utils";
+import { deviceToday } from "@/lib/local-day";
 
 interface BasicInfoSectionProps {
   isEditing: boolean;
@@ -29,7 +31,7 @@ interface BasicInfoSectionProps {
 
 const BLOOD_TYPES = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"];
 const subscribeToTodaySnapshot = () => () => {};
-const getTodaySnapshot = () => new Date().toISOString().split("T")[0];
+const getTodaySnapshot = deviceToday;
 const getServerTodaySnapshot = () => undefined;
 
 function ReadOnlyRow({ label, value }: { label: string; value: string | null }) {
@@ -45,6 +47,8 @@ function ReadOnlyRow({ label, value }: { label: string; value: string | null }) 
 
 export function BasicInfoSection({ isEditing }: BasicInfoSectionProps) {
   const t = useTranslations("dashboard.profile");
+  const tAuth = useTranslations("auth");
+  const locale = useLocale();
   const form = useFormContext<ProfileFormValues>();
   const todayIso = useSyncExternalStore(
     subscribeToTodaySnapshot,
@@ -63,7 +67,10 @@ export function BasicInfoSection({ isEditing }: BasicInfoSectionProps) {
       <ProfileSection icon={User} title={t("sections.basicInfo")}>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <ReadOnlyRow label={t("fields.fullName")} value={values.full_name} />
-          <ReadOnlyRow label={t("fields.dateOfBirth")} value={values.date_of_birth ?? null} />
+          <ReadOnlyRow
+            label={t("fields.dateOfBirth")}
+            value={values.date_of_birth ? formatDay(values.date_of_birth, locale) : null}
+          />
           <ReadOnlyRow label={t("fields.gender")} value={genderLabel} />
           <ReadOnlyRow label={t("fields.bloodType")} value={values.blood_type ?? null} />
         </div>
@@ -82,7 +89,7 @@ export function BasicInfoSection({ isEditing }: BasicInfoSectionProps) {
             <FormItem>
               <FormLabel>{t("fields.fullName")}</FormLabel>
               <FormControl>
-                <Input placeholder="Nguyễn Văn A" {...field} />
+                <Input placeholder={tAuth("fullNamePlaceholder")} {...field} />
               </FormControl>
               <FormMessage />
             </FormItem>

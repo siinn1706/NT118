@@ -1,3 +1,5 @@
+import { dayOf } from "@/lib/local-day";
+
 /**
  * interpretBmiSeries — pure function that turns a BMI time series + a goal
  * into one calm, unambiguous insight to surface in TodayInsightCard.
@@ -77,7 +79,7 @@ export function interpretBmiSeries(
   const sorted = series.toSorted((a, b) => a.date.localeCompare(b.date));
   const last = sorted[sorted.length - 1] ?? null;
   const lastReadingAt = last?.date ?? null;
-  const nowIso = new Date(now).toISOString().slice(0, 10);
+  const nowIso = dayOf(now);
 
   // First-week welcome — beats the "stale" path because new accounts haven't
   // had a chance to log anything yet.

@@ -28,7 +28,7 @@ vi.mock("@/lib/request-id", () => ({
   REQUEST_ID_HEADER: "X-Request-ID",
 }));
 
-global.fetch = fetchMock as any;
+global.fetch = fetchMock as unknown as typeof fetch;
 
 function cookieStore(accessToken: string | null = null) {
   return {

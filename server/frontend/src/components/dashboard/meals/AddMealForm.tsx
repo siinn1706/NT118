@@ -143,6 +143,7 @@ export function AddMealForm() {
   const t = useTranslations("dashboard.meals");
   const ta = useTranslations("addMeal");
   const tc = useTranslations("camera");
+  const tv = useTranslations("validation");
   const offlineQueue = useOfflineQueue();
   const { status: connectionStatus } = useConnection();
 
@@ -413,7 +414,7 @@ export function AddMealForm() {
                         autoFocus
                       />
                       {errors.name && (
-                        <p className="text-xs text-destructive">{errors.name.message}</p>
+                        <p className="text-xs text-destructive">{tv(errors.name.message as Parameters<typeof tv>[0])}</p>
                       )}
                     </div>
 
@@ -462,7 +463,7 @@ export function AddMealForm() {
                         />
                         {errors.logged_at && (
                           <p className="text-xs text-destructive">
-                            {errors.logged_at.message}
+                            {tv(errors.logged_at.message as Parameters<typeof tv>[0])}
                           </p>
                         )}
                       </div>
@@ -479,8 +480,8 @@ export function AddMealForm() {
               >
                 <SectionCard
                   icon={<Sparkles className="size-4" />}
-                  title={ta("sectionGeneral")}
-                  description={ta("dishNameSubtitle")}
+                  title={t("ingredients")}
+                  description={ta("ingredientsSubtitle")}
                 >
                   <IngredientListEditor />
                 </SectionCard>
@@ -505,7 +506,7 @@ export function AddMealForm() {
                   />
                   {errors.notes && (
                     <p className="text-xs text-destructive mt-1">
-                      {errors.notes.message}
+                      {tv(errors.notes.message as Parameters<typeof tv>[0])}
                     </p>
                   )}
                 </SectionCard>

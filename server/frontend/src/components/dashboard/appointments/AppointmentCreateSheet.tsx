@@ -20,12 +20,13 @@ import {
 } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import type { Appointment } from "@/types/api";
+import { deviceToday } from "@/lib/local-day";
 
 const STEP_KEYS = ["who", "when", "purpose", "review"] as const;
 type StepKey = (typeof STEP_KEYS)[number];
 
 const subscribeToTodaySnapshot = () => () => {};
-const getTodaySnapshot = () => new Date().toISOString().slice(0, 10);
+const getTodaySnapshot = deviceToday;
 const getServerTodaySnapshot = () => undefined;
 
 interface AppointmentCreateSheetProps {

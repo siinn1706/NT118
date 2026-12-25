@@ -24,7 +24,6 @@ export function ReportHubWrapper({
 }: ReportHubWrapperProps) {
   const [shareOpen, setShareOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
-  const [, setSettingsOpen] = useState(false);
 
   return (
     <>
@@ -32,7 +31,6 @@ export function ReportHubWrapper({
       <AutoShareBanner
         report={report}
         onOpenShareDialog={() => setShareOpen(true)}
-        onOpenSettings={() => setSettingsOpen(true)}
       />
 
       {/* Quick action buttons */}

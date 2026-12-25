@@ -4,7 +4,7 @@ import { createContext, use, useCallback, useEffect, useMemo, useState } from "r
 import { usePathname, useRouter } from "@/navigation";
 import { useSearchParams } from "next/navigation";
 import { ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { OnboardingStep1 } from "@/components/onboarding/OnboardingStep1";
 import { OnboardingStep2 } from "@/components/onboarding/OnboardingStep2";
@@ -18,6 +18,7 @@ import { InlineNotice } from "@/components/shared/state";
 import { useNotification } from "@/hooks/use-notification";
 import { useOnboardingDraft } from "@/hooks/useOnboardingDraft";
 import { track } from "@/lib/analytics";
+import { getLocaleTag } from "@/lib/format-utils";
 
 interface OnboardingData {
   fullName?: string;
@@ -125,9 +126,9 @@ function clampStep(value: number): number {
   return Math.min(Math.max(value, FIRST_STEP), LAST_STEP);
 }
 
-function formatRelativeTime(d: Date | null): string {
+function formatSavedAt(d: Date | null, locale: string): string {
   if (!d) return "";
-  return d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  return d.toLocaleTimeString(getLocaleTag(locale), { hour: "2-digit", minute: "2-digit" });
 }
 
 export default function OnboardingPageClient() {
@@ -136,6 +137,7 @@ export default function OnboardingPageClient() {
   const searchParams = useSearchParams();
   const { handleApiError, success, handleError } = useNotification();
   const t = useTranslations("onboarding");
+  const locale = useLocale();
 
   const draft = useOnboardingDraft<OnboardingData>(INITIAL_DATA);
 
@@ -388,12 +390,12 @@ export default function OnboardingPageClient() {
     if (draft.status === "saved" && draft.lastSavedAt) {
       return (
         <span className="text-xs text-muted-foreground" aria-live="polite">
-          {t("draft.savedAt", { time: formatRelativeTime(draft.lastSavedAt) })}
+          {t("draft.savedAt", { time: formatSavedAt(draft.lastSavedAt, locale) })}
         </span>
       );
     }
     return null;
-  }, [draft.hydrated, draft.lastSavedAt, draft.status, t]);
+  }, [draft.hydrated, draft.lastSavedAt, draft.status, locale, t]);
   const onboardingContextValue = useMemo(
     () => ({
       data: draft.data,

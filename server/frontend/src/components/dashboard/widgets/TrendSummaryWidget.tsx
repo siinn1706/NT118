@@ -2,28 +2,23 @@
 
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { TrendingUp, TrendingDown, Minus, BarChart3 } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Link } from "@/navigation";
 import { TimeRangeSelector } from "@/components/charts/TimeRangeSelector";
+import { formatMeasure, formatNumber } from "@/lib/format-utils";
 import { fetchTrendAnalysisBatch } from "@/lib/reports-trends-client";
 import { cn } from "@/lib/utils";
 import type { ReportPeriod, TrendAnalysis } from "@/types/api";
 
-interface MetricDef { key: string; color: string; scale?: number }
+interface MetricDef { key: string; color: string }
 
 const METRICS: MetricDef[] = [
   { key: "heart_rate", color: "#ef4444" },
   { key: "steps",      color: "#3b82f6" },
-  { key: "sleep",      color: "#8b5cf6", scale: 1 / 60 },
+  { key: "sleep",      color: "#8b5cf6" },
   { key: "calories",   color: "#f97316" },
   { key: "weight",     color: "#f59e0b" },
 ];
-
-const TREND_ICON = {
-  improving: TrendingUp,
-  declining: TrendingDown,
-  stable:    Minus,
-};
 
 // ── Mini sparkline SVG ─────────────────────────────────────────────────────────
 function Sparkline({ points, color }: { points: number[]; color: string }) {
@@ -66,6 +61,7 @@ interface Props { initialPeriod?: ReportPeriod }
 
 export function TrendSummaryWidget({ initialPeriod = "7d" }: Props) {
   const t      = useTranslations("dashboard.trends");
+  const locale = useLocale();
   const [period,    setPeriod]    = useState<ReportPeriod>(initialPeriod);
   const [trends,    setTrends]    = useState<Record<string, TrendAnalysis>>({});
   const [isPending, startTransition] = useTransition();
@@ -84,11 +80,6 @@ export function TrendSummaryWidget({ initialPeriod = "7d" }: Props) {
 
   useEffect(() => { loadTrends(period); }, [loadTrends, period]);
 
-  const handlePeriodChange = (p: ReportPeriod | "custom") => {
-    if (p === "custom") return;
-    setPeriod(p);
-  };
-
   return (
     <div className="rounded-xl border border-border bg-card overflow-hidden">
 
@@ -104,7 +95,7 @@ export function TrendSummaryWidget({ initialPeriod = "7d" }: Props) {
           </div>
         </div>
         <div className="min-w-0">
-          <TimeRangeSelector value={period} onChange={handlePeriodChange} />
+          <TimeRangeSelector value={period} onChange={setPeriod} />
         </div>
       </div>
 
@@ -142,23 +133,19 @@ export function TrendSummaryWidget({ initialPeriod = "7d" }: Props) {
                 </div>
               );
 
-              const Icon   = TREND_ICON[data.trend] ?? Minus;
+              // The arrow follows the number, the colour says whether that is good.
+              const Icon   = data.change_percent > 0 ? TrendingUp : data.change_percent < 0 ? TrendingDown : Minus;
               const sign   = data.change_percent > 0 ? "+" : "";
-              const lastPt = data.data_points.at(-1);
-              const rawVal = lastPt?.value ?? null;
+              // Days without a reading arrive as 0; the card shows the latest real reading.
+              const sparkPts = data.data_points.map((p) => p.value).filter((value) => value > 0);
+              const latest = sparkPts.at(-1);
 
-              // Apply optional scale (sleep: minutes → hours)
-              const dispVal = rawVal != null
-                ? m.scale != null
-                  ? (rawVal * m.scale).toFixed(1)
-                  : rawVal >= 1000
-                    ? (rawVal / 1000).toFixed(1) + "k"
-                    : rawVal.toLocaleString()
-                : "--";
-
-              // Sparkline data points (scaled)
-              const sparkPts = data.data_points
-                .map((p) => m.scale != null ? p.value * m.scale : p.value);
+              const oneDecimal = { maximumFractionDigits: 1 };
+              const dispVal = latest === undefined
+                ? "--"
+                : latest >= 1000
+                  ? `${formatNumber(latest / 1000, locale, oneDecimal)}k`
+                  : formatMeasure(latest, data.unit, locale);
 
               const trendColor =
                 data.trend === "improving" ? "text-emerald-500"
@@ -187,7 +174,7 @@ export function TrendSummaryWidget({ initialPeriod = "7d" }: Props) {
                     )}>
                       <Icon className={cn("size-3 transition-transform group-hover:scale-110 flex-shrink-0", trendColor)} />
                       <span className={cn("text-[9px] font-bold tabular-nums", trendColor)}>
-                        {sign}{data.change_percent.toFixed(1)}%
+                        {sign}{formatNumber(data.change_percent, locale, oneDecimal)}%
                       </span>
                     </div>
                   </div>

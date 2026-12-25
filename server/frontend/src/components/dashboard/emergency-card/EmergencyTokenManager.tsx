@@ -264,7 +264,7 @@ function TokenRow({
           <div className="flex items-center gap-2">
             {token.is_active ? (
               <span
-                className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-400"
+                className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-400"
                 title={t("active")}
               >
                 <Eye className="size-2.5" aria-hidden /> {t("active")}

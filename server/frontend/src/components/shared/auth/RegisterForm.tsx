@@ -6,7 +6,7 @@ import { Check, Loader2, X } from "lucide-react";
 import { Link, useRouter } from "@/navigation";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { useNotification, ValidationMessages } from "@/hooks/use-notification";
+import { useNotification } from "@/hooks/use-notification";
 import { PasswordStrengthMeter } from "./password-strength-meter";
 import { AuthShell, BrandMarkIcon, brandMarkGlassBadgeSurfaceClassName } from "./primitives/AuthShell";
 import { AuthBanner } from "./primitives/AuthBanner";
@@ -63,7 +63,7 @@ export function RegisterForm() {
     const errors: Record<string, string> = {};
 
     if (!username) {
-      errors.username = ValidationMessages.required(t("usernameLabel"));
+      errors.username = tErrors("required", { field: t("usernameLabel") });
     } else if (username.length < 3) {
       errors.username = t("usernameTooShort");
     } else if (usernameAvailable === false) {
@@ -71,15 +71,15 @@ export function RegisterForm() {
     }
 
     if (!email) {
-      errors.email = ValidationMessages.required(t("email"));
+      errors.email = tErrors("required", { field: t("email") });
     } else if (!isValidEmail(email)) {
-      errors.email = ValidationMessages.email;
+      errors.email = tErrors("invalidEmail");
     } else if (emailAvailable === false) {
       errors.email = tErrors("emailTaken");
     }
 
     if (!password) {
-      errors.password = ValidationMessages.required(t("password"));
+      errors.password = tErrors("required", { field: t("password") });
     } else {
       const failsComplexity =
         password.length < 8 ||
@@ -94,9 +94,9 @@ export function RegisterForm() {
     }
 
     if (!confirmPassword) {
-      errors.confirmPassword = ValidationMessages.required(t("confirmPassword"));
+      errors.confirmPassword = tErrors("required", { field: t("confirmPassword") });
     } else if (password !== confirmPassword) {
-      errors.confirmPassword = ValidationMessages.passwordMismatch;
+      errors.confirmPassword = t("passwordMismatch");
     }
 
     // Focus the first invalid field in document order. Doing this after
@@ -484,7 +484,7 @@ export function RegisterForm() {
             id="reg-email-error"
             message={
               fieldErrors.email ||
-              (email && !isValidEmail(email) ? ValidationMessages.email : null)
+              (email && !isValidEmail(email) ? tErrors("invalidEmail") : null)
             }
           />
         </div>

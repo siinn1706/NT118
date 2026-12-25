@@ -10,6 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { APP_TIME_ZONE } from "@/lib/local-day";
 import { cn } from "@/lib/utils";
 import { Link } from "@/navigation";
 import type { Appointment, AppointmentBriefLink } from "@/types/api";
@@ -70,6 +71,7 @@ export function VisitBriefAttachDialog({
   onAttached,
 }: Props) {
   const t = useTranslations("dashboard.visitPrep.attach");
+  const tErrors = useTranslations("dashboard.visitPrep.errors");
   const locale = useLocale();
   const loadContext = open ? briefId : null;
   const [loadState, setLoadState] = useState<{
@@ -119,8 +121,8 @@ export function VisitBriefAttachDialog({
       const link = await attachToAppointment(briefId, appointmentId);
       onAttached?.(link);
       if (!skipPreselect) onOpenChange(false);
-    } catch (err) {
-      setContextError((err as Error).message);
+    } catch {
+      setContextError(tErrors("saveFailed"));
     } finally {
       setAttaching(null);
     }
@@ -160,6 +162,7 @@ export function VisitBriefAttachDialog({
                 year: "numeric",
                 hour: "2-digit",
                 minute: "2-digit",
+                timeZone: APP_TIME_ZONE,
               });
               const busy = attaching === appt.id;
               return (

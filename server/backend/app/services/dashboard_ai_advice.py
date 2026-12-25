@@ -212,7 +212,7 @@ def _sanitize_risks(risks: Any) -> list[dict[str, Any]]:
 async def _latest_snapshot(db: AsyncSession, user_id: uuid.UUID) -> dict[str, Any]:
     metrics = await dashboard_svc._latest_metrics(db, user_id)
     today_meals = await dashboard_svc._today_meals(db, user_id)
-    steps = dashboard_svc._latest_metric_value(metrics, MetricTypeEnum.STEPS)
+    steps = await dashboard_svc._today_steps(db, user_id)
     sleep_minutes = dashboard_svc._latest_metric_value(metrics, MetricTypeEnum.SLEEP_MINUTES)
     heart_rate = dashboard_svc._latest_metric_value(metrics, MetricTypeEnum.HEART_RATE)
     systolic = dashboard_svc._latest_metric_value(metrics, MetricTypeEnum.BLOOD_PRESSURE_SYSTOLIC)

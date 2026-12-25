@@ -41,9 +41,14 @@ test.describe("Public emergency-card route (no auth)", () => {
     // Generic copy must appear; identifying details must NOT.
     await expect(page.getByText(/no longer active/i)).toBeVisible({ timeout: 10_000 });
 
-    // Token must NOT be echoed back in the visible HTML.
-    const body = await page.content();
-    expect(body).not.toContain(BOGUS_TOKEN);
+    // Token must NOT be echoed back in the markup. Scripts are left out: the
+    // framework always serialises the page's own URL segments for its router.
+    const markup = await page.evaluate(() => {
+      const copy = document.documentElement.cloneNode(true) as HTMLElement;
+      copy.querySelectorAll("script").forEach((script) => script.remove());
+      return copy.outerHTML;
+    });
+    expect(markup).not.toContain(BOGUS_TOKEN);
   });
 
   test("does not redirect to /login (route is exempt from auth middleware)", async ({ page }) => {

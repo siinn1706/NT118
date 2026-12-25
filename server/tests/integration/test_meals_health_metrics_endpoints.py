@@ -40,7 +40,10 @@ async def _override_current_user():
 
 
 async def _override_db():
-    yield object()
+    async def commit() -> None:
+        return None
+
+    yield types.SimpleNamespace(commit=commit)
 
 
 @pytest.fixture(autouse=True)

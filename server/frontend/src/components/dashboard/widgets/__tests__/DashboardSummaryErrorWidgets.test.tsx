@@ -1,3 +1,4 @@
+import type * as React from "react";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -35,6 +36,14 @@ import { KpiRingWidget } from "@/components/dashboard/widgets/KpiRingWidget";
 import type { DashboardSummary } from "@/lib/dashboard-data";
 import type { DataSlice } from "@/types/data-slice";
 
+vi.mock("@/navigation", () => ({
+  Link: ({ children, href, ...props }: React.ComponentProps<"a">) => (
+    <a href={href} {...props}>
+      {children}
+    </a>
+  ),
+}));
+
 const failedSummary: DataSlice<DashboardSummary> = {
   status: "recoverable_error",
   error: {
@@ -48,7 +57,7 @@ describe("dashboard summary widgets recoverable errors", () => {
     render(await KpiRingWidget({ summary: failedSummary }));
 
     expect(screen.getByText("Could not load KPI data")).toBeInTheDocument();
-    expect(screen.getByText("Could not load dashboard summary.")).toBeInTheDocument();
+    expect(screen.queryByText("Could not load dashboard summary.")).not.toBeInTheDocument();
     expect(screen.queryByRole("img", { name: "No data" })).not.toBeInTheDocument();
   });
 
@@ -56,7 +65,8 @@ describe("dashboard summary widgets recoverable errors", () => {
     render(await GoalProgressWidget({ summary: failedSummary }));
 
     expect(screen.getByText("Goal Progress")).toBeInTheDocument();
-    expect(screen.getByText("Could not load dashboard summary.")).toBeInTheDocument();
+    expect(screen.getByText("Could not load goals")).toBeInTheDocument();
+    expect(screen.queryByText("Could not load dashboard summary.")).not.toBeInTheDocument();
     expect(screen.queryByText("No information available")).not.toBeInTheDocument();
   });
 
@@ -64,7 +74,8 @@ describe("dashboard summary widgets recoverable errors", () => {
     render(await AiInsightWidget({ summary: failedSummary }));
 
     expect(screen.getByText("AI Insight")).toBeInTheDocument();
-    expect(screen.getByText("Could not load dashboard summary.")).toBeInTheDocument();
+    expect(screen.getByText("Could not load AI insight")).toBeInTheDocument();
+    expect(screen.queryByText("Could not load dashboard summary.")).not.toBeInTheDocument();
     expect(screen.queryByText("No information available")).not.toBeInTheDocument();
   });
 });

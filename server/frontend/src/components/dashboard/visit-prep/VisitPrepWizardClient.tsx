@@ -16,6 +16,7 @@ import {
   Printer,
 } from "lucide-react";
 import { toast } from "sonner";
+import { formatDateTime } from "@/lib/format-utils";
 import { cn } from "@/lib/utils";
 import type {
   AppointmentBriefLink,
@@ -305,8 +306,8 @@ export function VisitPrepWizardClient({ initial, attachToAppointmentId }: Props)
       if (attachToAppointmentId) {
         setAttachOpen(true);
       }
-    } catch (err) {
-      toast.error((err as Error).message || t("errors.saveFailed"));
+    } catch {
+      toast.error(t("errors.saveFailed"));
     } finally {
       setPending(false);
     }
@@ -327,7 +328,7 @@ export function VisitPrepWizardClient({ initial, attachToAppointmentId }: Props)
         link,
       ],
     }));
-    toast.success(t("attach.attached", { label: "" }).trim());
+    toast.success(t("attach.attached"));
   }, [t]);
 
   const handleArchive = useCallback(async () => {
@@ -365,7 +366,7 @@ export function VisitPrepWizardClient({ initial, attachToAppointmentId }: Props)
             <BriefStatusBadge status={brief.status} />
           </div>
           <p className="text-xs text-muted-foreground">
-            {tWiz("savedAt", { when: new Date(brief.updated_at).toLocaleString(locale) })}
+            {tWiz("savedAt", { when: formatDateTime(brief.updated_at, locale) })}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

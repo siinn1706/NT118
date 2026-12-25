@@ -3,7 +3,7 @@ import { render, screen } from "@testing-library/react";
 import { AdherenceRing } from "@/components/dashboard/medications/AdherenceRing";
 import { IntlWrapper } from "@/__tests__/test-utils";
 
-// Wrap every render in the IntlWrapper so the new `next-intl` aria-label keys
+// Wrap every render in the IntlWrapper so the new `next-intl` screen-reader label keys
 // resolve. `IntlWrapper` ships the `vi` locale by default — assertions match
 // the Vietnamese strings in `messages/vi.json::dashboard.medications.detail.adherence`.
 

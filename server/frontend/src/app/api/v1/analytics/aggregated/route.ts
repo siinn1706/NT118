@@ -4,6 +4,7 @@ import { SESSION_COOKIE_NAME } from "@/lib/bff-auth-cookie";
 import { cacheGet, cacheSet, cacheKey } from "@/lib/redis-cache";
 import { sessionCacheScope } from "@/lib/user-scoped-cache";
 import { CORE_API_URL } from "@/lib/env";
+import { dayOf, lastDays, shiftDay } from "@/lib/local-day";
 
 async function getToken(): Promise<string | null> {
   try {
@@ -106,9 +107,9 @@ async function aggregateClientSide(
   // Fetch raw metrics for the range
   const rangeMap: Record<string, number> = { "7d": 7, "30d": 30, "90d": 90 };
   const days = rangeMap[period] ?? 30;
-  const now = new Date();
-  const to = dateTo ?? now.toISOString().slice(0, 10);
-  const from = dateFrom ?? new Date(now.getTime() - (days - 1) * 86400000).toISOString().slice(0, 10);
+  const dates = lastDays(days);
+  const to = dateTo ?? dates[dates.length - 1];
+  const from = dateFrom ?? dates[0];
 
   const rawMetrics: Array<{ recorded_at: string; value: number }> = [];
   let page = 1;
@@ -136,18 +137,16 @@ async function aggregateClientSide(
   // Group by period
   const groups = new Map<string, number[]>();
   for (const m of rawMetrics) {
-    const d = new Date(m.recorded_at);
+    const day = dayOf(m.recorded_at);
     let key: string;
     if (period === "weekly") {
       // ISO week: start of week (Monday)
-      const day = d.getDay();
-      const diff = d.getDate() - day + (day === 0 ? -6 : 1);
-      const weekStart = new Date(d.getFullYear(), d.getMonth(), diff);
-      key = weekStart.toISOString().slice(0, 10);
+      const weekday = new Date(`${day}T00:00:00Z`).getUTCDay();
+      key = shiftDay(day, weekday === 0 ? -6 : 1 - weekday);
     } else if (period === "monthly") {
-      key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01`;
+      key = `${day.slice(0, 7)}-01`;
     } else {
-      key = m.recorded_at.slice(0, 10);
+      key = day;
     }
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key)!.push(m.value);

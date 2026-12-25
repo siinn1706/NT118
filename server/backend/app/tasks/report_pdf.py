@@ -32,6 +32,7 @@ from app.models.core import (
     ReportExportRequest,
     User,
 )
+from app.services.notification_text import notification_text, recipient_locale_sync
 from app.tasks import celery_app
 from app.templates.reports.i18n import build_report_view, i18n_for
 
@@ -73,11 +74,14 @@ def _deny_all_url_fetcher(url: str, *args: Any, **kwargs: Any) -> dict:
 def _render_pdf_bytes(html: str) -> bytes:
     """Render `html` to PDF bytes via WeasyPrint.
 
-    WeasyPrint pulls in Cairo/Pango at import time on most distros; if those
-    are missing the import will raise and the caller surfaces a friendly
-    `status='failed'` row.
+    WeasyPrint loads Cairo/Pango at import time. A missing package raises
+    ImportError and a missing system library OSError; both surface as
+    ImportError so the caller marks the row failed instead of retrying.
     """
-    from weasyprint import HTML  # noqa: WPS433 — defer heavy import to task time
+    try:
+        from weasyprint import HTML  # noqa: WPS433 — defer heavy import to task time
+    except OSError as exc:
+        raise ImportError(str(exc)) from exc
 
     return HTML(string=html, url_fetcher=_deny_all_url_fetcher).write_pdf()
 
@@ -308,10 +312,11 @@ def render_health_report_pdf(self, user_id: str, request_id: str) -> dict:
 
             notif = Notification(
                 user_id=user_uuid,
-                title="Your PDF report is ready",
-                body=(
-                    f"Your {req.period} health report ({len(payload) // 1024} KB) is ready. "
-                    "The download link expires in 24 hours."
+                **notification_text(
+                    "report_pdf_ready",
+                    recipient_locale_sync(db, user_uuid),
+                    days=req.period.removesuffix("d"),
+                    size_kb=len(payload) // 1024,
                 ),
                 kind=NotificationKindEnum.REPORT_PDF.value,
                 reference_id=request_uuid,
@@ -335,11 +340,14 @@ def render_health_report_pdf(self, user_id: str, request_id: str) -> dict:
             return {"status": "failed", "error": "weasyprint_unavailable"}
         except Exception as exc:  # noqa: BLE001
             logger.exception("Report PDF render failed for %s", request_uuid)
-            req.status = "failed"
-            req.error = str(exc)[:500]
-            db.flush()
-            try:
-                self.retry(exc=exc, countdown=60)
-            except self.MaxRetriesExceededError:
-                pass
+            if self.request.retries < self.max_retries:
+                # Leaving the context by exception rolls back, so the row reads
+                # `pending` until the next attempt.
+                raise self.retry(exc=exc, countdown=60)
+            # Out of attempts: return normally so the context commits `failed`.
+            db.rollback()
+            req = db.get(ReportExportRequest, request_uuid)
+            if req is not None:
+                req.status = "failed"
+                req.error = str(exc)[:500]
             return {"status": "failed", "error": str(exc)}
