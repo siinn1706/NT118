@@ -58,6 +58,8 @@ async def test_overview_counts_human_users_and_online_estimate(pg_db):
 
     db, ids = pg_db
     now = datetime.datetime.now(datetime.timezone.utc)
+    # The database may already hold users, so only the difference is checked.
+    before = await admin_service.get_admin_overview(db, now=now)
     active = await _create_user(db)
     online = await _create_user(db)
     banned = await _create_user(db)
@@ -76,13 +78,13 @@ async def test_overview_counts_human_users_and_online_estimate(pg_db):
 
     overview = await admin_service.get_admin_overview(db, now=now)
 
-    assert overview.total_users == 4
-    assert overview.active_users == 2
-    assert overview.banned_users == 1
-    assert overview.soft_deleted_users == 1
-    assert overview.online_users_estimate == 1
+    assert overview.total_users - before.total_users == 4
+    assert overview.active_users - before.active_users == 2
+    assert overview.banned_users - before.banned_users == 1
+    assert overview.soft_deleted_users - before.soft_deleted_users == 1
+    assert overview.online_users_estimate - before.online_users_estimate == 1
     assert overview.total_subscription_plans == 4
-    assert overview.total_active_subscriptions == 1
+    assert overview.total_active_subscriptions - before.total_active_subscriptions == 1
 
 
 async def test_ban_user_invalidates_sessions_and_writes_audit(pg_db):

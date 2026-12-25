@@ -109,9 +109,9 @@ describe("ProfileSection — Timeline", () => {
     expect(el).toBeInTheDocument();
   });
 
-  it("renders em-dash when last_seen_at is null", () => {
+  it("renders N/A when last_seen_at is null", () => {
     render(<ProfileSection user={{ ...BASE_USER, last_seen_at: null }} />);
-    expect(screen.getByText("—")).toBeInTheDocument();
+    expect(screen.getByText("N/A")).toBeInTheDocument();
   });
 });
 
