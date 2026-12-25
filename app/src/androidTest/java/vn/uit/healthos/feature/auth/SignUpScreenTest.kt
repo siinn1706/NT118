@@ -27,7 +27,7 @@ class SignUpScreenTest {
         var state by mutableStateOf(AuthUiState())
         compose.setContent {
             HealthOsTheme {
-                SignUpScreen(state, {}, {}, {}, {}, {}, {}, {})
+                SignUpScreen(state, {}, {}, {}, {}, {}, {}, {}, {}, {})
             }
         }
 
@@ -56,7 +56,7 @@ class SignUpScreenTest {
         var state by mutableStateOf(AuthUiState(username = "lethu"))
         compose.setContent {
             HealthOsTheme {
-                SignUpScreen(state, {}, {}, {}, {}, {}, {}, {})
+                SignUpScreen(state, {}, {}, {}, {}, {}, {}, {}, {}, {})
             }
         }
 
