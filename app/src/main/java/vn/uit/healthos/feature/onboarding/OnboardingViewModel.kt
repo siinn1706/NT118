@@ -76,7 +76,6 @@ data class OnboardingUiState(
     val accentPreset: AccentPreset = AccentPreset.Default,
     val dynamicColor: Boolean = false,
     val loading: Boolean = false,
-    val savingDraft: Boolean = false,
     val errorMessage: UiText? = null,
     val validationError: String? = null,
 ) {
@@ -346,11 +345,7 @@ class OnboardingViewModel @Inject constructor(
                 },
             )
         }
-        viewModelScope.launch {
-            _state.update { it.copy(savingDraft = true) }
-            profileRepository.saveOnboardingDraft(draftJson)
-            _state.update { it.copy(savingDraft = false) }
-        }
+        viewModelScope.launch { profileRepository.saveOnboardingDraft(draftJson) }
     }
 
     private fun applyDraft(data: JsonObject) {

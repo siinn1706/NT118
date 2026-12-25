@@ -37,6 +37,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import vn.uit.healthos.R
+import vn.uit.healthos.core.time.CLOCK_FORMAT
 import vn.uit.healthos.feature.coach.CoachAction
 import vn.uit.healthos.feature.coach.CoachMoment
 import vn.uit.healthos.feature.coach.CoachNudge
@@ -46,7 +47,6 @@ import vn.uit.healthos.feature.home.TodayMetrics
 import vn.uit.healthos.feature.meds.DoseCacheEntity
 import java.time.Instant
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 /** What the coach widget draws, once the privacy gate has let the data through. */
 internal data class CoachWidgetState(
@@ -152,10 +152,8 @@ class SmartCoachWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = SmartCoachWidget()
 }
 
-private val TIME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
-
 private fun formatClock(ms: Long): String =
-    Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).toLocalTime().format(TIME_FORMAT)
+    Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).toLocalTime().format(CLOCK_FORMAT)
 
 private fun accentOf(theme: CoachTheme): ColorProvider = when (theme) {
     CoachTheme.WATER -> WidgetColors.accent
@@ -186,7 +184,7 @@ private fun SmartCoachContent(state: CoachWidgetState, wide: Boolean, tall: Bool
     GlassPanel(onClick = open, padding = 10.dp) {
         Column(modifier = GlanceModifier.fillMaxWidth()) {
             if (!wide) {
-                CompactBody(theme, accent, title, nudge, state)
+                CompactBody(theme, accent, title, nudge)
             } else {
                 Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
                     Column(modifier = GlanceModifier.defaultWeight()) {
@@ -213,7 +211,7 @@ private fun SmartCoachContent(state: CoachWidgetState, wide: Boolean, tall: Bool
 }
 
 @Composable
-private fun CompactBody(theme: CoachTheme, accent: ColorProvider, title: String, nudge: CoachNudge?, state: CoachWidgetState) {
+private fun CompactBody(theme: CoachTheme, accent: ColorProvider, title: String, nudge: CoachNudge?) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         WidgetIcon(theme.icon, accent, size = 20.dp)
         Spacer(GlanceModifier.width(6.dp))

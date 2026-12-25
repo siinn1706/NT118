@@ -1,10 +1,10 @@
 package vn.uit.healthos.feature.coach
 
+import vn.uit.healthos.core.platform.isGranted
 import android.Manifest
+import android.content.ContentUris
 import android.content.Context
-import android.content.pm.PackageManager
 import android.provider.CalendarContract
-import androidx.core.content.ContextCompat
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -53,8 +53,7 @@ internal object CalendarEventPicker {
 class CalendarSignalSource @Inject constructor(
     @param:ApplicationContext private val context: Context,
 ) {
-    fun hasPermission(): Boolean =
-        ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
+    fun hasPermission(): Boolean = context.isGranted(Manifest.permission.READ_CALENDAR)
 
     /** The next event within three hours, or null without the permission, without a visible event, or on any error. */
     suspend fun nextEvent(nowMs: Long = System.currentTimeMillis()): CalendarEventSignal? {
@@ -66,8 +65,8 @@ class CalendarSignalSource @Inject constructor(
 
     private fun queryRows(nowMs: Long): List<RawCalendarEvent> {
         val uri = CalendarContract.Instances.CONTENT_URI.buildUpon().also {
-            android.content.ContentUris.appendId(it, nowMs)
-            android.content.ContentUris.appendId(it, nowMs + CalendarEventPicker.LOOKAHEAD_MS)
+            ContentUris.appendId(it, nowMs)
+            ContentUris.appendId(it, nowMs + CalendarEventPicker.LOOKAHEAD_MS)
         }.build()
         val cursor = context.contentResolver.query(
             uri,

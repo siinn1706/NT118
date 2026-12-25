@@ -1,11 +1,10 @@
 package vn.uit.healthos.feature.safety
 
+import vn.uit.healthos.core.platform.isGranted
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
-import android.content.pm.PackageManager
 import android.os.SystemClock
-import androidx.core.content.ContextCompat
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
@@ -42,17 +41,9 @@ object LocationFreshness {
 class LocationProvider @Inject constructor(
     @param:ApplicationContext private val context: Context,
 ) {
-    fun hasPermission(): Boolean {
-        val fine = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.ACCESS_FINE_LOCATION,
-        ) == PackageManager.PERMISSION_GRANTED
-        val coarse = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.ACCESS_COARSE_LOCATION,
-        ) == PackageManager.PERMISSION_GRANTED
-        return fine || coarse
-    }
+    fun hasPermission(): Boolean =
+        context.isGranted(Manifest.permission.ACCESS_FINE_LOCATION) ||
+            context.isGranted(Manifest.permission.ACCESS_COARSE_LOCATION)
 
     /**
      * High-accuracy fix with a timeout, falling back to the last known location. Never throws: a revoked

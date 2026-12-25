@@ -26,14 +26,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import vn.uit.healthos.R
@@ -42,10 +41,9 @@ import vn.uit.healthos.core.designsystem.component.GlassDialog
 import vn.uit.healthos.core.designsystem.component.GlassListRow
 import vn.uit.healthos.core.designsystem.component.GlassSwitch
 import vn.uit.healthos.core.designsystem.component.SectionHeader
+import vn.uit.healthos.core.platform.isGranted
+import vn.uit.healthos.core.time.CLOCK_FORMAT
 import java.time.LocalTime
-import java.time.format.DateTimeFormatter
-
-private val HHMM: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
 private enum class PickerTarget { BEDTIME, WAKE }
 
@@ -78,7 +76,7 @@ fun CoachSettingsSection(viewModel: CoachViewModel = hiltViewModel()) {
                 val window = state.sleepWindow
                 val bedtime = if (target == PickerTarget.BEDTIME) chosen else window.bedtime
                 val wake = if (target == PickerTarget.WAKE) chosen else window.wakeTime
-                viewModel.setSleepSchedule(bedtime.format(HHMM), wake.format(HHMM))
+                viewModel.setSleepSchedule(bedtime.format(CLOCK_FORMAT), wake.format(CLOCK_FORMAT))
             },
         )
     }
@@ -110,7 +108,7 @@ fun CoachSettingsSection(viewModel: CoachViewModel = hiltViewModel()) {
             subtitle = sourceLabel,
             leadingIcon = Icons.Rounded.Bedtime,
             iconBackground = MaterialTheme.colorScheme.primary,
-            value = state.sleepWindow.bedtime.format(HHMM),
+            value = state.sleepWindow.bedtime.format(CLOCK_FORMAT),
             onClick = { picker = PickerTarget.BEDTIME },
             divider = true,
         )
@@ -119,7 +117,7 @@ fun CoachSettingsSection(viewModel: CoachViewModel = hiltViewModel()) {
             subtitle = sourceLabel,
             leadingIcon = Icons.Rounded.WbSunny,
             iconBackground = MaterialTheme.colorScheme.primary,
-            value = state.sleepWindow.wakeTime.format(HHMM),
+            value = state.sleepWindow.wakeTime.format(CLOCK_FORMAT),
             onClick = { picker = PickerTarget.WAKE },
             divider = state.healthConnectAvailable,
         )
@@ -175,8 +173,7 @@ fun CoachSettingsSection(viewModel: CoachViewModel = hiltViewModel()) {
             checked = state.notificationsEnabled,
             onCheckedChange = { on ->
                 val needsPermission = on && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
-                    android.content.pm.PackageManager.PERMISSION_GRANTED
+                    !context.isGranted(Manifest.permission.POST_NOTIFICATIONS)
                 if (needsPermission) {
                     notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                 } else {
@@ -205,7 +202,7 @@ fun CoachSettingsSection(viewModel: CoachViewModel = hiltViewModel()) {
 private fun CoachSwitchRow(
     title: String,
     subtitle: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     divider: Boolean = false,

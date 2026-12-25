@@ -13,7 +13,6 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.abs
@@ -143,22 +142,6 @@ class GlassMorphControllerTest {
         assertWithin(150.0, closeFaded.toDouble())
         assertTrue("linear crossfade halfway was $halfway", halfway in 0.35f..0.65f)
         assertEquals(0f, controller.pathT, 0f)
-        assertEquals(GlassMorphPhase.Idle, controller.phase)
-    }
-
-    @Test
-    fun `reset jumps to the closed state from the middle of a morph`() = runTest {
-        val controller = controller()
-        controller.open()
-        advanceTimeBy(120)
-        runCurrent()
-        assertTrue(controller.isShowing)
-        controller.reset()
-        advanceUntilIdle()
-        assertFalse(controller.isOpen)
-        assertFalse(controller.isShowing)
-        assertEquals(0f, controller.pathT, 0f)
-        assertEquals(1f, controller.triggerWidthProgress, 0f)
         assertEquals(GlassMorphPhase.Idle, controller.phase)
     }
 

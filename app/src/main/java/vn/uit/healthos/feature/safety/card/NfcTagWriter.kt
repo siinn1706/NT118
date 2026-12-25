@@ -9,10 +9,7 @@ import android.nfc.Tag
 import android.nfc.TagLostException
 import android.nfc.tech.Ndef
 import android.nfc.tech.NdefFormatable
-import android.os.Build
 import android.os.VibrationEffect
-import android.os.Vibrator
-import android.os.VibratorManager
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -21,6 +18,7 @@ import java.io.IOException
 import java.net.InetAddress
 import java.net.URI
 import vn.uit.healthos.BuildConfig
+import vn.uit.healthos.core.platform.defaultVibrator
 
 enum class NfcValidationError {
     MISSING_URL,
@@ -310,10 +308,7 @@ sealed interface NfcWriteFailureReason {
 }
 
 sealed interface NfcWriteResult {
-    data class Success(
-        val bytesWritten: Int,
-        val formattedBlankTag: Boolean,
-    ) : NfcWriteResult
+    data class Success(val bytesWritten: Int) : NfcWriteResult
 
     data class Failure(val reason: NfcWriteFailureReason) : NfcWriteResult
 }
@@ -430,7 +425,7 @@ object NfcTagWriter {
                 NfcWriteCheck.Ready -> {
                     // Never call ndef.makeReadOnly(): users must be able to overwrite the tag after rotating QR tokens.
                     ndef.writeNdefMessage(message)
-                    return NfcWriteResult.Success(bytesWritten = payloadBytes, formattedBlankTag = false)
+                    return NfcWriteResult.Success(bytesWritten = payloadBytes)
                 }
             }
         } finally {
@@ -448,7 +443,7 @@ object NfcTagWriter {
             formatable.connect()
             // Never call formatReadOnly(): tag stays rewritable for future emergency QR token rotations.
             formatable.format(message)
-            return NfcWriteResult.Success(bytesWritten = payloadBytes, formattedBlankTag = true)
+            return NfcWriteResult.Success(bytesWritten = payloadBytes)
         } catch (e: TagLostException) {
             // TagLostException extends IOException: rethrow so it is reported as TagLost, not UnsupportedTag.
             throw e
@@ -464,12 +459,7 @@ object NfcTagWriter {
     /** Crisp haptic confirmation when a tag write finishes while the phone is held against a sticker. */
     fun triggerSuccessHaptic(context: Context) {
         runCatching {
-            val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                context.getSystemService(VibratorManager::class.java)?.defaultVibrator
-            } else {
-                @Suppress("DEPRECATION")
-                context.getSystemService(Vibrator::class.java)
-            } ?: return
+            val vibrator = context.defaultVibrator() ?: return
             if (!vibrator.hasVibrator()) return
             vibrator.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_DOUBLE_CLICK))
         }

@@ -2,6 +2,7 @@ package vn.uit.healthos.feature.coach
 
 import vn.uit.healthos.feature.climate.ClimateCoach
 import vn.uit.healthos.feature.climate.OutdoorWarning
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZonedDateTime
@@ -167,7 +168,7 @@ object CoachMomentSelector {
             candidates += atTime(date, DINNER_SLOT_FROM, now)
         }
         ctx.lastWaterAtMs?.let {
-            val lastWater = ZonedDateTime.ofInstant(java.time.Instant.ofEpochMilli(it), now.zone)
+            val lastWater = ZonedDateTime.ofInstant(Instant.ofEpochMilli(it), now.zone)
             candidates += lastWater.plusMinutes(HYDRATION_GAP_MIN)
             candidates += lastWater.plusMinutes(HEAT_HYDRATION_GAP_MIN)
         }
@@ -179,7 +180,7 @@ object CoachMomentSelector {
         }
         ctx.nextEvent?.let { event ->
             val start = event.beginMs
-                ?.let { ZonedDateTime.ofInstant(java.time.Instant.ofEpochMilli(it), now.zone) }
+                ?.let { ZonedDateTime.ofInstant(Instant.ofEpochMilli(it), now.zone) }
                 ?: now.plusMinutes(event.startsInMin.toLong())
             candidates += start.minusMinutes(PRE_EVENT_MAX_START.toLong())
             candidates += start.minusMinutes(PRE_EVENT_MIN_START.toLong())

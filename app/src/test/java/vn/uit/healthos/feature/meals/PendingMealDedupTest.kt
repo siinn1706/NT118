@@ -3,6 +3,7 @@ package vn.uit.healthos.feature.meals
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.ZoneOffset
 
 class PendingMealDedupTest {
@@ -93,7 +94,7 @@ class MealsDayTest {
             meal("yesterday", "2026-11-22T05:00:00Z", 700.0),
             meal("old", "2026-11-10T05:00:00Z", 900.0),
         )
-        val day = mealsDayOf(week, emptyList(), LocalDate.of(2026, 11, 23), java.time.ZoneId.of("Asia/Ho_Chi_Minh"))
+        val day = mealsDayOf(week, emptyList(), LocalDate.of(2026, 11, 23), ZoneId.of("Asia/Ho_Chi_Minh"))
 
         assertEquals(listOf("late"), day.todayMeals.map { it.id })
         assertEquals(300.0, day.todayTotalCalories, 0.0)

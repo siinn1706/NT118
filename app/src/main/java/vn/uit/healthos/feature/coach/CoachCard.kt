@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
@@ -33,16 +32,16 @@ import vn.uit.healthos.core.designsystem.component.BentoCard
 import vn.uit.healthos.core.designsystem.component.PlainButton
 import vn.uit.healthos.core.designsystem.component.PrimaryButton
 import vn.uit.healthos.core.designsystem.component.SecondaryButton
+import vn.uit.healthos.core.time.CLOCK_FORMAT
 import vn.uit.healthos.feature.coach.breathing.BreathingMode
 import vn.uit.healthos.feature.widget.CoachTheme
 import vn.uit.healthos.feature.widget.SmartCoachModel
 import vn.uit.healthos.feature.widget.WidgetIntents
 import java.time.Instant
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private val CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+private val VI: Locale = Locale.forLanguageTag("vi")
 
 /**
  * The coach's sentence on Home, with the same one-tap action as the widget, a "why" line and a way to ask the AI
@@ -177,19 +176,19 @@ private fun whyText(part: WhyPart): String = when (part) {
     is WhyPart.Event -> stringResource(
         R.string.coach_why_event,
         stringResource(eventLabel(part.kind)),
-        Instant.ofEpochMilli(part.startMs).atZone(ZoneId.systemDefault()).toLocalTime().format(CLOCK),
+        Instant.ofEpochMilli(part.startMs).atZone(ZoneId.systemDefault()).toLocalTime().format(CLOCK_FORMAT),
     )
-    is WhyPart.KcalLeft -> stringResource(R.string.coach_why_kcal, "%,d".format(Locale.forLanguageTag("vi"), part.kcal))
+    is WhyPart.KcalLeft -> stringResource(R.string.coach_why_kcal, "%,d".format(VI, part.kcal))
     is WhyPart.Steps -> stringResource(
         R.string.coach_why_steps,
-        "%,d".format(Locale.forLanguageTag("vi"), part.steps),
-        "%,d".format(Locale.forLanguageTag("vi"), part.goal),
+        "%,d".format(VI, part.steps),
+        "%,d".format(VI, part.goal),
     )
 }
 
 /** Minutes as hours with one decimal and a comma, e.g. 150 -> "2,5". */
 internal fun formatHours(minutes: Int): String =
-    "%.1f".format(Locale.forLanguageTag("vi"), minutes / 60.0)
+    "%.1f".format(VI, minutes / 60.0)
 
 private fun eventLabel(kind: EventKind): Int = when (kind) {
     EventKind.CLASS -> R.string.widget_coach_kind_class

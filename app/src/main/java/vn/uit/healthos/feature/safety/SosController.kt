@@ -9,7 +9,6 @@ import android.os.PowerManager
 import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
-import android.os.VibratorManager
 import android.util.Log
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -35,6 +34,7 @@ import vn.uit.healthos.core.data.session.SessionTokens
 import vn.uit.healthos.core.data.session.TokenStore
 import vn.uit.healthos.core.network.ApiResult
 import vn.uit.healthos.core.network.apiCall
+import vn.uit.healthos.core.platform.defaultVibrator
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -602,12 +602,7 @@ private class SosAlarm(private val context: Context) {
             Log.w(TAG, "SOS alarm sound unavailable", e)
         }
         try {
-            val v = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                context.getSystemService(VibratorManager::class.java)?.defaultVibrator
-            } else {
-                @Suppress("DEPRECATION")
-                context.getSystemService(Vibrator::class.java)
-            }
+            val v = context.defaultVibrator()
             val effect = VibrationEffect.createWaveform(longArrayOf(0, 500, 300), 0)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 v?.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_ALARM))

@@ -77,6 +77,7 @@ import vn.uit.healthos.feature.profile.report.PdfPrintAdapter
 import vn.uit.healthos.feature.profile.report.ReportPeriod
 import kotlin.math.pow
 import kotlin.math.roundToInt
+import java.util.Locale
 
 @Composable
 fun MeScreen(
@@ -562,7 +563,7 @@ private fun HealthReportExportDialog(
 private fun formatFileSizeLabel(bytes: Long): String {
     val safe = bytes.coerceAtLeast(0L)
     return when {
-        safe >= 1024L * 1024L -> String.format(java.util.Locale.forLanguageTag("vi"), "%.1f MB", safe / (1024.0 * 1024.0))
+        safe >= 1024L * 1024L -> String.format(Locale.forLanguageTag("vi"), "%.1f MB", safe / (1024.0 * 1024.0))
         safe >= 1024L -> "${(safe / 1024L).coerceAtLeast(1L)} KB"
         else -> "$safe B"
     }

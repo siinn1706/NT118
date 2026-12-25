@@ -1,5 +1,6 @@
 package vn.uit.healthos.feature.widget
 
+import vn.uit.healthos.core.time.CLOCK_FORMAT
 import vn.uit.healthos.feature.meds.DoseCacheEntity
 import vn.uit.healthos.feature.meds.DoseStatus
 import java.time.Instant
@@ -27,7 +28,6 @@ object NextDoseSelector {
 
     const val MAX_LATER_DOSES = 3
 
-    private val TIME_FORMAT = DateTimeFormatter.ofPattern("HH:mm")
     private val TIME_AND_DAY_FORMAT = DateTimeFormatter.ofPattern("HH:mm, dd/MM")
 
     /** When a dose is due: the snooze end if snoozed, otherwise its schedule. */
@@ -36,7 +36,7 @@ object NextDoseSelector {
     /** "07:30" today and "07:30, 26/12" on any other day, which would otherwise pass for a dose of this morning. */
     fun dueText(dose: DoseCacheEntity, nowMs: Long, zone: ZoneId): String {
         val due = Instant.ofEpochMilli(dueAtMs(dose)).atZone(zone)
-        return due.format(if (due.toLocalDate() == localDate(nowMs, zone)) TIME_FORMAT else TIME_AND_DAY_FORMAT)
+        return due.format(if (due.toLocalDate() == localDate(nowMs, zone)) CLOCK_FORMAT else TIME_AND_DAY_FORMAT)
     }
 
     fun select(doses: List<DoseCacheEntity>, nowMs: Long, zone: ZoneId): DoseAgenda {

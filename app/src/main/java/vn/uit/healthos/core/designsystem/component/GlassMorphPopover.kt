@@ -47,7 +47,6 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
@@ -72,6 +71,7 @@ import vn.uit.healthos.core.designsystem.glass.LocalGlassOverlayHost
 import vn.uit.healthos.core.designsystem.glass.LocalInsideGlass
 import vn.uit.healthos.core.designsystem.glass.concentricRadius
 import vn.uit.healthos.core.designsystem.glass.glassDensity
+import vn.uit.healthos.core.designsystem.glass.isDark
 import vn.uit.healthos.core.designsystem.glass.liquidGlass
 import vn.uit.healthos.core.designsystem.glass.rememberInteractiveHighlight
 import vn.uit.healthos.core.designsystem.motion.GlassMorphAnchor
@@ -183,7 +183,7 @@ private fun PopoverOverlay(
     // While closing the platter no longer reacts, so a second tap cannot fire an action twice.
     val active = controller.isOpen
     BackHandler(enabled = active) { onDismissRequest() }
-    val dark = LocalGlassColors.current.base.luminance() < 0.5f
+    val dark = LocalGlassColors.current.isDark
     val scrim = Color.Black.copy(alpha = if (dark) 0.48f else 0.28f)
     // Window offset of the overlay layer and the platter's final bounds in window coordinates: written in the layout
     // phase, read in layout and in the morph layer.

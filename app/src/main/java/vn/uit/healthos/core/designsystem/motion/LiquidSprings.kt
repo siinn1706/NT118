@@ -33,8 +33,7 @@ data class LiquidSpring(val naturalFrequency: Float, val dampingRatio: Float) {
 
 /**
  * Spring tokens for Liquid Glass motion. The platter and trigger values come from a morph engine calibrated against
- * 60 fps traces of iOS; [Press] and [Selection] are the springs the design system already used (VbMotion.press and
- * VbMotion.snappy) written as ω₀/ζ.
+ * 60 fps traces of iOS; [Selection] is the spring the design system already used, written as ω₀/ζ.
  */
 object LiquidSprings {
     /** Platter flying out of its trigger along a J curve: about 2.5 % overshoot, settled near 420 ms. */
@@ -55,9 +54,6 @@ object LiquidSprings {
     /** Damping half of the close recoil, S(18, 1.0); the recoil is RecoilDrive minus RecoilDamp. */
     val RecoilDamp = LiquidSpring(18f, 1.0f)
 
-    /** Press feedback on glass, same feel as VbMotion.press (stiffness 700, ζ 0.6). */
-    val Press = LiquidSpring.fromStiffness(700f, 0.6f)
-
-    /** Selection and indicators, same feel as VbMotion.snappy (stiffness 420, ζ 0.78). */
+    /** Selection and indicators: quick settle with a hint of overshoot (stiffness 420, ζ 0.78). */
     val Selection = LiquidSpring.fromStiffness(420f, 0.78f)
 }

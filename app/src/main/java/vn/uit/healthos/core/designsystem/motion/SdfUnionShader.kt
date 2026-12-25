@@ -1,6 +1,8 @@
 package vn.uit.healthos.core.designsystem.motion
 
 import android.graphics.BlurMaskFilter
+import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.RuntimeShader
 import android.os.Build
 import android.util.Log
@@ -118,15 +120,15 @@ private fun sdfUnionGlass(
     return remember(first, second, blendRadius, style, fill, shadowColor, shadowRadiusPx, backdrop, light) {
         // Cache Paint, BlurMaskFilter and RectF once per modifier instance; avoid per-frame Path.combine.
         val shadowPaint = if (shadowRadiusPx > 0f) {
-            android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = shadowColor.toArgb()
                 maskFilter = BlurMaskFilter(shadowRadiusPx / 2f, BlurMaskFilter.Blur.NORMAL)
             }
         } else {
             null
         }
-        val rectA = android.graphics.RectF()
-        val rectB = android.graphics.RectF()
+        val rectA = RectF()
+        val rectB = RectF()
         Modifier
             .drawBehind {
                 val paint = shadowPaint ?: return@drawBehind

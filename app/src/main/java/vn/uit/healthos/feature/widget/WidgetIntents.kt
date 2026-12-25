@@ -3,11 +3,10 @@ package vn.uit.healthos.feature.widget
 import android.content.Context
 import android.content.Intent
 import vn.uit.healthos.MainActivity
-import vn.uit.healthos.navigation.ChatRoute
 
 /**
  * Intents that widgets use to open the app on a given screen. `MainActivity` reads them back with [destinationFrom]
- * and [chatRouteFrom]; the app's normal session and app-lock checks still run before the screen is shown.
+ * and [promptFrom]; the app's normal session and app-lock checks still run before the screen is shown.
  */
 object WidgetIntents {
     const val EXTRA_DESTINATION = "vn.uit.healthos.extra.WIDGET_DESTINATION"
@@ -50,10 +49,6 @@ object WidgetIntents {
         destinationWire = intent?.getStringExtra(EXTRA_DESTINATION),
         rawPrompt = intent?.getStringExtra(EXTRA_PROMPT),
     )
-
-    /** The chat route to navigate to, or null when the intent does not target the chat. */
-    fun chatRouteFrom(intent: Intent?): ChatRoute? =
-        if (destinationFrom(intent) == Destination.CHAT) ChatRoute(prompt = promptFrom(intent)) else null
 
     /** Removes the extras once handled, so a configuration change or `onNewIntent` replay does not reopen the screen. */
     fun consume(intent: Intent?) {

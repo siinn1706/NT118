@@ -27,6 +27,7 @@ import vn.uit.healthos.core.data.db.FRESHNESS_WINDOW_MS
 import vn.uit.healthos.core.network.DataEnvelope
 import vn.uit.healthos.core.network.SseClient
 import java.io.File
+import java.time.ZoneId
 import java.util.Locale
 import java.util.UUID
 
@@ -212,7 +213,7 @@ class ChatViewModelCacheTest {
         assertNull(vm.state.value.reminderDraft)
         assertEquals(2, api.createdReminders.size)
         assertEquals(2, medsRefreshes)
-        assertEquals(setOf(java.time.ZoneId.systemDefault().id), api.createdReminders.mapTo(HashSet()) { it.tzid })
+        assertEquals(setOf(ZoneId.systemDefault().id), api.createdReminders.mapTo(HashSet()) { it.tzid })
     }
 
     @Test

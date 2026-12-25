@@ -8,7 +8,6 @@ import android.os.Looper
 import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
 import androidx.compose.animation.core.FiniteAnimationSpec
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -23,17 +22,9 @@ import androidx.compose.ui.platform.LocalContext
 object VbMotion {
     const val SHORT_MS = 200
     const val MEDIUM_MS = 250
-    const val LONG_MS = 300
 
     fun <T> enter(): FiniteAnimationSpec<T> = tween(durationMillis = MEDIUM_MS)
     fun <T> exit(): FiniteAnimationSpec<T> = tween(durationMillis = SHORT_MS)
-    fun <T> bouncy(): FiniteAnimationSpec<T> =
-        spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow)
-    fun <T> gentle(): FiniteAnimationSpec<T> =
-        spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)
-
-    /** Apple-style "snappy" spring: quick settle with a hint of overshoot, used for selection and indicators. */
-    fun <T> snappy(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.78f, stiffness = 420f)
 
     /** Press feedback for glass surfaces: fast in, slightly springy out. */
     fun <T> press(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.6f, stiffness = 700f)
@@ -52,10 +43,6 @@ val LocalReducedMotion = compositionLocalOf { false }
 
 /** True when the user asked for opaque surfaces (in-app setting or the system high-contrast text setting). */
 val LocalReducedTransparency = compositionLocalOf { false }
-
-/** Current reduced-motion flag; kept for existing call sites, reads [LocalReducedMotion]. */
-@Composable
-fun rememberReducedMotion(): Boolean = LocalReducedMotion.current
 
 /** Live system "Remove animations" flag, observed through a ContentObserver. */
 @Composable

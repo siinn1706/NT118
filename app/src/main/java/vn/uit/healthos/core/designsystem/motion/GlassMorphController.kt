@@ -43,7 +43,7 @@ enum class GlassMorphPhase {
 
 /**
  * Drives a Liquid Glass morph between a trigger (a button) and the platter that grows out of it, with the springs of
- * [LiquidSprings]: the platter flies out along a J curve ([pathT], [sizeT], [platterScale]) while a wide trigger
+ * [LiquidSprings]: the platter flies out along a J curve ([pathT], [platterScale]) while a wide trigger
  * collapses to a circle ([triggerWidthProgress]); on close the platter is pulled back into the trigger, the trigger
  * splashes back to full width and takes a small recoil ([triggerPushDx], [triggerPushDy], [triggerImpactScale]).
  * [glassProgress] feeds `glassMaterialize` and [blendRadius] feeds the SDF union so the platter is joined to the
@@ -66,7 +66,7 @@ class GlassMorphController(
     var recoilDistancePx: Float by mutableStateOf(recoilDistancePx)
     var recoilDirection: Offset by mutableStateOf(recoilDirection)
 
-    /** True once [open] was asked for, false after [close] or [reset]. */
+    /** True once [open] was asked for, false after [close]. */
     var isOpen: Boolean by mutableStateOf(false)
         private set
 
@@ -79,9 +79,6 @@ class GlassMorphController(
 
     /** Travel along the J curve, 0 at the trigger and 1 at the platter position; overshoots slightly on open. */
     val pathT: Float get() = path.value
-
-    /** Bounds morph from trigger size (0) to platter size (1); follows [pathT] but never undershoots below 0. */
-    val sizeT: Float get() = path.value.coerceAtLeast(0f)
 
     /** Uniform scale of the platter body: [ClosedPlatterScale] inside the trigger, 1 when open. */
     val platterScale: Float get() = morphPlatterScale(path.value)
@@ -177,19 +174,6 @@ class GlassMorphController(
                 }
                 path.animateTo(0f, LiquidSprings.ClosePlatter.spec(VisibilityThreshold))
             }
-        }.also { job = it }
-    }
-
-    /** Stops any morph and jumps to the closed, idle state. */
-    fun reset(): Job {
-        isOpen = false
-        job?.cancel()
-        return scope.launch {
-            path.snapTo(0f)
-            fade.snapTo(0f)
-            triggerWidth.snapTo(1f)
-            recoilDrive.snapTo(0f)
-            recoilDamp.snapTo(0f)
         }.also { job = it }
     }
 

@@ -1,7 +1,6 @@
 package vn.uit.healthos.feature.meds.ocr
 
 import android.Manifest
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -67,6 +66,7 @@ import vn.uit.healthos.core.designsystem.glass.GlassTokens
 import vn.uit.healthos.core.designsystem.glass.LocalInsideGlass
 import vn.uit.healthos.core.designsystem.glass.LocalOverlaysSuppressed
 import vn.uit.healthos.core.designsystem.glass.liquidGlass
+import vn.uit.healthos.core.platform.isGranted
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -100,11 +100,7 @@ fun MedLabelScanSheet(
         confirmValueChange = { target -> !latestBusy || target != SheetValue.Hidden },
     )
 
-    var cameraGranted by remember {
-        mutableStateOf(
-            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED,
-        )
-    }
+    var cameraGranted by remember { mutableStateOf(context.isGranted(Manifest.permission.CAMERA)) }
     var captureFailed by remember { mutableStateOf(false) }
     val disposed = remember { AtomicBoolean(false) }
 

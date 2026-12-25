@@ -9,7 +9,6 @@ import vn.uit.healthos.core.designsystem.motion.glassMorphAnchor
 import vn.uit.healthos.core.designsystem.motion.rememberGlassMorphAnchor
 import vn.uit.healthos.core.designsystem.motion.rememberGlassMorphController
 import android.Manifest
-import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -80,7 +79,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import com.kyant.shapes.Capsule
 import vn.uit.healthos.R
 import vn.uit.healthos.core.designsystem.motion.SharedBoundsSource
@@ -91,7 +89,6 @@ import vn.uit.healthos.core.designsystem.component.AdaptiveRow
 import vn.uit.healthos.core.designsystem.component.BentoCard
 import vn.uit.healthos.core.designsystem.component.ErrorState
 import vn.uit.healthos.core.designsystem.component.GlassBanner
-import vn.uit.healthos.core.designsystem.component.GlassBannerTone
 import vn.uit.healthos.core.designsystem.component.GlassChip
 import vn.uit.healthos.core.designsystem.component.GlassIconButton
 import vn.uit.healthos.core.designsystem.component.GlassListRow
@@ -109,6 +106,7 @@ import vn.uit.healthos.core.designsystem.glass.glassInset
 import vn.uit.healthos.core.designsystem.glass.liquidGlass
 import vn.uit.healthos.core.designsystem.theme.LocalVitalColors
 import vn.uit.healthos.core.designsystem.theme.tabular
+import vn.uit.healthos.core.platform.isGranted
 import vn.uit.healthos.core.ui.BackgroundRefreshBar
 import vn.uit.healthos.core.ui.asString
 import vn.uit.healthos.feature.climate.ClimateCard
@@ -123,6 +121,7 @@ import vn.uit.healthos.feature.safety.SosCountdownActivity
 import vn.uit.healthos.feature.safety.card.EmergencyCardActivity
 import vn.uit.healthos.feature.safety.sosPermissions
 import vn.uit.healthos.feature.steps.StepSensorService
+import vn.uit.healthos.feature.widget.WidgetIntents
 import kotlin.math.roundToInt
 
 /** Navigation out of Home; every tile and quick action leads somewhere. */
@@ -789,7 +788,7 @@ private fun ExercisesTile(exercises: List<ExerciseSuggestionUi>, onAsk: (String?
         exercises.forEachIndexed { index, ex ->
             val title = ex.title.asString()
             val message = ex.message.asString()
-            val prompt = stringResource(R.string.home_exercise_prompt, title, message).take(MAX_PROMPT_CHARS)
+            val prompt = stringResource(R.string.home_exercise_prompt, title, message).take(WidgetIntents.MAX_PROMPT_LENGTH)
             GlassListRow(
                 title = title,
                 subtitle = message,
@@ -858,10 +857,3 @@ private fun LayoutEditor(
         PrimaryButton(text = stringResource(R.string.home_edit_layout_done), onClick = onDone)
     }
 }
-
-private fun android.content.Context.isGranted(permission: String): Boolean =
-    ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
-
-
-/** Same cap the Ask AI widget applies to a prefilled prompt. */
-private const val MAX_PROMPT_CHARS = 500

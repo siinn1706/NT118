@@ -12,7 +12,6 @@ class VoiceHoldStateTest {
         val transition = reduceVoiceMic(VoiceMicState(), VoiceMicEvent.PressStart)
 
         assertEquals(VoiceMicMode.Holding, transition.state.mode)
-        assertTrue(transition.state.isListening)
         assertFalse(transition.state.dragCancelled)
         assertEquals(listOf(VoiceMicEffect.HapticStart, VoiceMicEffect.StartListening), transition.effects)
     }

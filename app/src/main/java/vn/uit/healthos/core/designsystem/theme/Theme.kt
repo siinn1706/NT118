@@ -1,8 +1,5 @@
 package vn.uit.healthos.core.designsystem.theme
 
-import android.app.Activity
-import android.content.Context
-import android.content.ContextWrapper
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
@@ -18,6 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import vn.uit.healthos.core.designsystem.glass.LocalGlassColors
 import vn.uit.healthos.core.designsystem.glass.glassColorsFor
+import vn.uit.healthos.core.platform.findActivity
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
@@ -94,10 +92,4 @@ private fun SystemBarsAppearance(dark: Boolean) {
             isAppearanceLightNavigationBars = !dark
         }
     }
-}
-
-private tailrec fun Context.findActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.findActivity()
-    else -> null
 }

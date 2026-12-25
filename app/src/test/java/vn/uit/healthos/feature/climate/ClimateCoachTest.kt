@@ -17,7 +17,6 @@ class ClimateCoachTest {
         )
         // 70 kg * 35 = 2450 ml + 500 = 2950 ml
         val advice = ClimateCoach.evaluate(conditions, weightKg = 70.0)
-        assertEquals(2450, advice.baseHydrationMl)
         assertEquals(500, advice.heatBonusMl)
         assertEquals(2950, advice.totalHydrationTargetMl)
         assertEquals(OutdoorWarning.NONE, advice.outdoorWarning)
@@ -73,7 +72,6 @@ class ClimateCoachTest {
 
         val advice = ClimateCoach.evaluate(hot, weightKg = 70.0, userWaterGoalMl = 2000)
 
-        assertEquals(2000, advice.baseHydrationMl)
         assertEquals(2000 + ClimateCoach.HEAT_BONUS_ML, advice.totalHydrationTargetMl)
     }
 }

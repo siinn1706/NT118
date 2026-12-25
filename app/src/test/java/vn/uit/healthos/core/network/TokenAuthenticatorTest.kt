@@ -1,7 +1,9 @@
 package vn.uit.healthos.core.network
 
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
@@ -22,6 +24,7 @@ import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import vn.uit.healthos.core.data.session.SessionEvents
 import vn.uit.healthos.core.data.session.SessionTokens
 import vn.uit.healthos.core.data.session.TokenStore
+import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -144,12 +147,12 @@ class TokenAuthenticatorTest {
     fun `401 while the session is being replaced waits for the new tokens`() {
         refreshStatus = 401
         val pool = Executors.newSingleThreadExecutor()
-        val code = kotlinx.coroutines.runBlocking {
+        val code = runBlocking {
             val request = authenticator.replacingSession {
                 val pending = pool.submit<Int> {
                     client.newCall(Request.Builder().url(server.url("/v1/data")).build()).execute().use { it.code }
                 }
-                kotlinx.coroutines.delay(500)
+                delay(500)
                 store.save(SessionTokens("new", "r2", "u1"))
                 pending
             }
@@ -165,7 +168,7 @@ class TokenAuthenticatorTest {
     @Test
     fun `a replacement that takes too long fails the request but keeps the session`() {
         refreshStatus = 401
-        val code = kotlinx.coroutines.runBlocking {
+        val code = runBlocking {
             authenticator.replacingSession {
                 client.newCall(Request.Builder().url(server.url("/v1/data")).build()).execute().use { it.code }
             }
@@ -181,7 +184,7 @@ class TokenAuthenticatorTest {
         val request = Request.Builder().url(server.url("/v1/data"))
             .tag(SessionReplacement::class.java, SessionReplacement)
             .build()
-        val code = kotlinx.coroutines.runBlocking {
+        val code = runBlocking {
             authenticator.replacingSession { client.newCall(request).execute().use { it.code } }
         }
 
@@ -205,7 +208,7 @@ class TokenAuthenticatorTest {
             client.newCall(Request.Builder().url(server.url("/v1/data")).build()).execute().use { it.code }
         }
         Thread.sleep(50)
-        kotlinx.coroutines.runBlocking { store.clear() }
+        runBlocking { store.clear() }
         val code = future.get(10, TimeUnit.SECONDS)
         pool.shutdown()
 
@@ -223,7 +226,7 @@ class TokenAuthenticatorTest {
             client.newCall(Request.Builder().url(server.url("/v1/data")).build()).execute().use { it.code }
         }
         Thread.sleep(50)
-        kotlinx.coroutines.runBlocking { store.save(newer) }
+        runBlocking { store.save(newer) }
         val code1 = f1.get(10, TimeUnit.SECONDS)
         pool1.shutdown()
         assertEquals(401, code1)
@@ -247,7 +250,7 @@ class TokenAuthenticatorTest {
             c2.newCall(Request.Builder().url(server.url("/v1/data")).build()).execute().use { it.code }
         }
         Thread.sleep(50)
-        kotlinx.coroutines.runBlocking { store.save(newer) }
+        runBlocking { store.save(newer) }
         val code2 = f2.get(10, TimeUnit.SECONDS)
         pool2.shutdown()
         assertEquals(401, code2)
@@ -258,12 +261,12 @@ class TokenAuthenticatorTest {
     fun `does not replay Account A request with Account B token`() {
         // Account A sends a request with "acc-a" tagged u1; while it is in flight, Account B ("u2") signs in.
         val accountB = SessionTokens("acc-b", "ref-b", "u2")
-        val seenAuthHeaders = java.util.Collections.synchronizedList(mutableListOf<String?>())
+        val seenAuthHeaders = Collections.synchronizedList(mutableListOf<String?>())
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 seenAuthHeaders.add(request.getHeader("Authorization"))
                 // Simulate account switch happening right as Account A's request hits 401.
-                kotlinx.coroutines.runBlocking { store.save(accountB) }
+                runBlocking { store.save(accountB) }
                 return MockResponse().setResponseCode(401)
             }
         }

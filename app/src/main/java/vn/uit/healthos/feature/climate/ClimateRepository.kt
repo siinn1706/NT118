@@ -3,8 +3,6 @@ package vn.uit.healthos.feature.climate
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
-import android.content.pm.PackageManager
-import androidx.core.content.ContextCompat
 import com.google.android.gms.location.LocationServices
 import dagger.Module
 import dagger.Provides
@@ -19,6 +17,7 @@ import kotlinx.coroutines.sync.Mutex
 import java.math.BigDecimal
 import java.math.RoundingMode
 import vn.uit.healthos.core.data.session.UserDataCleanup
+import vn.uit.healthos.core.platform.isGranted
 import vn.uit.healthos.feature.coach.CoachTrigger
 import vn.uit.healthos.feature.widget.TodaySnapshotRepository
 import javax.inject.Inject
@@ -61,17 +60,9 @@ class ClimateRepository @Inject constructor(
     private var namedPlace: Pair<Pair<Double, Double>, String>? = null
     private val placeMutex = Mutex()
 
-    fun hasLocationPermission(): Boolean {
-        val coarse = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.ACCESS_COARSE_LOCATION,
-        ) == PackageManager.PERMISSION_GRANTED
-        val fine = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.ACCESS_FINE_LOCATION,
-        ) == PackageManager.PERMISSION_GRANTED
-        return coarse || fine
-    }
+    fun hasLocationPermission(): Boolean =
+        context.isGranted(Manifest.permission.ACCESS_COARSE_LOCATION) ||
+            context.isGranted(Manifest.permission.ACCESS_FINE_LOCATION)
 
     /** Clears the in-memory weather snapshot on sign-out or account switch. */
     fun clearCache() {

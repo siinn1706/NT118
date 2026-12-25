@@ -22,9 +22,7 @@ class LiquidSpringsTest {
     }
 
     @Test
-    fun `press and selection keep the springs the design system already used`() {
-        assertEquals(700f, LiquidSprings.Press.stiffness, 0.01f)
-        assertEquals(0.6f, LiquidSprings.Press.dampingRatio, 0f)
+    fun `selection keeps the spring the design system already used`() {
         assertEquals(420f, LiquidSprings.Selection.stiffness, 0.01f)
         assertEquals(0.78f, LiquidSprings.Selection.dampingRatio, 0f)
     }

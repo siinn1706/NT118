@@ -19,9 +19,6 @@ data class VoiceMicState(
 
     val isHolding: Boolean
         get() = mode == VoiceMicMode.Holding
-
-    val isListening: Boolean
-        get() = mode == VoiceMicMode.Holding || mode == VoiceMicMode.ToggleListening
 }
 
 sealed interface VoiceMicEvent {

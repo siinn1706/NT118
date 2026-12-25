@@ -49,7 +49,6 @@ import vn.uit.healthos.core.designsystem.motion.GlassTone
 import vn.uit.healthos.core.designsystem.motion.GlassMorphController
 import vn.uit.healthos.core.designsystem.glass.LocalGlassColors
 import vn.uit.healthos.core.designsystem.theme.LocalReducedMotion
-import androidx.compose.ui.graphics.luminance
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
@@ -78,6 +77,7 @@ import vn.uit.healthos.core.designsystem.component.GlassSnackbarHost
 import vn.uit.healthos.core.designsystem.component.LoadingState
 import vn.uit.healthos.core.designsystem.glass.ScrollEdge
 import vn.uit.healthos.core.designsystem.glass.ScrollEdgeEffect
+import vn.uit.healthos.core.designsystem.glass.isDark
 import vn.uit.healthos.core.ui.IncomingSharedImage
 import vn.uit.healthos.feature.auth.authGraph
 import vn.uit.healthos.feature.chat.chatGraph
@@ -376,7 +376,7 @@ fun AppNavHost(
     val reducedMotion = LocalReducedMotion.current
     val glassColors = LocalGlassColors.current
     val tabBarTone = rememberBackdropToneState(
-        themeTone = if (glassColors.base.luminance() < 0.5f) GlassTone.Dark else GlassTone.Light,
+        themeTone = if (glassColors.isDark) GlassTone.Dark else GlassTone.Light,
     )
     LaunchedEffect(backStackEntry) {
         delay(SCREEN_SETTLE_MS)

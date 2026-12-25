@@ -76,7 +76,7 @@ sealed interface SharedImageIngestResult {
  *
  * Defends against:
  * 1. `file://` or other non-`content://` schemes (unconditionally rejected).
- * 2. Self-owned authorities (e.g., HealthOS's own Phase 7 `FileProvider`) via `PackageManager.resolveContentProvider`.
+ * 2. Self-owned authorities (e.g., HealthOS's own `FileProvider`) via `PackageManager.resolveContentProvider`.
  * 3. Any underlying file descriptor owned by `Process.myUid()` (blocks symlinks into `/data/data`, `/data/user/0`,
  *    `deviceProtectedDataDir`, `cacheDir/api_image_cache`, or `cacheDir/reports` while allowing Android 14–16
  *    `pipe:` / `memfd:` streams opened by external apps like Google Photos or Zalo).

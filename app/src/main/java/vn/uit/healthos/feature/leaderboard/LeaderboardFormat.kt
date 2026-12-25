@@ -1,5 +1,6 @@
 package vn.uit.healthos.feature.leaderboard
 
+import vn.uit.healthos.core.time.CLOCK_FORMAT
 import java.text.NumberFormat
 import java.time.Instant
 import java.time.LocalDate
@@ -20,9 +21,8 @@ internal fun formatDay(isoDate: String): String =
 internal fun formatUpdatedAt(epochMs: Long, zone: ZoneId = ZoneId.systemDefault(), nowMs: Long = System.currentTimeMillis()): String {
     val time = Instant.ofEpochMilli(epochMs).atZone(zone)
     val today = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
-    return if (time.toLocalDate() == today) time.format(TimeFormat) else time.format(TimeDayFormat)
+    return if (time.toLocalDate() == today) time.format(CLOCK_FORMAT) else time.format(TimeDayFormat)
 }
 
 private val DayFormat = DateTimeFormatter.ofPattern("dd/MM")
-private val TimeFormat = DateTimeFormatter.ofPattern("HH:mm")
 private val TimeDayFormat = DateTimeFormatter.ofPattern("HH:mm dd/MM")

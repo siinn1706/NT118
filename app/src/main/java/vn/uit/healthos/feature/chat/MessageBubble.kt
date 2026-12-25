@@ -31,7 +31,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -40,15 +39,14 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
-import dagger.hilt.android.EntryPointAccessors
 import vn.uit.healthos.BuildConfig
 import vn.uit.healthos.R
 import vn.uit.healthos.core.designsystem.component.GlassIconButton
 import vn.uit.healthos.core.designsystem.component.PlainButton
 import vn.uit.healthos.core.designsystem.glass.LocalInsideGlass
-import vn.uit.healthos.core.network.ApiImageLoaderEntryPoint
 import vn.uit.healthos.core.network.isChatAttachmentUrl
 import vn.uit.healthos.core.network.resolveApiImageUrl
+import vn.uit.healthos.core.ui.rememberApiImageLoader
 import androidx.compose.foundation.background
 
 data class ChatMessageUi(
@@ -97,15 +95,7 @@ fun MessageBubble(
             shape = bubbleShape,
             modifier = Modifier.widthIn(max = 312.dp),
         ) {
-            val context = LocalContext.current
-            val apiImageLoader = remember(context) {
-                runCatching {
-                    EntryPointAccessors.fromApplication(
-                        context.applicationContext,
-                        ApiImageLoaderEntryPoint::class.java,
-                    ).apiImageLoader()
-                }.getOrNull()
-            }
+            val apiImageLoader = rememberApiImageLoader()
             Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                 message.attachmentUrls.forEach { rawUrl ->
                     val url = resolveApiImageUrl(rawUrl, BuildConfig.HEALTHOS_BASE_URL)

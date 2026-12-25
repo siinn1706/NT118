@@ -5,7 +5,6 @@ import kotlinx.serialization.json.JsonNull
 import vn.uit.healthos.R
 import vn.uit.healthos.core.ui.UiText
 
-/** Text that is either server-provided prose or a localized resource with positional arguments. */
 /** Localized copy for a rule-based suggestion code; [paramKeys] order matches the `%n$s` placeholders. */
 data class CodeCopy(
     @StringRes val title: Int,
@@ -95,13 +94,6 @@ object DashboardCopy {
         ),
     )
 
-    val insightCopy: Map<String, Int> = mapOf(
-        "CALORIE_LOW" to R.string.home_insight_calorie_low,
-        "CALORIE_HIGH" to R.string.home_insight_calorie_high,
-        "CALORIE_NORMAL" to R.string.home_insight_calorie_normal,
-        "ACTIVITY_GOOD" to R.string.home_insight_activity_good,
-    )
-
     private val genericTitle = UiText.Res(R.string.home_ex_generic_title)
     private val genericMessage = UiText.Res(R.string.home_ex_generic_message)
 
@@ -126,11 +118,6 @@ object DashboardCopy {
             params[key]?.takeUnless { it is JsonNull }?.content ?: return genericTitle to genericMessage
         }
         return UiText.Res(copy.title) to UiText.Res(copy.message, args)
-    }
-
-    fun insightText(dto: DashboardAiInsightDto): UiText {
-        val code = (dto.insightCode ?: dto.text).trim()
-        return UiText.Res(insightCopy[code] ?: R.string.home_insight_generic)
     }
 
     const val SOURCE_AI = "ai"

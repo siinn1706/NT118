@@ -2,8 +2,6 @@ package vn.uit.healthos.feature.coach
 
 import android.Manifest
 import android.content.Context
-import android.content.pm.PackageManager
-import androidx.core.content.ContextCompat
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.health.connect.client.HealthConnectClient
@@ -22,6 +20,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import vn.uit.healthos.core.data.session.AppPreferencesRepository
+import vn.uit.healthos.core.platform.isGranted
 import vn.uit.healthos.feature.profile.PreferenceSyncStore
 import vn.uit.healthos.feature.profile.ProfileRepository
 import vn.uit.healthos.feature.profile.SleepScheduleValue
@@ -93,8 +92,7 @@ class CoachViewModel @Inject constructor(
         )
     }
 
-    private fun calendarPermissionGranted(): Boolean =
-        ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
+    private fun calendarPermissionGranted(): Boolean = context.isGranted(Manifest.permission.READ_CALENDAR)
 
     /** Asks for a fresh sentence, e.g. when Home opens. */
     fun onOpened() = trigger.poke()

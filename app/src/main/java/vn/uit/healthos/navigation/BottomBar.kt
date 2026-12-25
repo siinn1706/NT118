@@ -60,7 +60,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -77,7 +76,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
@@ -87,7 +85,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -126,6 +123,7 @@ import vn.uit.healthos.core.designsystem.glass.LocalGlassBackdrops
 import vn.uit.healthos.core.designsystem.glass.LocalGlassColors
 import vn.uit.healthos.core.designsystem.glass.LocalGlassLight
 import vn.uit.healthos.core.designsystem.glass.glassRendering
+import vn.uit.healthos.core.designsystem.glass.isDark
 import vn.uit.healthos.core.designsystem.glass.liquidGlass
 import vn.uit.healthos.core.designsystem.theme.LocalReducedMotion
 import vn.uit.healthos.core.designsystem.theme.DarkColors
@@ -205,7 +203,7 @@ fun BottomBar(
     val reduced = rememberUpdatedState(LocalReducedMotion.current)
 
     // Light or dark glass after the content behind the bar; recomposes only when the tone flips and while it fades.
-    val themeTone = if (themeColors.base.luminance() < 0.5f) GlassTone.Dark else GlassTone.Light
+    val themeTone = if (themeColors.isDark) GlassTone.Dark else GlassTone.Light
     val adapts = tone != null && chromeBackdrop != null && rendering != GlassRendering.Solid
     SideEffect { tone?.syncTheme(themeTone) }
     val otherTone = adapts && tone.tone != themeTone
@@ -689,7 +687,7 @@ private fun selectionLens(
 
 /** Quiet pill the selection lens shows at rest. */
 private fun lensRestFill(colors: GlassColors): Color =
-    if (colors.base.luminance() < 0.5f) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.08f)
+    if (colors.isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.08f)
 
 /**
  * The bar between its two forms: the bar body and the selected-tab drop are one SDF union ([GlassMorphPair]), the

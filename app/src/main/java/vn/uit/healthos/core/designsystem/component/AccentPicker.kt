@@ -16,7 +16,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -26,6 +25,7 @@ import com.kyant.shapes.Capsule
 import vn.uit.healthos.core.designsystem.glass.GlassTokens
 import vn.uit.healthos.core.designsystem.glass.LocalGlassColors
 import vn.uit.healthos.core.designsystem.glass.glassInset
+import vn.uit.healthos.core.designsystem.glass.isDark
 import vn.uit.healthos.core.designsystem.theme.AccentPreset
 
 /**
@@ -40,7 +40,7 @@ fun AccentPicker(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    val dark = LocalGlassColors.current.base.luminance() < 0.5f
+    val dark = LocalGlassColors.current.isDark
     val ring = MaterialTheme.colorScheme.onSurface
     FlowRow(
         modifier = modifier.selectableGroup(),

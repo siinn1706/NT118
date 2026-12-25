@@ -31,7 +31,6 @@
     <string name="friends_add">Kết bạn</string>
     <string name="friends_request_sent_label">Đã gửi lời mời</string>
     <string name="friends_already_label">Đã là bạn bè</string>
-    <string name="friends_incoming_label">Đã mời bạn kết bạn</string>
     <string name="friends_unfriend">Hủy kết bạn</string>
     <string name="friends_unfriend_named">Hủy kết bạn với %1$s</string>
     <string name="friends_view_request">Xem lời mời</string>

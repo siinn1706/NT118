@@ -16,12 +16,9 @@
     public <init>();
 }
 
-# Keep Kotlinx Serialization models and their Companion.serializer(...) entry points under R8 full mode so
-# request/response DTOs (including generic DataEnvelope<T> payloads like HealthIngestResultDto) are never stripped.
+# Keep Kotlinx Serialization models and their Companion field under R8 full mode so request/response DTOs (including
+# generic DataEnvelope<T> payloads like HealthIngestResultDto) are never stripped. The library's own consumer rules keep
+# their serializer(...) entry points.
 -keep,allowobfuscation @kotlinx.serialization.Serializable class vn.uit.healthos.** {
     static ** Companion;
-}
--if @kotlinx.serialization.Serializable class vn.uit.healthos.**
--keepclassmembers class <1>$Companion {
-    kotlinx.serialization.KSerializer serializer(...);
 }
