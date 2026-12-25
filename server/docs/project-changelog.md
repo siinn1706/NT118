@@ -6,6 +6,16 @@
 
 ## [Unreleased]
 
+### Added
+
+#### Google Sign-In for the Android App (2026-12-25)
+- **`POST /v1/auth/google`**: takes the Google ID token and nonce from the app, checks signature, audience, issuer, expiry, verified email and nonce against Google's keys, then signs in, links the account with the same email or creates one. MFA and pending deletion answer like `/login`. Core needs `GOOGLE_CLIENT_ID` (the web client id, already in the master env for the web); empty answers `503 GOOGLE_SIGN_IN_UNAVAILABLE`. The app is built with the same id as `GOOGLE_WEB_CLIENT_ID`.
+- **Accounts created through Google** get a username made from the display name. A name or avatar changed in HealthOS is no longer overwritten at the next Google sign-in, on the web too.
+
+### Security
+
+- **Password sign-in for Google accounts**: the placeholder password of an account created through Google was its Google account id, and `/login` accepted it. The placeholder is random now, and `/login` rejects accounts without a password until one is set through "Forgot password".
+
 ### Fixed
 
 #### Device Test Fixes (2026-12-24)

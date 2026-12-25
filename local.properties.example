@@ -5,6 +5,10 @@ sdk.dir=C\:\\Users\\<you>\\AppData\\Local\\Android\\Sdk
 # a release build fails without it.
 HEALTHOS_BASE_URL=https://api.<your-domain>/
 
+# Google sign-in: the *Web application* client id from Google Cloud Console (public, not a secret). The Console also
+# needs an Android client for vn.uit.healthos with the SHA-1 of every key that signs the app. Empty hides the button.
+# GOOGLE_WEB_CLIENT_ID=<id>.apps.googleusercontent.com
+
 # Release signing with the team keystore (keep the .jks outside git; *.jks is ignored). The path is relative to the repo
 # root or absolute. CI can set the same four names as environment variables instead; an entry left empty here falls
 # back to the environment variable.

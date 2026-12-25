@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import re
+import secrets
+import unicodedata
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Optional
@@ -113,6 +115,24 @@ async def check_username_availability(db: AsyncSession, username: str) -> bool:
     return result.scalar_one_or_none() is None
 
 
+async def generate_username(db: AsyncSession, name: str) -> str:
+    """Pick a free username for an account created without choosing one.
+
+    Built from the display name, not the email, because friends and the
+    leaderboard show usernames to other people.
+    """
+    plain = unicodedata.normalize("NFKD", name.replace("đ", "d").replace("Đ", "D"))
+    letters = re.sub(r"[^a-z0-9]", "", plain.encode("ascii", "ignore").decode("ascii").lower())
+    base = letters.lstrip("0123456789")[:20]
+    if len(base) < 2:
+        base = "member"
+    for _ in range(5):
+        candidate = f"{base}{secrets.randbelow(9000) + 1000}"
+        if await check_username_availability(db, candidate):
+            return candidate
+    return f"{base}_{secrets.token_hex(4)}"
+
+
 async def check_email_availability(db: AsyncSession, email: str) -> bool:
     """Check if an email is available.
 
@@ -210,9 +230,10 @@ async def get_or_create_user_from_oauth(
         # `hashed_password` carries an unguessable bcrypt placeholder so the
         # column stays NOT NULL; the `has_password=False` flag is the
         # authoritative "this user has no password they actually know" signal.
-        placeholder_password = hash_password(profile.provider_account_id)
+        placeholder_password = hash_password(secrets.token_urlsafe(32))
         user = User(
             email=profile.email,
+            username=await generate_username(db, profile.name),
             display_name=profile.name,
             hashed_password=placeholder_password,
             has_password=False,
@@ -232,11 +253,15 @@ async def get_or_create_user_from_oauth(
 
         await ensure_user_default_subscription(db, user.id)
     else:
-        # Optionally keep basic info in sync (only when not stomping on a real user-set value).
-        user.display_name = profile.name
+        # Fill gaps, and only when the provider is first linked: a name or avatar the user
+        # set or removed in HealthOS outlives the next sign-in.
+        user.display_name = user.display_name or profile.name
+        if not user.username:
+            user.username = await generate_username(db, user.display_name)
         if user.profile is not None:
-            user.profile.full_name = profile.name
-            user.profile.avatar_url = profile.avatar_url
+            user.profile.full_name = user.profile.full_name or profile.name
+            if link is None:
+                user.profile.avatar_url = user.profile.avatar_url or profile.avatar_url
         else:
             # Profile row missing for existing user — create it with OAuth data.
             user_profile = UserProfile(
