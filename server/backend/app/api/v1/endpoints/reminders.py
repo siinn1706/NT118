@@ -17,6 +17,7 @@ from app.schemas.reminders import (
     ReminderDoneBody,
     ReminderListResponse,
     ReminderOccurrenceDTO,
+    ReminderOccurrenceListItemDTO,
     ReminderOccurrenceListResponse,
     ReminderOccurrenceResponse,
     ReminderResponse,
@@ -207,7 +208,16 @@ async def list_occurrences(
         range_to=range_to,
         status_filter=statuses,
     )
-    return ReminderOccurrenceListResponse(data=[_occurrence_dto(o, r) for o, r in rows])
+    return ReminderOccurrenceListResponse(
+        data=[
+            ReminderOccurrenceListItemDTO(
+                **_occurrence_dto(occ, reminder).model_dump(),
+                medication_plan_id=reminder.medication_plan_id,
+                strength=reminder.medication_plan.strength if reminder.medication_plan else None,
+            )
+            for occ, reminder in rows
+        ]
+    )
 
 
 @router.post(

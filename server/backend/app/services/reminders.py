@@ -7,6 +7,7 @@ from typing import Iterable, Optional
 
 from sqlalchemy import and_, delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.models.core import (
     Reminder,
@@ -378,7 +379,7 @@ async def list_occurrences_in_range(
     range_to: datetime.datetime,
     status_filter: Optional[Iterable[str]] = None,
 ) -> list[tuple[ReminderOccurrence, Reminder]]:
-    """Pulls occurrences across all of a user's reminders in [from, to)."""
+    """Pulls occurrences across all of a user's reminders in [from, to), each reminder with its plan loaded."""
     stmt = (
         select(ReminderOccurrence, Reminder)
         .join(Reminder, Reminder.id == ReminderOccurrence.reminder_id)
@@ -387,6 +388,7 @@ async def list_occurrences_in_range(
             ReminderOccurrence.scheduled_at >= range_from,
             ReminderOccurrence.scheduled_at < range_to,
         )
+        .options(selectinload(Reminder.medication_plan))
         .order_by(ReminderOccurrence.scheduled_at.asc())
     )
     if status_filter:
