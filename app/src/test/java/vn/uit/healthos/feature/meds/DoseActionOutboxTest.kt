@@ -106,7 +106,7 @@ class DoseActionOutboxTest {
         val req3 = server.takeRequest()
         val req3Body = req3.body.readUtf8()
         assertTrue(req3Body.contains("\"until\":\"2025-12-06T05:46:40Z\""))
-        org.junit.Assert.assertFalse(req3Body.contains("\"minutes\""))
+        assertFalse(req3Body.contains("\"minutes\""))
     }
 
     @Test

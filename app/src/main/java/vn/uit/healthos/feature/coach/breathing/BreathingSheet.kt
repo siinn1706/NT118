@@ -68,7 +68,7 @@ import vn.uit.healthos.core.designsystem.theme.LocalVitalColors
 import vn.uit.healthos.core.designsystem.theme.tabular
 
 /**
- * 1-minute guided haptic breathing sheet reusing [VitalOrb] (with Phase 4 WCAG AA contrast) and [GlassSegmentedControl].
+ * 1-minute guided haptic breathing sheet reusing [VitalOrb] (with WCAG AA contrast) and [GlassSegmentedControl].
  *
  * - Supports 4-7-8 (`CALM_478`, bedtime wind-down) and 4-4-4-4 (`BOX_4444`, PPG heart-rate recovery).
  * - Honors [LocalReducedMotion]: locks `orbScale = 1.0f` and updates only countdown, phase label and static ring.

@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudOff
-import androidx.compose.material.icons.rounded.Construction
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -19,7 +18,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import vn.uit.healthos.R
-import vn.uit.healthos.core.designsystem.theme.LocalVitalColors
 
 /**
  * Section title with an optional text action. The action sits at the end of the title line when both fit, and wraps
@@ -74,28 +72,5 @@ fun ErrorState(message: String, modifier: Modifier = Modifier, onRetry: (() -> U
         if (onRetry != null) {
             PrimaryButton(text = stringResource(R.string.action_retry), onClick = onRetry)
         }
-    }
-}
-
-/** Temporary screen body for features that are not built yet. */
-@Composable
-fun FeaturePlaceholder(title: String, phase: Int, modifier: Modifier = Modifier) {
-    Column(
-        modifier = modifier.fillMaxSize().padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Icon(
-            Icons.Rounded.Construction,
-            contentDescription = null,
-            tint = LocalVitalColors.current.energy,
-            modifier = Modifier.size(40.dp),
-        )
-        Text(title, style = MaterialTheme.typography.titleLarge)
-        Text(
-            stringResource(R.string.placeholder_coming_in_phase, phase),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 }

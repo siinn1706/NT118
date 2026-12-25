@@ -2,8 +2,6 @@ package vn.uit.healthos.feature.healthconnect
 
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
-import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -44,6 +42,7 @@ import vn.uit.healthos.core.designsystem.component.GlassListRow
 import vn.uit.healthos.core.designsystem.component.GlassSpinner
 import vn.uit.healthos.core.designsystem.component.GlassSwitch
 import vn.uit.healthos.core.designsystem.component.SectionHeader
+import vn.uit.healthos.core.platform.appDetailsSettingsIntent
 import vn.uit.healthos.core.ui.UiText
 import vn.uit.healthos.core.ui.asString
 import java.time.Instant
@@ -301,12 +300,7 @@ private fun openHealthConnectSettings(context: Context) {
         )
     }.onFailure {
         runCatching {
-            context.startActivity(
-                Intent(
-                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                    Uri.fromParts("package", context.packageName, null),
-                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-            )
+            context.startActivity(context.appDetailsSettingsIntent().addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
     }
 }

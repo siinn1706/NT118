@@ -16,6 +16,7 @@ import org.junit.Test
 import vn.uit.healthos.core.data.session.SessionTokens
 import vn.uit.healthos.core.data.session.TokenStore
 import java.io.IOException
+import java.util.concurrent.TimeUnit
 
 class ApiImageUrlTest {
 
@@ -126,6 +127,6 @@ class ApiImageUrlTest {
             threw = true
         }
         assertTrue(threw)
-        assertNull(foreignServer.takeRequest(100, java.util.concurrent.TimeUnit.MILLISECONDS))
+        assertNull(foreignServer.takeRequest(100, TimeUnit.MILLISECONDS))
     }
 }

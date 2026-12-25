@@ -1,6 +1,7 @@
 package vn.uit.healthos.feature.coach
 
 import android.util.Log
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import vn.uit.healthos.core.data.db.Snapshot
 import vn.uit.healthos.core.data.session.AppPreferencesRepository
@@ -12,6 +13,7 @@ import vn.uit.healthos.feature.meals.MealsRepository
 import vn.uit.healthos.feature.meals.PendingMealEntity
 import vn.uit.healthos.feature.widget.TodayRaw
 import vn.uit.healthos.feature.widget.TodaySnapshotRepository
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
@@ -56,7 +58,7 @@ internal object MealSlots {
     /** The cache can only say "nothing eaten yet" when the server confirmed it today; an older snapshot cannot. */
     fun isKnown(snapshot: Snapshot<List<MealResponseDto>>?, today: LocalDate, zone: ZoneId): Boolean {
         val confirmedOn = snapshot?.let {
-            java.time.Instant.ofEpochMilli(it.updatedAtMs).atZone(zone).toLocalDate()
+            Instant.ofEpochMilli(it.updatedAtMs).atZone(zone).toLocalDate()
         }
         return confirmedOn == today
     }
@@ -117,7 +119,7 @@ class CoachContextRepository @Inject constructor(
     private suspend fun <T> guarded(source: String, block: suspend () -> T): T? =
         try {
             block()
-        } catch (e: kotlinx.coroutines.CancellationException) {
+        } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "Coach signal '$source' unavailable: ${e.javaClass.simpleName}")

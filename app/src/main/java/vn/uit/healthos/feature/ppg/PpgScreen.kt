@@ -4,7 +4,6 @@ import vn.uit.healthos.core.designsystem.component.GlassProgressBar
 import vn.uit.healthos.core.designsystem.component.GlassBanner
 import vn.uit.healthos.core.designsystem.component.GlassBannerTone
 import android.Manifest
-import android.content.pm.PackageManager
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraMetadata
 import android.hardware.camera2.CaptureRequest
@@ -47,7 +46,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Air
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material3.Icon
@@ -93,6 +91,7 @@ import vn.uit.healthos.core.designsystem.component.VitalOrb
 import vn.uit.healthos.core.designsystem.component.VitalOrbDefaults
 import vn.uit.healthos.core.designsystem.theme.LocalVitalColors
 import vn.uit.healthos.core.designsystem.theme.tabular
+import vn.uit.healthos.core.platform.isGranted
 import java.util.concurrent.Executors
 import kotlin.math.roundToInt
 import vn.uit.healthos.core.ui.asString
@@ -111,11 +110,7 @@ fun PpgScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    var cameraGranted by remember {
-        mutableStateOf(
-            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED,
-        )
-    }
+    var cameraGranted by remember { mutableStateOf(context.isGranted(Manifest.permission.CAMERA)) }
     var showBreathingSheet by rememberSaveable { mutableStateOf(false) }
 
     val permLauncher = rememberLauncherForActivityResult(

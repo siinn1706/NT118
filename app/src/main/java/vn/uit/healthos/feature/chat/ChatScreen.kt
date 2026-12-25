@@ -2,7 +2,6 @@ package vn.uit.healthos.feature.chat
 
 import android.Manifest
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -30,6 +29,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -60,6 +60,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -78,7 +79,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -88,10 +88,8 @@ import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.shapes.Capsule
-import dagger.hilt.android.EntryPointAccessors
 import vn.uit.healthos.BuildConfig
 import vn.uit.healthos.R
-import vn.uit.healthos.core.network.ApiImageLoaderEntryPoint
 import vn.uit.healthos.core.network.isChatAttachmentUrl
 import vn.uit.healthos.core.network.resolveApiImageUrl
 import vn.uit.healthos.core.designsystem.component.ErrorState
@@ -115,9 +113,11 @@ import vn.uit.healthos.core.designsystem.glass.ScrollEdgeEffect
 import vn.uit.healthos.core.designsystem.glass.glassInset
 import vn.uit.healthos.core.designsystem.glass.liquidGlass
 import vn.uit.healthos.core.designsystem.theme.LocalReducedMotion
+import vn.uit.healthos.core.platform.isGranted
 import vn.uit.healthos.core.ui.BackgroundRefreshBar
 import vn.uit.healthos.core.ui.SkeletonList
 import vn.uit.healthos.core.ui.asString
+import vn.uit.healthos.core.ui.rememberApiImageLoader
 
 /** Image attachments are uploaded to storage and forwarded by ID to the AI stream endpoint. */
 private const val IMAGE_ATTACH_ENABLED = true
@@ -245,10 +245,7 @@ fun ChatScreen(
         }
     }
 
-    fun hasRecordAudioPermission(): Boolean = ContextCompat.checkSelfPermission(
-        context,
-        Manifest.permission.RECORD_AUDIO,
-    ) == PackageManager.PERMISSION_GRANTED
+    fun hasRecordAudioPermission(): Boolean = context.isGranted(Manifest.permission.RECORD_AUDIO)
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia(),
@@ -481,7 +478,7 @@ private fun ComposerBanner(state: ChatUiState, voiceError: Int?, onRetryLast: ()
  */
 @Composable
 private fun ChatAutoScrollEffect(
-    listState: androidx.compose.foundation.lazy.LazyListState,
+    listState: LazyListState,
     messages: List<ChatMessageUi>,
 ) {
     var followingBottom by remember { mutableStateOf(true) }
@@ -553,15 +550,7 @@ private fun Composer(
     onVoiceAccessibilityToggle: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val context = LocalContext.current
-    val apiImageLoader = remember(context) {
-        runCatching {
-            EntryPointAccessors.fromApplication(
-                context.applicationContext,
-                ApiImageLoaderEntryPoint::class.java,
-            ).apiImageLoader()
-        }.getOrNull()
-    }
+    val apiImageLoader = rememberApiImageLoader()
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -743,7 +732,7 @@ private fun HoldToTalkMicButton(
     val circleTint = when {
         voiceMicState.dragCancelled -> scheme.errorContainer.copy(alpha = 0.7f)
         voiceMicState.isActive -> scheme.tertiaryContainer.copy(alpha = 0.7f)
-        else -> androidx.compose.ui.graphics.Color.Unspecified
+        else -> Color.Unspecified
     }
 
     Box(

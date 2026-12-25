@@ -72,7 +72,6 @@ data class AuthUiState(
     // MFA
     val mfaChallengeId: String = "",
     val mfaCode: String = "",
-    val mfaExpiresInSeconds: Int = 300,
     /** Set when sign-in was refused because the account is waiting to be deleted; it authorizes one restore. */
     val restoreTicket: String? = null,
     /** The account was just restored, but MFA still asks for a fresh code before a session is issued. */
@@ -373,7 +372,6 @@ class AuthViewModel @Inject constructor(
                             it.copy(
                                 loading = false,
                                 mfaChallengeId = outcome.challengeId,
-                                mfaExpiresInSeconds = outcome.expiresInSeconds,
                                 mfaCode = "",
                             )
                         }
@@ -604,7 +602,6 @@ class AuthViewModel @Inject constructor(
                                 resetConfirmPassword = "",
                                 mfaChallengeId = outcome.challengeId,
                                 mfaCode = "",
-                                mfaExpiresInSeconds = outcome.expiresInSeconds,
                             )
                         }
                         _events.send(AuthNavEvent.ToMfa)

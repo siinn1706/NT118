@@ -29,6 +29,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import vn.uit.healthos.R
 import vn.uit.healthos.core.network.ApiResult
 import vn.uit.healthos.core.network.toUiText
+import vn.uit.healthos.core.time.CLOCK_FORMAT
 import vn.uit.healthos.core.ui.CacheFirstLoader
 import vn.uit.healthos.core.ui.CacheFirstState
 import vn.uit.healthos.core.ui.IncomingSharedImage
@@ -39,7 +40,6 @@ import java.io.File
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import javax.inject.Inject
 
 @Serializable
@@ -171,7 +171,7 @@ class MedsViewModel @Inject constructor(
         val currentZone = zone
         val cache = load.data
         val doseRows = doses.map { dose ->
-            DoseRowUi(dose, TIME_FORMAT.format(Instant.ofEpochMilli(dose.snoozedUntilMs ?: dose.scheduledAtMs).atZone(currentZone)))
+            DoseRowUi(dose, CLOCK_FORMAT.format(Instant.ofEpochMilli(dose.snoozedUntilMs ?: dose.scheduledAtMs).atZone(currentZone)))
         }
         val planRows = cache?.plans.orEmpty().map { plan ->
             PlanRowUi(
@@ -544,7 +544,6 @@ class MedsViewModel @Inject constructor(
 
     private companion object {
         val TIME_REGEX = Regex("^([01]\\d|2[0-3]):[0-5]\\d$")
-        val TIME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
         const val KEY_FORM = "meds.planForm"
         const val KEY_SCAN_BANNER = "meds.scanReviewBanner"
         val formJson = Json { ignoreUnknownKeys = true }

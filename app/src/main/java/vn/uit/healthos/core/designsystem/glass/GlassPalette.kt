@@ -3,6 +3,7 @@ package vn.uit.healthos.core.designsystem.glass
 import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import vn.uit.healthos.core.designsystem.theme.AccentPreset
 import vn.uit.healthos.core.designsystem.theme.BackgroundStyle
 import vn.uit.healthos.core.designsystem.theme.shiftHue
@@ -49,6 +50,9 @@ private fun glassColorsFromSeeds(seeds: List<Color>, style: BackgroundStyle, dar
  */
 fun GlassColors.withAppearance(dark: Boolean): GlassColors = neutralGlassColors(dark, aurora)
 
+/** Whether this is the dark palette, judged by the [GlassColors.base] behind the glass. */
+val GlassColors.isDark: Boolean get() = base.luminance() < 0.5f
+
 /** Colours between [start] and [stop] at [fraction]; the aurora of [start] is kept. */
 fun lerp(start: GlassColors, stop: GlassColors, fraction: Float): GlassColors = GlassColors(
     chromeFill = lerp(start.chromeFill, stop.chromeFill, fraction),
@@ -91,5 +95,3 @@ private fun neutralGlassColors(dark: Boolean, aurora: List<Color>): GlassColors 
 }
 
 val LightGlassColors: GlassColors = glassColorsFor(AccentPreset.Default, BackgroundStyle.Default, dark = false)
-
-val DarkGlassColors: GlassColors = glassColorsFor(AccentPreset.Default, BackgroundStyle.Default, dark = true)

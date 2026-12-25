@@ -145,11 +145,6 @@ class DampedDragAnimation(
         }
     }
 
-    /** Jumps without any motion (initial sync, or reduced motion). */
-    fun snapToValue(value: Float) {
-        animationScope.launch { valueAnimation.snapTo(value.coerceIn(valueRange)) }
-    }
-
     private fun updateVelocity() {
         velocityTracker.addPosition(SystemClock.uptimeMillis(), Offset(value, 0f))
         val target = velocityTracker.calculateVelocity().x / (valueRange.endInclusive - valueRange.start)

@@ -1,5 +1,7 @@
 package vn.uit.healthos.feature.safety
 
+import android.app.Activity
+import android.telephony.SmsManager
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -494,36 +496,35 @@ class SosDispatchLifecycleTest {
         val invalid = -1
         assertEquals(
             2,
-            SmsSender.resolveSmsSubscriptionId(
+            SmsSender.candidateSmsSubscriptionIds(
                 defaultSmsSubId = invalid,
                 defaultVoiceSubId = 2,
                 defaultDataSubId = 3,
                 defaultSubId = 4,
                 activeSubIds = listOf(5),
                 invalidSubId = invalid,
-            ),
+            ).firstOrNull(),
         )
         assertEquals(
             5,
-            SmsSender.resolveSmsSubscriptionId(
+            SmsSender.candidateSmsSubscriptionIds(
                 defaultSmsSubId = invalid,
                 defaultVoiceSubId = invalid,
                 defaultDataSubId = invalid,
                 defaultSubId = invalid,
                 activeSubIds = listOf(5, 6),
                 invalidSubId = invalid,
-            ),
+            ).firstOrNull(),
         )
-        assertEquals(
-            invalid,
-            SmsSender.resolveSmsSubscriptionId(
+        assertNull(
+            SmsSender.candidateSmsSubscriptionIds(
                 defaultSmsSubId = invalid,
                 defaultVoiceSubId = invalid,
                 defaultDataSubId = invalid,
                 defaultSubId = invalid,
                 activeSubIds = emptyList(),
                 invalidSubId = invalid,
-            ),
+            ).firstOrNull(),
         )
     }
 
@@ -540,17 +541,6 @@ class SosDispatchLifecycleTest {
             invalidSubId = invalid,
         )
         assertEquals(listOf(1, 2), candidates)
-        assertEquals(
-            1,
-            SmsSender.resolveSmsSubscriptionId(
-                defaultSmsSubId = invalid,
-                defaultVoiceSubId = invalid,
-                defaultDataSubId = 2,
-                defaultSubId = invalid,
-                activeSubIds = listOf(1, 2),
-                invalidSubId = invalid,
-            ),
-        )
         assertEquals(2, SmsSender.alternateSubscriptionId(candidates, failedSubId = 1, invalidSubId = invalid))
         assertEquals(1, SmsSender.alternateSubscriptionId(candidates, failedSubId = 2, invalidSubId = invalid))
         // A send on the platform default has no known SIM to avoid, so there is nothing to fail over to.
@@ -579,11 +569,11 @@ class SosDispatchLifecycleTest {
 
     @Test
     fun onlyNetworkUnreachableSendFailuresTriggerSimFailover() {
-        assertTrue(SmsSender.isFailoverResultCode(android.telephony.SmsManager.RESULT_ERROR_NO_SERVICE))
-        assertTrue(SmsSender.isFailoverResultCode(android.telephony.SmsManager.RESULT_ERROR_RADIO_OFF))
-        assertTrue(SmsSender.isFailoverResultCode(android.telephony.SmsManager.RESULT_ERROR_GENERIC_FAILURE))
-        assertFalse(SmsSender.isFailoverResultCode(android.app.Activity.RESULT_OK))
-        assertFalse(SmsSender.isFailoverResultCode(android.telephony.SmsManager.RESULT_ERROR_NULL_PDU))
+        assertTrue(SmsSender.isFailoverResultCode(SmsManager.RESULT_ERROR_NO_SERVICE))
+        assertTrue(SmsSender.isFailoverResultCode(SmsManager.RESULT_ERROR_RADIO_OFF))
+        assertTrue(SmsSender.isFailoverResultCode(SmsManager.RESULT_ERROR_GENERIC_FAILURE))
+        assertFalse(SmsSender.isFailoverResultCode(Activity.RESULT_OK))
+        assertFalse(SmsSender.isFailoverResultCode(SmsManager.RESULT_ERROR_NULL_PDU))
     }
 
     private class RecordingFailover(private val alternate: Int?) : SosController.SmsFailover {
@@ -646,7 +636,7 @@ class SosDispatchLifecycleTest {
         val failover = RecordingFailover(alternate = 2)
         val controller = failoverController(store, failover, FakeSideEffects())
         val key = SosEvents.phoneKey("0901000001")
-        val noService = android.telephony.SmsManager.RESULT_ERROR_NO_SERVICE
+        val noService = SmsManager.RESULT_ERROR_NO_SERVICE
 
         controller.recordSmsPart("evt-sim", key, 0, SmsPartOutcome.SEND_FAILED, attempt = 0, usedSubId = 1, resultCode = noService)
         // The second part of the first attempt fails too: it must not start a second retry.
@@ -680,7 +670,7 @@ class SosDispatchLifecycleTest {
         val noAlternate = RecordingFailover(alternate = null)
         failoverController(singleSim, noAlternate, FakeSideEffects()).recordSmsPart(
             "evt-sim", key, 0, SmsPartOutcome.SEND_FAILED, attempt = 0, usedSubId = 1,
-            resultCode = android.telephony.SmsManager.RESULT_ERROR_NO_SERVICE,
+            resultCode = SmsManager.RESULT_ERROR_NO_SERVICE,
         )
         assertTrue(noAlternate.resends.isEmpty())
         assertEquals(SmsStatus.FAILED, singleSim.event.value!!.contacts.single().sms.status)
@@ -689,7 +679,7 @@ class SosDispatchLifecycleTest {
         val dualSim = RecordingFailover(alternate = 2)
         failoverController(nullPdu, dualSim, FakeSideEffects()).recordSmsPart(
             "evt-sim", key, 0, SmsPartOutcome.SEND_FAILED, attempt = 0, usedSubId = 1,
-            resultCode = android.telephony.SmsManager.RESULT_ERROR_NULL_PDU,
+            resultCode = SmsManager.RESULT_ERROR_NULL_PDU,
         )
         assertTrue(dualSim.resends.isEmpty())
     }
@@ -701,7 +691,7 @@ class SosDispatchLifecycleTest {
         val sideEffects = FakeSideEffects()
         failoverController(store, failover, sideEffects).recordSmsPart(
             "evt-sim", SosEvents.phoneKey("0901000001"), 0, SmsPartOutcome.SEND_FAILED, attempt = 0, usedSubId = 1,
-            resultCode = android.telephony.SmsManager.RESULT_ERROR_RADIO_OFF,
+            resultCode = SmsManager.RESULT_ERROR_RADIO_OFF,
         )
         assertEquals(1, failover.resends.size)
         assertEquals(1, store.event.value!!.contacts.single().sms.attempt)

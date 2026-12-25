@@ -22,7 +22,6 @@ enum class OutdoorWarning {
 }
 
 data class ClimateAdvice(
-    val baseHydrationMl: Int,
     val heatBonusMl: Int,
     val totalHydrationTargetMl: Int,
     val outdoorWarning: OutdoorWarning,
@@ -54,7 +53,6 @@ object ClimateCoach {
         val fromUser = userWaterGoalMl != null
         if (conditions == null) {
             return ClimateAdvice(
-                baseHydrationMl = baseMl,
                 heatBonusMl = 0,
                 totalHydrationTargetMl = baseMl,
                 outdoorWarning = OutdoorWarning.NONE,
@@ -71,7 +69,6 @@ object ClimateCoach {
             else -> OutdoorWarning.NONE
         }
         return ClimateAdvice(
-            baseHydrationMl = baseMl,
             heatBonusMl = heatBonus,
             totalHydrationTargetMl = baseMl + heatBonus,
             outdoorWarning = warning,

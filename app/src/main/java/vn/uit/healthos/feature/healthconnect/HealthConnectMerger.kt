@@ -24,7 +24,7 @@ data class PreparedHeartRateRecord(
 )
 
 /**
- * Pure-Kotlin anti-duplication, echo-suppression, account-isolation, and batching rules for Phase 6 Health Connect.
+ * Pure-Kotlin anti-duplication, echo-suppression, account-isolation, and batching rules for Health Connect.
  * Zero Android SDK imports so every invariant is 100% JVM unit-testable.
  */
 object HealthConnectMerger {

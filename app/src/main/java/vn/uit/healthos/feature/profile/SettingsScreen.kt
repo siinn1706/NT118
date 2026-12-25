@@ -5,10 +5,7 @@ import vn.uit.healthos.core.designsystem.motion.rememberGlassMorphAnchor
 import vn.uit.healthos.core.designsystem.motion.GlassMorphAnchor
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
-import android.content.Intent
-import android.net.Uri
 import android.os.Build
-import android.provider.Settings
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -77,6 +74,7 @@ import vn.uit.healthos.core.designsystem.glass.LocalInsideGlass
 import vn.uit.healthos.core.designsystem.theme.AccentPreset
 import vn.uit.healthos.core.designsystem.theme.BackgroundStyle
 import vn.uit.healthos.core.designsystem.theme.ThemeMode
+import vn.uit.healthos.core.platform.appDetailsSettingsIntent
 import vn.uit.healthos.feature.coach.CoachSettingsSection
 import vn.uit.healthos.feature.healthconnect.HealthConnectSettingsSection
 import vn.uit.healthos.feature.safety.card.EmergencyCardWidgetReceiver
@@ -409,13 +407,7 @@ private fun AddWidgetDialog(onDismiss: () -> Unit, origin: GlassMorphAnchor) {
             // Replaces the list: below it, the advice and the close button would not fit on the screen.
             PlainButton(
                 text = stringResource(R.string.settings_add_widget_open_app_settings),
-                onClick = {
-                    val intent = Intent(
-                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                        Uri.parse("package:${context.packageName}"),
-                    )
-                    runCatching { context.startActivity(intent) }
-                },
+                onClick = { runCatching { context.startActivity(context.appDetailsSettingsIntent()) } },
                 modifier = Modifier.fillMaxWidth(),
             )
             PlainButton(

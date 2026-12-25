@@ -6,6 +6,7 @@ import androidx.compose.ui.geometry.Size
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.abs
 
 /** Geometry of platters, menus and dialogs that grow out of their trigger. */
 class OriginMorphTest {
@@ -26,8 +27,8 @@ class OriginMorphTest {
         val origin = Rect(300f, 40f, 348f, 88f)
         val target = Rect(100f, 300f, 300f, 500f)
         val early = originMorphOffset(origin, target, 0.1f) + target.center
-        val dx = kotlin.math.abs(early.x - origin.center.x)
-        val dy = kotlin.math.abs(early.y - origin.center.y)
+        val dx = abs(early.x - origin.center.x)
+        val dy = abs(early.y - origin.center.y)
         assertTrue("moves more vertically than sideways early on ($dx, $dy)", dy > dx)
     }
 

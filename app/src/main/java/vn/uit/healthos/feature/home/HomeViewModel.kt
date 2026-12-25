@@ -42,6 +42,7 @@ import vn.uit.healthos.feature.ppg.LatestPpgReading
 import vn.uit.healthos.feature.ppg.PpgRepository
 import vn.uit.healthos.feature.hydration.HydrationRepository
 import vn.uit.healthos.feature.meals.MealsRepository
+import vn.uit.healthos.core.time.CLOCK_FORMAT
 import vn.uit.healthos.core.time.localDayTicker
 import vn.uit.healthos.feature.profile.ProfileRepository
 import vn.uit.healthos.feature.steps.DailyStepEntity
@@ -53,7 +54,6 @@ import vn.uit.healthos.feature.widget.WidgetUpdater
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import javax.inject.Inject
 
 enum class TrendMetric { STEPS, HEART_RATE }
@@ -418,7 +418,7 @@ class HomeViewModel @Inject constructor(
             pendingSyncCount = pendingCount,
             lastUpdatedMs = base.cached?.updatedAtMs,
             lastUpdatedTime = base.cached?.updatedAtMs?.let {
-                TIME_FORMAT.format(Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()))
+                CLOCK_FORMAT.format(Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()))
             },
         )
     }
@@ -439,10 +439,6 @@ class HomeViewModel @Inject constructor(
         val latestPpg: LatestPpgReading?,
         val pendingCalories: Double,
     )
-
-    private companion object {
-        val TIME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
-    }
 }
 
 /**

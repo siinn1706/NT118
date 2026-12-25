@@ -8,13 +8,13 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import vn.uit.healthos.core.data.session.AppPreferences
 import vn.uit.healthos.core.data.session.AppPreferencesRepository
 import vn.uit.healthos.core.designsystem.glass.GlassRoot
 import vn.uit.healthos.core.designsystem.glass.LocalGlassColors
 import vn.uit.healthos.core.designsystem.glass.auroraFor
+import vn.uit.healthos.core.designsystem.glass.isDark
 import vn.uit.healthos.core.designsystem.theme.AccentPreset
 import vn.uit.healthos.core.designsystem.theme.BackgroundStyle
 import vn.uit.healthos.core.designsystem.theme.HealthOsTheme
@@ -44,7 +44,7 @@ internal fun SafetyGlassRoot(
     ) {
         val base = LocalGlassColors.current
         val colors = if (alert) {
-            val dark = base.base.luminance() < 0.5f
+            val dark = base.isDark
             val seed = MaterialTheme.colorScheme.error
             base.copy(aurora = alertAurora(seed, loaded?.backgroundStyle ?: BackgroundStyle.Default, dark))
         } else {

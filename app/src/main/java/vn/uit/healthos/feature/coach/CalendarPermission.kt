@@ -1,12 +1,9 @@
 package vn.uit.healthos.feature.coach
 
+import vn.uit.healthos.core.platform.appDetailsSettingsIntent
+import vn.uit.healthos.core.platform.findActivity
 import android.Manifest
-import android.app.Activity
-import android.content.Context
-import android.content.ContextWrapper
 import android.content.Intent
-import android.net.Uri
-import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
@@ -43,16 +40,7 @@ fun rememberCalendarPermissionRequest(onResult: (granted: Boolean) -> Unit): Cal
         request = { launcher.launch(Manifest.permission.READ_CALENDAR) },
         permanentlyDenied = permanentlyDenied,
         openAppSettings = {
-            context.startActivity(
-                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-            )
+            context.startActivity(context.appDetailsSettingsIntent().addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         },
     )
-}
-
-internal tailrec fun Context.findActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.findActivity()
-    else -> null
 }

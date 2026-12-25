@@ -21,7 +21,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -49,6 +48,7 @@ import com.kyant.shapes.Capsule
 import vn.uit.healthos.core.designsystem.glass.DampedDragAnimation
 import vn.uit.healthos.core.designsystem.glass.LocalGlassBackdrops
 import vn.uit.healthos.core.designsystem.glass.LocalGlassColors
+import vn.uit.healthos.core.designsystem.glass.isDark
 import vn.uit.healthos.core.designsystem.glass.liquidThumb
 import vn.uit.healthos.core.designsystem.theme.LocalReducedMotion
 
@@ -74,7 +74,7 @@ fun GlassSwitch(
     enabled: Boolean = true,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val dark = LocalGlassColors.current.base.luminance() < 0.5f
+    val dark = LocalGlassColors.current.isDark
     val onColor = scheme.primary
     val offColor = if (dark) Color(0xFF787880).copy(alpha = 0.36f) else Color(0xFF787878).copy(alpha = 0.2f)
     val interactive = enabled && onCheckedChange != null

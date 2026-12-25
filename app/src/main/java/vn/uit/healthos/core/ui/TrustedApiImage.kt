@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.LocalContext
 import coil3.compose.AsyncImage
 import dagger.hilt.android.EntryPointAccessors
 import vn.uit.healthos.BuildConfig
+import vn.uit.healthos.core.network.ApiImageLoader
 import vn.uit.healthos.core.network.ApiImageLoaderEntryPoint
 import vn.uit.healthos.core.network.isTrustedApiImageUrl
 import vn.uit.healthos.core.network.resolveApiImageUrl
@@ -37,15 +38,7 @@ fun TrustedApiImage(
     val needsAuth = remember(resolvedUrl) {
         resolvedUrl != null && isTrustedApiImageUrl(resolvedUrl, BuildConfig.HEALTHOS_BASE_URL)
     }
-    val context = LocalContext.current
-    val apiImageLoader = remember(context) {
-        runCatching {
-            EntryPointAccessors.fromApplication(
-                context.applicationContext,
-                ApiImageLoaderEntryPoint::class.java,
-            ).apiImageLoader()
-        }.getOrNull()
-    }
+    val apiImageLoader = rememberApiImageLoader()
     val canLoad = resolvedUrl != null && (!needsAuth || apiImageLoader != null)
     var loaded by remember(resolvedUrl) { mutableStateOf(false) }
     var failed by remember(resolvedUrl) { mutableStateOf(false) }
@@ -76,5 +69,19 @@ fun TrustedApiImage(
                 )
             }
         }
+    }
+}
+
+/** The authenticated image loader, or null where the app's Hilt graph is not available. */
+@Composable
+internal fun rememberApiImageLoader(): ApiImageLoader? {
+    val context = LocalContext.current
+    return remember(context) {
+        runCatching {
+            EntryPointAccessors.fromApplication(
+                context.applicationContext,
+                ApiImageLoaderEntryPoint::class.java,
+            ).apiImageLoader()
+        }.getOrNull()
     }
 }

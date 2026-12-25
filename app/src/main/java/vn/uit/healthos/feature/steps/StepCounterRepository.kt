@@ -108,7 +108,6 @@ class StepCounterRepository internal constructor(
     private val observeUserId: () -> Flow<String?>,
     private val onCoachPoke: () -> Unit,
     private val schedulePeriodicWork: () -> Unit,
-    private val cancelPeriodicWork: () -> Unit,
     private val bootCountProvider: () -> Long,
     private val clock: () -> Long = System::currentTimeMillis,
     private val zoneProvider: () -> ZoneId = ZoneId::systemDefault,
@@ -148,7 +147,6 @@ class StepCounterRepository internal constructor(
                 request,
             )
         },
-        cancelPeriodicWork = { workManager.cancelUniqueWork(StepSyncWorker.UNIQUE_NAME) },
         bootCountProvider = { readDeviceBootCount(context) },
     )
 
@@ -278,8 +276,6 @@ class StepCounterRepository internal constructor(
     }
 
     fun schedulePeriodicSync() = schedulePeriodicWork()
-
-    fun cancelPeriodicSync() = cancelPeriodicWork()
 
     private fun dateIsoFor(epochMs: Long): String =
         Instant.ofEpochMilli(epochMs).atZone(zoneProvider()).toLocalDate().toString()

@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.merge
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -117,7 +118,7 @@ class NetworkFriendsRepository @Inject constructor(
         else -> null
     }
 
-    private fun <T> decode(serializer: kotlinx.serialization.KSerializer<T>, element: JsonObject): T? = try {
+    private fun <T> decode(serializer: KSerializer<T>, element: JsonObject): T? = try {
         json.decodeFromJsonElement(serializer, element)
     } catch (e: SerializationException) {
         null

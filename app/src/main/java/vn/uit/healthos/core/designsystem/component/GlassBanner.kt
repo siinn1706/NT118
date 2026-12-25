@@ -21,7 +21,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -37,6 +36,7 @@ import vn.uit.healthos.core.designsystem.glass.LocalGlassColors
 import vn.uit.healthos.core.designsystem.glass.LocalInsideGlass
 import vn.uit.healthos.core.designsystem.glass.concentricRadius
 import vn.uit.healthos.core.designsystem.glass.glassInset
+import vn.uit.healthos.core.designsystem.glass.isDark
 import vn.uit.healthos.core.designsystem.glass.liquidGlass
 import com.kyant.shapes.RoundedRectangle
 import androidx.compose.runtime.remember
@@ -65,7 +65,7 @@ fun GlassBanner(
     onAction: (() -> Unit)? = null,
     onDismiss: (() -> Unit)? = null,
 ) {
-    val dark = LocalGlassColors.current.base.luminance() < 0.5f
+    val dark = LocalGlassColors.current.isDark
     val palette = bannerPalette(tone, dark)
     val inside = LocalInsideGlass.current
     val containerRadius = LocalContainerRadius.current

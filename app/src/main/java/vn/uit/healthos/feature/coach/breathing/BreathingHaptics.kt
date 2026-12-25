@@ -1,12 +1,12 @@
 package vn.uit.healthos.feature.coach.breathing
 
+import vn.uit.healthos.core.platform.defaultVibrator
 import android.content.Context
 import android.os.Build
 import android.os.SystemClock
 import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
-import android.os.VibratorManager
 import androidx.annotation.RequiresApi
 
 /**
@@ -23,7 +23,7 @@ import androidx.annotation.RequiresApi
  */
 class BreathingHaptics(context: Context) {
 
-    private val vibrator: Vibrator? = resolveVibrator(context.applicationContext)
+    private val vibrator: Vibrator? = runCatching { context.applicationContext.defaultVibrator() }.getOrNull()
 
     /** `SystemClock.elapsedRealtime()` at which the last cue started here has certainly finished. */
     @Volatile
@@ -139,17 +139,6 @@ class BreathingHaptics(context: Context) {
     private class Cue(val effect: VibrationEffect, val durationMs: Long)
 
     private class Primitive(val id: Int, val scale: Float, val delayMs: Int = 0)
-
-    private companion object {
-        fun resolveVibrator(context: Context): Vibrator? = runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                context.getSystemService(VibratorManager::class.java)?.defaultVibrator
-            } else {
-                @Suppress("DEPRECATION")
-                context.getSystemService(Vibrator::class.java)
-            }
-        }.getOrNull()
-    }
 }
 
 /** The timing rules behind [BreathingHaptics.cancel]; nothing here touches Android. */

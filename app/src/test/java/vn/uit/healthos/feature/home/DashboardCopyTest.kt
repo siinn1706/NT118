@@ -2,7 +2,6 @@ package vn.uit.healthos.feature.home
 
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Test
 import vn.uit.healthos.R
 import java.io.File
@@ -29,13 +28,9 @@ class DashboardCopyTest {
         "EXERCISE_BALANCED_REST",
     )
 
-    /** Every `ai_insight.insight_code` the dashboard summary can emit. */
-    private val backendInsightCodes = setOf("CALORIE_LOW", "CALORIE_HIGH", "CALORIE_NORMAL", "ACTIVITY_GOOD")
-
     @Test
     fun everyBackendCodeHasLocalizedCopy() {
         assertEquals(backendExerciseCodes, DashboardCopy.exerciseCopy.keys)
-        assertEquals(backendInsightCodes, DashboardCopy.insightCopy.keys)
     }
 
     @Test
@@ -46,9 +41,6 @@ class DashboardCopyTest {
             val message = strings.getValue(resourceName(copy.message))
             assertEquals("$code title", 0, placeholderCount(title))
             assertEquals("$code message", copy.paramKeys.size, placeholderCount(message))
-        }
-        DashboardCopy.insightCopy.values.forEach { id ->
-            assertNotNull(strings[resourceName(id)])
         }
     }
 
@@ -92,22 +84,6 @@ class DashboardCopyTest {
 
         assertEquals(UiText.Raw("Đi bộ sau bữa tối"), ui.title)
         assertEquals(UiText.Raw("Đi bộ 15 phút."), ui.message)
-    }
-
-    @Test
-    fun insightUsesCodeThenGenericFallback() {
-        assertEquals(
-            UiText.Res(R.string.home_insight_calorie_low),
-            DashboardCopy.insightText(DashboardAiInsightDto(text = "CALORIE_LOW", insightCode = "CALORIE_LOW")),
-        )
-        assertEquals(
-            UiText.Res(R.string.home_insight_activity_good),
-            DashboardCopy.insightText(DashboardAiInsightDto(text = "ACTIVITY_GOOD")),
-        )
-        assertEquals(
-            UiText.Res(R.string.home_insight_generic),
-            DashboardCopy.insightText(DashboardAiInsightDto(text = "SLEEP_GREAT")),
-        )
     }
 
     @Test

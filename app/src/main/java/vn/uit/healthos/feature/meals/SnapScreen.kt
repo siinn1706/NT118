@@ -15,7 +15,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.PaddingValues
 import android.Manifest
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.util.Log
 import androidx.activity.compose.BackHandler
@@ -53,12 +52,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil3.compose.AsyncImage
 import vn.uit.healthos.R
 import vn.uit.healthos.core.designsystem.component.DetailScaffold
 import vn.uit.healthos.core.designsystem.component.PrimaryButton
 import vn.uit.healthos.core.designsystem.component.SecondaryButton
+import vn.uit.healthos.core.platform.isGranted
 import vn.uit.healthos.core.ui.asString
 
 @Composable
@@ -72,11 +73,7 @@ fun SnapScreen(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    var cameraGranted by remember {
-        mutableStateOf(
-            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED,
-        )
-    }
+    var cameraGranted by remember { mutableStateOf(context.isGranted(Manifest.permission.CAMERA)) }
     var captureFailed by remember { mutableStateOf(false) }
     var capturing by remember { mutableStateOf(false) }
     val imageCapture = remember {
@@ -288,7 +285,7 @@ fun SnapScreen(
 @Composable
 private fun CameraPreviewSurface(
     imageCapture: ImageCapture,
-    lifecycleOwner: androidx.lifecycle.LifecycleOwner,
+    lifecycleOwner: LifecycleOwner,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current

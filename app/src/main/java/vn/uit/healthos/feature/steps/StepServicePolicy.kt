@@ -1,9 +1,8 @@
 package vn.uit.healthos.feature.steps
 
+import vn.uit.healthos.core.platform.isGranted
 import android.Manifest
 import android.content.Context
-import android.content.pm.PackageManager
-import androidx.core.content.ContextCompat
 import kotlin.math.abs
 
 /** Pure rules for when the step service runs and when it refreshes the home-screen widgets. */
@@ -34,6 +33,5 @@ object StepServicePolicy {
     }
 
     fun hasActivityRecognition(context: Context): Boolean =
-        ContextCompat.checkSelfPermission(context, Manifest.permission.ACTIVITY_RECOGNITION) ==
-            PackageManager.PERMISSION_GRANTED
+        context.isGranted(Manifest.permission.ACTIVITY_RECOGNITION)
 }

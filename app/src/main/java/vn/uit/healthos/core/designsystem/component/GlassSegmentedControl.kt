@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -25,7 +24,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -52,6 +50,7 @@ import vn.uit.healthos.core.designsystem.glass.LocalInsideGlass
 import vn.uit.healthos.core.designsystem.glass.drawFaded
 import vn.uit.healthos.core.designsystem.glass.glassInset
 import vn.uit.healthos.core.designsystem.glass.glassRendering
+import vn.uit.healthos.core.designsystem.glass.isDark
 import vn.uit.healthos.core.designsystem.glass.liquidGlass
 import vn.uit.healthos.core.designsystem.glass.liquidThumb
 import vn.uit.healthos.core.designsystem.theme.LocalReducedMotion
@@ -78,7 +77,7 @@ fun GlassSegmentedControl(
     val count = options.size
     val scheme = MaterialTheme.colorScheme
     val colors = LocalGlassColors.current
-    val dark = colors.base.luminance() < 0.5f
+    val dark = colors.isDark
     val thumbColor = if (dark) Color(0xFF636366) else Color.White
     val labelColor = if (enabled) scheme.onSurface else scheme.onSurface.copy(alpha = 0.38f)
     val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr

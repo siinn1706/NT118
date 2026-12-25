@@ -64,10 +64,10 @@ import vn.uit.healthos.core.designsystem.glass.GlassTokens
 import vn.uit.healthos.core.designsystem.glass.LocalBottomChromeInset
 import vn.uit.healthos.core.designsystem.glass.glassInset
 import vn.uit.healthos.core.designsystem.glass.liquidGlass
+import vn.uit.healthos.core.time.CLOCK_FORMAT
 import vn.uit.healthos.core.ui.asString
 import java.time.Instant
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 @Composable
 fun DirectChatScreen(
@@ -152,7 +152,7 @@ private fun ChatStatusHeader(state: DirectChatUiState, onReload: () -> Unit) {
 private fun MessageList(state: DirectChatUiState, onLoadOlder: () -> Unit, onRetry: (DmMessageUi) -> Unit) {
     val listState = rememberLazyListState()
     val newestFirst = remember(state.messages) { state.messages.asReversed() }
-    val timeFormat = remember { DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault()) }
+    val timeFormat = remember { CLOCK_FORMAT.withZone(ZoneId.systemDefault()) }
 
     // Follow new messages while the newest one is on screen.
     val newestId = newestFirst.firstOrNull()?.id

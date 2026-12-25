@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Air
@@ -27,9 +26,9 @@ import vn.uit.healthos.core.designsystem.component.AdaptiveRow
 import vn.uit.healthos.core.designsystem.component.BentoCard
 import vn.uit.healthos.core.designsystem.theme.LocalVitalColors
 import vn.uit.healthos.core.designsystem.theme.tabular
+import vn.uit.healthos.core.time.CLOCK_FORMAT
 import java.time.Instant
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 import java.util.Locale
 
@@ -41,7 +40,7 @@ fun ClimateCard(
 ) {
     val timeText = Instant.ofEpochMilli(conditions.fetchedAtMs)
         .atZone(ZoneId.systemDefault())
-        .format(DateTimeFormatter.ofPattern("HH:mm"))
+        .format(CLOCK_FORMAT)
 
     BentoCard(modifier = modifier.fillMaxWidth()) {
         // The place and time stay at the end of the title line only while both fit unbroken; otherwise they wrap

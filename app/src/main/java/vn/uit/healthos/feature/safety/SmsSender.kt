@@ -1,15 +1,15 @@
 package vn.uit.healthos.feature.safety
 
+import vn.uit.healthos.core.platform.isGranted
+import vn.uit.healthos.core.time.CLOCK_FORMAT
 import android.Manifest
 import android.app.PendingIntent
 import android.content.Context
-import android.content.pm.PackageManager
 import android.os.Build
 import android.telephony.SmsManager
 import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
 import android.util.Log
-import androidx.core.content.ContextCompat
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.time.Instant
 import java.time.ZoneId
@@ -56,8 +56,7 @@ object SosSmsFormatter {
         if (location != null) {
             val fixTimeMs = location.fixTimeMs
             if (fixTimeMs != null && LocationFreshness.shouldLabelTime(occurredAt.toEpochMilli(), fixTimeMs)) {
-                val fixLabel = Instant.ofEpochMilli(fixTimeMs).atZone(zone)
-                    .format(DateTimeFormatter.ofPattern("HH:mm"))
+                val fixLabel = Instant.ofEpochMilli(fixTimeMs).atZone(zone).format(CLOCK_FORMAT)
                 sb.append(" Vị trí (lúc ").append(fixLabel).append("): ").append(location.mapsUrl())
             } else {
                 sb.append(" Vị trí: ").append(location.mapsUrl())
@@ -89,10 +88,7 @@ data class SmsLaunchResult(
 class SmsSender @Inject constructor(
     @param:ApplicationContext private val context: Context,
 ) {
-    fun hasPermission(): Boolean = ContextCompat.checkSelfPermission(
-        context,
-        Manifest.permission.SEND_SMS,
-    ) == PackageManager.PERMISSION_GRANTED
+    fun hasPermission(): Boolean = context.isGranted(Manifest.permission.SEND_SMS)
 
     /**
      * Sends [message] to [phone]. [attempt] tags the report intents so reports from an abandoned attempt are
@@ -242,7 +238,8 @@ class SmsSender @Inject constructor(
         /**
          * Orders the subscriptions an emergency SMS should try: the default SMS SIM, the default voice SIM, any
          * active SIM that is not the default data SIM (a data-only travel eSIM often cannot send SMS), the
-         * generic default, and only then the data SIM. Invalid and duplicate ids are dropped.
+         * generic default, and only then the data SIM. Invalid and duplicate ids are dropped, so the SMS still goes
+         * out over an active SIM when Dual-SIM is set to "Ask every time" and has no default.
          */
         fun candidateSmsSubscriptionIds(
             defaultSmsSubId: Int,
@@ -263,26 +260,6 @@ class SmsSender @Inject constructor(
             .distinct()
             .take(MAX_SMS_SUBSCRIPTIONS)
             .toList()
-
-        /**
-         * Resolves a concrete subscription id when Dual-SIM is set to "Ask every time"
-         * ([SubscriptionManager.INVALID_SUBSCRIPTION_ID]) so emergency SMS still goes out over an active SIM.
-         */
-        fun resolveSmsSubscriptionId(
-            defaultSmsSubId: Int,
-            defaultVoiceSubId: Int,
-            defaultDataSubId: Int,
-            defaultSubId: Int,
-            activeSubIds: List<Int> = emptyList(),
-            invalidSubId: Int = SubscriptionManager.INVALID_SUBSCRIPTION_ID,
-        ): Int = candidateSmsSubscriptionIds(
-            defaultSmsSubId,
-            defaultVoiceSubId,
-            defaultDataSubId,
-            defaultSubId,
-            activeSubIds,
-            invalidSubId,
-        ).firstOrNull() ?: invalidSubId
 
         /** The first candidate other than [failedSubId]; none when the failed send used the platform default. */
         fun alternateSubscriptionId(

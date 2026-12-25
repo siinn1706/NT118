@@ -5,6 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.PI
+import kotlin.math.log2
 import kotlin.math.pow
 import kotlin.math.sin
 
@@ -52,7 +53,7 @@ class PpgExposureControllerTest {
                 PpgExposure.Auto -> redAtAutoStops
                 is PpgExposure.Locked -> redAtAutoStops + e.compensationIndex * capabilities.compensationStep
                 is PpgExposure.Manual ->
-                    redAtManualBaseStops + kotlin.math.log2(e.exposureTimeNs * e.sensitivity / 833_333_300.0)
+                    redAtManualBaseStops + log2(e.exposureTimeNs * e.sensitivity / 833_333_300.0)
             }
             val pulse = 1.0 + 0.02 * sin(2.0 * PI * pulseHz * tMs / 1_000.0)
             val red = 255.0 * (2.0.pow(stops) * pulse).coerceAtMost(1.0).pow(1 / 2.2)

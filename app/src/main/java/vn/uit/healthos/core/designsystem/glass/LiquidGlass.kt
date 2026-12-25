@@ -56,7 +56,6 @@ object GlassTokens {
     val MinTouchTarget = 48.dp
 
     val CardShape = RoundedRectangle(CardRadius)
-    val ControlShape = RoundedRectangle(ControlRadius)
 }
 
 /**

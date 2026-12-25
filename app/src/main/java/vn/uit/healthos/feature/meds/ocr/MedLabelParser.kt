@@ -126,6 +126,13 @@ object MedLabelParser {
     private val DATE_REGEX = Regex("""\b\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b|\b\d{1,2}[./-]\d{4}\b""")
     private val PHONE_DIGIT_RUN = Regex("""(?:\+?\d[\d\s.\-()]{7,}\d)""")
     private val MULTI_SPACE = Regex("""\s+""")
+    private val NON_ALPHANUMERIC = Regex("""[^a-z0-9]""")
+    private val TRAILING_ML = Regex("""\d\s*ml$""")
+
+    // Pack layout ("3 vỉ x 10 viên"), a leading part of the day ("Sáng ...") and Latin dosing codes, on folded text.
+    private val BLISTER_COUNT_REGEX = Regex("""\b\d+\s*vi\s*[x×]\s*\d+\s*vien\b""")
+    private val LEADING_DAY_PART = Regex("""^(?:sang|trua|chieu|toi)\b""")
+    private val FREQ_LATIN_REGEX = Regex("""\b(?:qd|od|bid|tid|qid)\b""")
 
     // Administrative / packaging noise phrases (checked against accent-folded lowercase lines).
     private val ADMIN_NOISE_PHRASES = listOf(
@@ -431,23 +438,23 @@ object MedLabelParser {
             val letters = raw.count(Char::isLetter)
             if (digits >= 8 && letters <= 6) return true
         }
-        val withoutDates = DATE_REGEX.replace(folded, "").replace(Regex("""[^a-z0-9]"""), "")
+        val withoutDates = DATE_REGEX.replace(folded, "").replace(NON_ALPHANUMERIC, "")
         if (DATE_REGEX.containsMatchIn(folded) && withoutDates.length <= 4) return true
         return false
     }
 
     private fun isPackagingLine(folded: String): Boolean =
         PACKAGING_LINE_PREFIXES.any { folded.startsWith(it) } ||
-            Regex("""\b\d+\s*vi\s*[x×]\s*\d+\s*vien\b""").containsMatchIn(folded)
+            BLISTER_COUNT_REGEX.containsMatchIn(folded)
 
     private fun isDosageLine(folded: String): Boolean =
         DOSAGE_LINE_PREFIXES.any { folded.startsWith(it) } ||
-            Regex("""^(?:sang|trua|chieu|toi)\b""").containsMatchIn(folded) ||
+            LEADING_DAY_PART.containsMatchIn(folded) ||
             FREQ_VI_REGEX.containsMatchIn(folded) ||
             FREQ_EN_REGEX.containsMatchIn(folded) ||
             INTERVAL_RANGE_REGEX.containsMatchIn(folded) ||
             INTERVAL_HOURS_REGEXES.any { it.containsMatchIn(folded) } ||
-            Regex("""\b(?:qd|od|bid|tid|qid)\b""").containsMatchIn(folded)
+            FREQ_LATIN_REGEX.containsMatchIn(folded)
 
     private fun containsPhrase(folded: String, phrase: String): Boolean {
         if (phrase.endsWith(".") || phrase.endsWith(":") || phrase.endsWith(" ")) {
@@ -472,7 +479,7 @@ object MedLabelParser {
                 val lower = value.lowercase(Locale.ROOT)
                 var score = 0
                 if (lower.contains("/")) score += 50
-                val isStandaloneMl = !lower.contains("/") && Regex("""\d\s*ml$""").containsMatchIn(lower)
+                val isStandaloneMl = !lower.contains("/") && TRAILING_ML.containsMatchIn(lower)
                 if (!isStandaloneMl) score += 30
                 if (!line.isPackagingNoise) score += 20
                 if (!line.isDosageLine) score += 15

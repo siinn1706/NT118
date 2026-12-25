@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -298,7 +299,7 @@ private fun AdherenceBreakdownBar(
 }
 
 @Composable
-private fun androidx.compose.foundation.layout.RowScope.Segment(weight: Float, color: Color) {
+private fun RowScope.Segment(weight: Float, color: Color) {
     if (weight > 0f) {
         Box(modifier = Modifier.weight(weight).height(14.dp).background(color))
     }

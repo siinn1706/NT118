@@ -10,12 +10,9 @@ import vn.uit.healthos.core.designsystem.component.GlassBanner
 import vn.uit.healthos.core.designsystem.component.GlassBannerTone
 import vn.uit.healthos.core.designsystem.component.GlassDialog
 import android.Manifest
-import android.app.Activity
 import android.app.NotificationManager
 import android.content.Context
-import android.content.ContextWrapper
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.nfc.NfcAdapter
 import android.os.Build
@@ -64,7 +61,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -77,6 +73,9 @@ import vn.uit.healthos.core.designsystem.component.GlassSpinner
 import vn.uit.healthos.core.designsystem.component.PrimaryButton
 import vn.uit.healthos.core.designsystem.component.SecondaryButton
 import vn.uit.healthos.core.designsystem.component.SectionHeader
+import vn.uit.healthos.core.platform.appDetailsSettingsIntent
+import vn.uit.healthos.core.platform.findActivity
+import vn.uit.healthos.core.platform.isGranted
 import vn.uit.healthos.core.ui.asString
 import vn.uit.healthos.feature.safety.card.EmergencyCardActivity
 import vn.uit.healthos.feature.safety.card.NfcPayloadPolicy
@@ -161,11 +160,7 @@ fun SafetyScreen(
             !granted && activity?.shouldShowRequestPermissionRationale(permission) == false
         }
         if (blocked && results.values.none { it }) {
-            val intent = Intent(
-                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                Uri.parse("package:${context.packageName}"),
-            )
-            runCatching { context.startActivity(intent) }
+            runCatching { context.startActivity(context.appDetailsSettingsIntent()) }
         }
     }
 
@@ -642,9 +637,6 @@ internal fun sosPermissions(): Array<String> = buildList {
     }
 }.toTypedArray()
 
-private fun Context.isGranted(permission: String): Boolean =
-    ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
-
 private fun Context.missingPermissions(permissions: Array<String>): Array<String> =
     permissions.filterNot { isGranted(it) }.toTypedArray()
 
@@ -817,10 +809,4 @@ private fun nfcFailureMessage(reason: NfcWriteFailureReason): String = when (rea
     )
     NfcWriteFailureReason.TagLost -> stringResource(R.string.safety_nfc_error_tag_lost)
     NfcWriteFailureReason.IoError -> stringResource(R.string.safety_nfc_error_io)
-}
-
-private tailrec fun Context.findActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.findActivity()
-    else -> null
 }

@@ -57,7 +57,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -76,6 +75,7 @@ import vn.uit.healthos.core.designsystem.glass.LocalGlassColors
 import vn.uit.healthos.core.designsystem.glass.LocalGlassOverlayHost
 import vn.uit.healthos.core.designsystem.glass.LocalInsideGlass
 import vn.uit.healthos.core.designsystem.glass.concentricRadius
+import vn.uit.healthos.core.designsystem.glass.isDark
 import vn.uit.healthos.core.designsystem.glass.liquidGlass
 import vn.uit.healthos.core.designsystem.theme.LocalReducedMotion
 
@@ -174,7 +174,7 @@ private fun AnimatedVisibilityScope.DialogOverlay(
 ) {
     // While fading out the dialog no longer reacts, so a second tap cannot fire an action twice.
     val active = transition.targetState == EnterExitState.Visible
-    val dark = LocalGlassColors.current.base.luminance() < 0.5f
+    val dark = LocalGlassColors.current.isDark
     BackHandler(enabled = active) { onDismissRequest() }
     Box(
         Modifier
@@ -247,7 +247,7 @@ private fun AnimatedVisibilityScope.MorphingDialogOverlay(
     val morphLayer = remember(origin, path) {
         originMorphLayer(origin = { origin.boundsInWindow() }, target = { target.value }, pathT = { path.value })
     }
-    val dark = LocalGlassColors.current.base.luminance() < 0.5f
+    val dark = LocalGlassColors.current.isDark
     val scrim = Color.Black.copy(alpha = if (dark) 0.48f else 0.28f)
     BackHandler(enabled = active) { onDismissRequest() }
     Box(
