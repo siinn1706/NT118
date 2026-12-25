@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="vb_background">#FF0A1512</color>
+    <color name="widget_preview_text">#FFF5F5F7</color>
+    <color name="widget_preview_text_muted">#FFC7C7CC</color>
 </resources>
