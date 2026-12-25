@@ -85,9 +85,10 @@ data class HomeUiState(
     val profileName: String = "",
     val avatarUrl: String? = null,
     val nextDose: DoseCacheEntity? = null,
-    /** [nextDose]'s due time as HH:mm in the medication time zone. */
+    /** When [nextDose] is due on this device's clock, with the date unless that is today. */
     val nextDoseTime: String? = null,
     val nextDoseOverdue: Boolean = false,
+    val nextDoseIsOnLaterDay: Boolean = false,
     val layout: HomeLayout = HomeLayout(),
     val editingLayout: Boolean = false,
     val lastUpdatedMs: Long? = null,
@@ -194,20 +195,33 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch {
             combine(medsRepository.observeNextDoseWindow(), minuteTicker()) { doses, nowMs ->
                 val zone = ZoneId.systemDefault()
-                val dose = NextDoseSelector.select(doses, nowMs, zone).next
-                val dueMs = dose?.let(NextDoseSelector::dueAtMs)
+                val agenda = NextDoseSelector.select(doses, nowMs, zone)
+                val dose = agenda.next
                 NextDoseUi(
                     dose = dose,
-                    time = dueMs?.let { TIME_FORMAT.format(Instant.ofEpochMilli(it).atZone(zone)) },
-                    overdue = dueMs != null && dueMs < nowMs,
+                    time = dose?.let { NextDoseSelector.dueText(it, nowMs, zone) },
+                    overdue = dose != null && NextDoseSelector.dueAtMs(dose) < nowMs,
+                    onLaterDay = agenda.nextIsOnLaterDay,
                 )
             }.distinctUntilChanged().flowOn(Dispatchers.Default).collect { next ->
-                _state.update { it.copy(nextDose = next.dose, nextDoseTime = next.time, nextDoseOverdue = next.overdue) }
+                _state.update {
+                    it.copy(
+                        nextDose = next.dose,
+                        nextDoseTime = next.time,
+                        nextDoseOverdue = next.overdue,
+                        nextDoseIsOnLaterDay = next.onLaterDay,
+                    )
+                }
             }
         }
     }
 
-    private data class NextDoseUi(val dose: DoseCacheEntity?, val time: String?, val overdue: Boolean)
+    private data class NextDoseUi(
+        val dose: DoseCacheEntity?,
+        val time: String?,
+        val overdue: Boolean,
+        val onLaterDay: Boolean,
+    )
 
     private fun observeCoach() {
         viewModelScope.launch {
@@ -269,6 +283,7 @@ class HomeViewModel @Inject constructor(
                             nextDose = current.nextDose,
                             nextDoseTime = current.nextDoseTime,
                             nextDoseOverdue = current.nextDoseOverdue,
+                            nextDoseIsOnLaterDay = current.nextDoseIsOnLaterDay,
                             layout = current.layout,
                             coachNudge = current.coachNudge,
                             editingLayout = current.editingLayout,

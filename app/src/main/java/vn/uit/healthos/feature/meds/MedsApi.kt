@@ -147,6 +147,8 @@ data class ReminderOccurrenceDto(
     @SerialName("scheduled_at") val scheduledAt: String,
     val status: String,
     @SerialName("snoozed_until") val snoozedUntil: String? = null,
+    @SerialName("medication_plan_id") val medicationPlanId: String? = null,
+    val strength: String? = null,
 )
 
 @Serializable

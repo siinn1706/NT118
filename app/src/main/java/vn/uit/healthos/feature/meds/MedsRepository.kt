@@ -390,9 +390,9 @@ class MedsRepository internal constructor(
                 fetched[occ.id] = DoseCacheEntity(
                     occurrenceId = occ.id,
                     reminderId = occ.reminderId,
-                    planId = "",
+                    planId = occ.medicationPlanId.orEmpty(),
                     planName = occ.title,
-                    strength = null,
+                    strength = occ.strength,
                     scheduledAtMs = ms,
                     status = occ.status,
                     snoozedUntilMs = occ.snoozedUntil?.let(::parseIsoMillis),

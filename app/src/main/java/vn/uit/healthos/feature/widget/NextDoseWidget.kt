@@ -27,9 +27,7 @@ import androidx.glance.layout.height
 import androidx.glance.layout.width
 import androidx.glance.semantics.contentDescription
 import androidx.glance.semantics.semantics
-import java.time.Instant
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -85,10 +83,8 @@ class NextDoseWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = NextDoseWidget()
 }
 
-private val TIME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
-
-private fun formatTime(ms: Long): String =
-    Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).toLocalTime().format(TIME_FORMAT)
+private fun dueText(dose: DoseCacheEntity): String =
+    NextDoseSelector.dueText(dose, System.currentTimeMillis(), ZoneId.systemDefault())
 
 @Composable
 private fun NextDoseContent(agenda: DoseAgenda, list: Boolean) {
@@ -115,7 +111,7 @@ private fun NextDoseContent(agenda: DoseAgenda, list: Boolean) {
                     CaptionText(context.getString(R.string.widget_dose_none), maxLines = 2)
                 }
             } else {
-                NextDoseRow(next, fallbackName)
+                NextDoseRow(next, fallbackName, answerable = !agenda.nextIsOnLaterDay)
             }
             if (list && agenda.laterToday.isNotEmpty()) {
                 Spacer(GlanceModifier.height(8.dp))
@@ -133,15 +129,16 @@ private fun NextDoseContent(agenda: DoseAgenda, list: Boolean) {
 
 /**
  * Name, strength and time are separate texts, so a long name is shortened without cutting "500 mg" to "50…".
- * Nobody should tick off a dose unseen, so a narrow widget gives up the button labels, then the snooze button.
+ * Nobody should tick off a dose unseen, so a narrow widget gives up the button labels, then the snooze button. A dose
+ * of a later day has no buttons at all.
  */
 @Composable
-private fun NextDoseRow(dose: DoseCacheEntity, fallbackName: String) {
+private fun NextDoseRow(dose: DoseCacheEntity, fallbackName: String, answerable: Boolean) {
     val context = LocalContext.current
     val name = dose.planName.ifBlank { fallbackName }
     val strength = dose.strength.orEmpty()
     val title = "$name $strength".trim()
-    val due = formatTime(NextDoseSelector.dueAtMs(dose))
+    val due = dueText(dose)
     val snoozed = dose.snoozedUntilMs != null
     val whenText = context.getString(if (snoozed) R.string.widget_dose_snoozed_until else R.string.widget_dose_at, due)
     val labelled = LocalSize.current.width >= NextDoseWidget.WIDE_ROW.width
@@ -163,6 +160,7 @@ private fun NextDoseRow(dose: DoseCacheEntity, fallbackName: String) {
                 CaptionText(due)
             }
         }
+        if (!answerable) return@Row
         Spacer(GlanceModifier.width(6.dp))
         PillButton(
             text = if (labelled) context.getString(R.string.widget_dose_taken) else "",
@@ -187,7 +185,7 @@ private fun NextDoseRow(dose: DoseCacheEntity, fallbackName: String) {
 @Composable
 private fun LaterDoseRow(dose: DoseCacheEntity, fallbackName: String) {
     Row(modifier = GlanceModifier.fillMaxWidth()) {
-        CaptionText(formatTime(NextDoseSelector.dueAtMs(dose)))
+        CaptionText(dueText(dose))
         Spacer(GlanceModifier.width(6.dp))
         Column(modifier = GlanceModifier.defaultWeight()) {
             CaptionText(dose.planName.ifBlank { fallbackName }, color = WidgetColors.onPanel)

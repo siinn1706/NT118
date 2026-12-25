@@ -643,6 +643,7 @@ private fun HomeTileContent(
             dose = state.nextDose,
             time = state.nextDoseTime.orEmpty(),
             overdue = state.nextDoseOverdue,
+            answerable = !state.nextDoseIsOnLaterDay,
             onTaken = actions.onMarkDoseTaken,
             onOpenMeds = navigation.onOpenMeds,
         )
@@ -724,6 +725,7 @@ private fun NextDoseTile(
     dose: DoseCacheEntity?,
     time: String,
     overdue: Boolean,
+    answerable: Boolean,
     onTaken: (DoseCacheEntity) -> Unit,
     onOpenMeds: () -> Unit,
 ) {
@@ -770,11 +772,13 @@ private fun NextDoseTile(
                     Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            PrimaryButton(
-                text = stringResource(R.string.meds_action_taken),
-                onClick = { onTaken(dose) },
-                leadingIcon = Icons.Rounded.Check,
-            )
+            if (answerable) {
+                PrimaryButton(
+                    text = stringResource(R.string.meds_action_taken),
+                    onClick = { onTaken(dose) },
+                    leadingIcon = Icons.Rounded.Check,
+                )
+            }
         }
     }
 }
