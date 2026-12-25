@@ -100,6 +100,9 @@ export function useChatDrafts(conversationId: string | null): UseChatDraftsResul
   // persist under the wrong user id (cross-user PHI leak guard).
   const userIdRef = useRef<string | null>(null);
   const [userIdReady, setUserIdReady] = useState(false);
+  const hydratedRef = useRef(false);
+  // Typed before the user id was known: kept here until it can be stored under the right user.
+  const typedEarlyRef = useRef<{ conversationId: string; content: string } | null>(null);
 
   // Generation token: incremented each time a draft hydration begins. The
   // hydration effect checks this before calling setDraftState so that a stale
@@ -134,6 +137,12 @@ export function useChatDrafts(conversationId: string | null): UseChatDraftsResul
     conversationIdRef.current = conversationId;
     if (!userIdReady) return;
     const gen = ++hydrateGenRef.current;
+    hydratedRef.current = true;
+    const early = typedEarlyRef.current;
+    typedEarlyRef.current = null;
+    if (early) writeDraft(userIdRef.current, early.conversationId, early.content);
+    // Newer than anything stored, and already on screen.
+    if (early && early.conversationId === conversationId) return;
     const loaded = readDraft(userIdRef.current, conversationId);
     if (gen !== hydrateGenRef.current) return; // stale: user switched conversation
     setDraftState(loaded);
@@ -150,6 +159,10 @@ export function useChatDrafts(conversationId: string | null): UseChatDraftsResul
     setDraftState(next);
     const id = conversationIdRef.current;
     if (!id) return;
+    if (!hydratedRef.current) {
+      typedEarlyRef.current = { conversationId: id, content: next };
+      return;
+    }
     if (flushTimerRef.current) clearTimeout(flushTimerRef.current);
     // Debounce so we don't write to localStorage on every keystroke.
     flushTimerRef.current = setTimeout(
@@ -160,6 +173,7 @@ export function useChatDrafts(conversationId: string | null): UseChatDraftsResul
 
   const clear = useCallback(() => {
     setDraftState("");
+    typedEarlyRef.current = null;
     const id = conversationIdRef.current;
     if (!id) return;
     if (flushTimerRef.current) {

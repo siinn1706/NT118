@@ -141,6 +141,22 @@ describe("useChatDrafts — hydration race (generation token)", () => {
     expect(result.current.draft).toBe("hello world");
   });
 
+  it("keeps what was typed before the user id arrived", async () => {
+    setStoredDraft("user-1", "conv-A", "older draft");
+    const { result } = renderHook(() => useChatDrafts("conv-A"));
+
+    act(() => {
+      result.current.setDraft("typed early");
+    });
+    await act(async () => {
+      resolveUserId("user-1");
+    });
+
+    expect(result.current.draft).toBe("typed early");
+    expect(JSON.parse(localStorage.getItem("user-1:chat-draft:conv-A")!).content).toBe("typed early");
+    expect(localStorage.getItem("anon:chat-draft:conv-A")).toBeNull();
+  });
+
   it("clear() empties the draft and removes localStorage entry", async () => {
     setStoredDraft("user-1", "conv-A", "saved draft");
 
