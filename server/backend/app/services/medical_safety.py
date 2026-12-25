@@ -129,6 +129,45 @@ _GENERAL_HEALTH_PHRASES = (
     "calories", "protein", "ngu", "dinh duong", "an uong", "tap luyen", "suc khoe",
 )
 
+# "liệt kê" (to list) contains "liệt" (paralysed), but "bố tôi bị liệt kê thuốc gì" is a real
+# paralysis report. So it only counts as a list request where a request can start: at the
+# beginning, after punctuation, or after a request word. Anything unclear stays an emergency.
+_REQUEST_START = (
+    r"^\W{0,10}|[\r\n.!?;:,]\W{0,10}"
+    r"|\b(?:hãy|giúp|giùm|nhờ|xin|vui lòng|làm ơn|bạn|bạn có thể|muốn|cần|bảng"
+    r"|(?:giúp|cho) (?:tôi|mình|em))[^\S\r\n]{1,10}"
+)
+_REQUEST_START_NO_ACCENTS = (
+    r"^\W{0,10}|[\r\n.!?]\W{0,10}"
+    r"|\b(?:giup|nho|xin|vui long|lam on|ban|ban co the|muon"
+    r"|(?:giup|cho) (?:toi|minh|em))[^\S\r\n]{1,10}"
+)
+_LIST_REQUEST = re.compile(
+    rf"({_REQUEST_START})liệt[^\S\r\n]{{1,10}}kê\b"
+    rf"|({_REQUEST_START_NO_ACCENTS})liet[^\S\r\n]{{1,10}}ke\b"
+)
+_NEXT_WORD = re.compile(r"\W{0,10}(\w{1,12})")
+# "liệt kể từ" (paralysed since) and "liệt kể cả" (paralysed including) are easily typed as "kê".
+_PARALYSIS_FOLLOWERS = frozenset({"tu", "ca"})
+_LEFTOVER_TONE_KEYS = "fsrxjw0123456789"
+
+
+def _drop_list_requests(value: object) -> object:
+    if not isinstance(value, str):
+        return value
+    text = unicodedata.normalize("NFC", value).lower()
+
+    def replace(match: re.Match[str]) -> str:
+        following = _NEXT_WORD.match(text, match.end())
+        word = _normalize_text(following.group(1)) if following else ""
+        if word.rstrip(_LEFTOVER_TONE_KEYS) in _PARALYSIS_FOLLOWERS:
+            return match.group(0)
+        # A placeholder word keeps the neighbours from joining into a new phrase.
+        return f"{match.group(1) or match.group(2) or ''} list "
+
+    return _LIST_REQUEST.sub(replace, text)
+
+
 def _normalize_text(value: object) -> str:
     if not isinstance(value, str):
         return ""
@@ -148,7 +187,7 @@ def _matches_any(normalized_text: str, phrases: tuple[str, ...]) -> bool:
 
 def detect_emergency_red_flags(text: object) -> list[str]:
     """Return stable emergency flag ids in registry order."""
-    normalized = _normalize_text(text)
+    normalized = _normalize_text(_drop_list_requests(text))
     if not normalized:
         return []
     return [flag.flag_id for flag in _EMERGENCY_FLAGS if _matches_any(normalized, flag.phrases)]

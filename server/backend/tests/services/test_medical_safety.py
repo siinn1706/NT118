@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import time
+import unicodedata
+
 import pytest
 
 from app.services.medical_safety import (
@@ -76,6 +79,76 @@ def test_detect_emergency_red_flags_handles_empty_or_non_string(value: object):
 )
 def test_classify_by_rules_avoids_emergency_false_positives(message: str):
     assert classify_by_rules(message).level is not MedicalSafetyLevel.EMERGENCY
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Liệt kê các món tôi ăn hôm nay",
+        "liệt kê giúp tôi thực đơn từ sáng đến tối",
+        "Vui lòng liệt kê từng món",
+        "Bạn có thể liệt kê các món ít muối không?",
+        "Hãy LIỆT  KÊ các bữa phụ",
+        "liet ke cac mon toi an hom nay",
+        unicodedata.normalize("NFD", "Liệt kê các bài tập nhẹ"),
+        "Bạn liệt kê giúp tôi vài món ít muối",
+        "Chào bạn, liệt kê giúp tôi vài món ít muối",
+        "Tôi muốn liệt kê các món đã ăn",
+        "Cho tôi bảng liệt kê món ăn",
+        "giup toi liet ke cac mon it muoi",
+        "Tôi ăn gì rồi?\nLiệt kê theo bữa",
+    ],
+)
+def test_asking_for_a_list_is_not_paralysis(message: str):
+    assert detect_emergency_red_flags(message) == []
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Bố tôi bị liệt",
+        "Tay trái liệt hẳn rồi",
+        "Chân tôi bị liệt kể từ sáng nay",
+        "Bị liệt kể cả tay và chân",
+        "chan toi bi liet ke tu sang nay",
+        "bi liet ke ca tay chan",
+        "Liệt kê triệu chứng khi bị liệt nửa người",
+        "Bố tôi bị liệt kê thuốc gì bây giờ",
+        "Người bị liệt kê cao chân được không",
+        "Chân tôi bị liệt kê từ sáng nay",
+        "chân tôi liệt kê từ sáng",
+        "Tay chân tê liệt kê từ tối qua",
+        "bo toi bi liet ke thuoc gi bay gio",
+        "chan toi liet ke hom qua",
+        "bi liet ke tay phai",
+        "te liet ke tay chan",
+        "Bố tôi bị liệt\nKê đơn thuốc giúp tôi",
+        "bo toi bi liet\nke cho toi thuoc",
+        "liet ke tuwf sang nay",
+        "liet ke, tu sang nay",
+        "liet ke tu72 sang nay",
+        "Bố tôi đột quỵ, liệt kê từ sáng nay",
+        "Mẹ em bị tai biến. Liệt kê từ tối qua đến giờ",
+        "Ông ngã, liệt kê cả hai chân",
+        "Tay chân bủn rủn muốn liệt kê từ hôm qua",
+        "tay toi hay liet ke may hom nay",
+    ],
+)
+def test_paralysis_is_still_an_emergency_next_to_similar_words(message: str):
+    assert "one_sided_weakness_numbness" in detect_emergency_red_flags(message)
+
+
+@pytest.mark.parametrize("filler", [" ", ".", "liet ", "liệt kê ", "\n", ". liet "])
+def test_long_messages_are_checked_quickly(filler: str):
+    started = time.perf_counter()
+    detect_emergency_red_flags(filler * 20_000)
+    assert time.perf_counter() - started < 2
+
+
+def test_a_list_request_keeps_other_red_flags():
+    flags = detect_emergency_red_flags("Liệt kê cách xử lý, tôi đang đau ngực và liệt mặt")
+    assert "chest_pain_pressure" in flags
+    assert "facial_droop" in flags
 
 
 def test_classify_by_rules_levels():
