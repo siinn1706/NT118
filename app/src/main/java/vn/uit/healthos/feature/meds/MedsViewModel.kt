@@ -24,6 +24,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
 import vn.uit.healthos.R
 import vn.uit.healthos.core.network.ApiResult
 import vn.uit.healthos.core.network.toUiText
@@ -68,6 +70,8 @@ data class MedsUiState(
     val todayDoses: List<DoseRowUi> = emptyList(),
     val plans: List<PlanRowUi> = emptyList(),
     val selectedPlan: MedicationPlanDetailDto? = null,
+    /** [selectedPlan] is only the list's summary, shown until its detail arrives; its dose times are not known yet. */
+    val selectedPlanIsSummary: Boolean = false,
     val selectedAdherence: AdherenceDto? = null,
     val detailLoading: Boolean = false,
     val detailLoadError: UiText? = null,
@@ -86,7 +90,10 @@ data class MedsUiState(
     val scanningLabel: Boolean = false,
     val scanReviewBannerVisible: Boolean = false,
     val scanError: UiText? = null,
-)
+) {
+    /** Editing from a summary would show a made-up dose time, and saving it would replace the plan's reminders. */
+    val canEditSelectedPlan: Boolean get() = selectedPlan != null && !selectedPlanIsSummary && !saving
+}
 
 sealed interface MedsNavEvent {
     data object BackToList : MedsNavEvent
@@ -204,22 +211,14 @@ class MedsViewModel @Inject constructor(
         detailJob?.cancel()
         detailJob = viewModelScope.launch {
             val cachedSummary = _state.value.plans.firstOrNull { it.plan.id == planId }?.plan
-            _state.update { current ->
-                val switchingPlans = current.selectedPlan?.id != planId
-                current.copy(
-                    selectedPlan = if (switchingPlans) cachedSummary?.toDetailStub() else current.selectedPlan,
-                    selectedAdherence = if (switchingPlans) null else current.selectedAdherence,
-                    detailLoading = true,
-                    detailLoadError = null,
-                    detailActionError = null,
-                )
-            }
+            _state.update { it.openingPlan(planId, cachedSummary) }
             when (val detailRes = repository.getPlanDetail(planId)) {
                 is ApiResult.Success -> {
                     val adh = (repository.getAdherence(planId) as? ApiResult.Success)?.data
                     _state.update {
                         it.copy(
                             selectedPlan = detailRes.data,
+                            selectedPlanIsSummary = false,
                             selectedAdherence = adh ?: it.selectedAdherence,
                             detailLoading = false,
                             detailLoadError = null,
@@ -310,9 +309,12 @@ class MedsViewModel @Inject constructor(
         _state.update { it.withFreshForm() }
     }
 
-    /** Opens the form filled with the plan on show, to edit it in place (its dose history is kept). */
-    fun startEditPlan() {
-        val plan = _state.value.selectedPlan ?: return
+    /**
+     * Fills the form with the plan on show, to edit it in place (its dose history is kept). Returns false, leaving the
+     * form alone, while that plan cannot be edited (see [MedsUiState.canEditSelectedPlan]).
+     */
+    fun startEditPlan(): Boolean {
+        val plan = _state.value.takeIf { it.canEditSelectedPlan }?.selectedPlan ?: return false
         scanJob?.cancel()
         val doseTimes = plan.doses.map { it.time }.distinct().sorted()
         _state.update {
@@ -331,6 +333,7 @@ class MedsViewModel @Inject constructor(
                 ),
             )
         }
+        return true
     }
 
     fun openScanSheet() {
@@ -520,23 +523,6 @@ class MedsViewModel @Inject constructor(
         }
     }
 
-    private fun MedicationPlanDto.toDetailStub(): MedicationPlanDetailDto = MedicationPlanDetailDto(
-        id = id,
-        name = name,
-        strength = strength,
-        form = form,
-        instructions = instructions,
-        startDate = startDate,
-        endDate = endDate,
-        status = status,
-        tzid = tzid,
-        refillSupplyUnits = refillSupplyUnits,
-        refillCadenceDays = refillCadenceDays,
-        nextRefillEstimatedAt = nextRefillEstimatedAt,
-        notes = notes,
-        doseCount = doseCount,
-    )
-
     private companion object {
         val TIME_REGEX = Regex("^([01]\\d|2[0-3]):[0-5]\\d$")
         val TIME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
@@ -545,6 +531,39 @@ class MedsViewModel @Inject constructor(
         val formJson = Json { ignoreUnknownKeys = true }
     }
 }
+
+/**
+ * This state while the detail of [planId] loads: a plan already on show stays, another one starts from [summary], the
+ * list's copy without dose times.
+ */
+internal fun MedsUiState.openingPlan(planId: String, summary: MedicationPlanDto?): MedsUiState {
+    val switchingPlans = selectedPlan?.id != planId
+    return copy(
+        selectedPlan = if (switchingPlans) summary?.toDetailStub() else selectedPlan,
+        selectedPlanIsSummary = switchingPlans || selectedPlanIsSummary,
+        selectedAdherence = if (switchingPlans) null else selectedAdherence,
+        detailLoading = true,
+        detailLoadError = null,
+        detailActionError = null,
+    )
+}
+
+private fun MedicationPlanDto.toDetailStub(): MedicationPlanDetailDto = MedicationPlanDetailDto(
+    id = id,
+    name = name,
+    strength = strength,
+    form = form,
+    instructions = instructions,
+    startDate = startDate,
+    endDate = endDate,
+    status = status,
+    tzid = tzid,
+    refillSupplyUnits = refillSupplyUnits,
+    refillCadenceDays = refillCadenceDays,
+    nextRefillEstimatedAt = nextRefillEstimatedAt,
+    notes = notes,
+    doseCount = doseCount,
+)
 
 /** This state with an empty plan form and no scan in progress or scan result on show. */
 internal fun MedsUiState.withFreshForm(): MedsUiState = copy(
@@ -557,15 +576,16 @@ internal fun MedsUiState.withFreshForm(): MedsUiState = copy(
 )
 
 /**
- * The PATCH body for an edited plan. Cleared text fields are sent as "" so the server clears them too; dose times
- * are sent only when they changed, since sending them replaces the plan's reminders.
+ * The PATCH body for an edited plan. Cleared text fields are sent as "" and a cleared end date as an explicit null, so
+ * the server clears them too; dose times are sent only when they changed, since sending them replaces the plan's
+ * reminders.
  */
 internal fun MedPlanFormState.toUpdateBody(): MedicationPlanUpdateBody = MedicationPlanUpdateBody(
     name = name.trim(),
     strength = strength.trim(),
     form = form,
     instructions = instructions.trim(),
-    endDate = endDate.trim().ifBlank { null },
+    endDate = endDate.trim().let { if (it.isEmpty()) JsonNull else JsonPrimitive(it) },
     doseTimes = doseTimes.sorted().takeIf { it != originalDoseTimes.sorted() },
     notes = notes.trim(),
 )

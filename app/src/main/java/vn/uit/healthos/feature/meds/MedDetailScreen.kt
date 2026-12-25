@@ -252,7 +252,7 @@ fun MedDetailScreen(
             SecondaryButton(
                 text = stringResource(R.string.meds_edit_plan_action),
                 onClick = onEdit,
-                enabled = !state.saving,
+                enabled = state.canEditSelectedPlan,
                 modifier = Modifier.fillMaxWidth(),
             )
 

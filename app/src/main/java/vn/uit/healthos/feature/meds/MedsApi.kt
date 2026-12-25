@@ -6,6 +6,7 @@ import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
 import retrofit2.Retrofit
 import retrofit2.http.Body
 import retrofit2.http.DELETE
@@ -83,8 +84,9 @@ data class MedicationPlanCreateBody(
 )
 
 /**
- * Partial plan update. Null fields are left out of the request, so the server keeps them. Sending [doseTimes]
- * replaces the reminders; doses already taken or skipped stay in the plan's history.
+ * Partial plan update. Null fields are left out of the request, so the server keeps them. A date has no empty value,
+ * so [endDate] is a JSON element: `JsonNull` is sent as an explicit null, which removes the end date. Sending
+ * [doseTimes] replaces the reminders; doses already taken or skipped stay in the plan's history.
  */
 @Serializable
 data class MedicationPlanUpdateBody(
@@ -92,7 +94,7 @@ data class MedicationPlanUpdateBody(
     val strength: String? = null,
     val form: String? = null,
     val instructions: String? = null,
-    @SerialName("end_date") val endDate: String? = null,
+    @SerialName("end_date") val endDate: JsonElement? = null,
     @SerialName("dose_times") val doseTimes: List<String>? = null,
     val notes: String? = null,
 )

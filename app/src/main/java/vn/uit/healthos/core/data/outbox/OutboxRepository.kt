@@ -4,9 +4,12 @@ import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
+import androidx.work.WorkQuery
 import androidx.work.workDataOf
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.Json
 import vn.uit.healthos.core.data.session.AppPreferencesRepository
@@ -63,9 +66,16 @@ class OutboxRepository @Inject constructor(
      * Builds before the capped retry scheduled the outbox under [OutboxWorker.LEGACY_UNIQUE_NAME] with WorkManager's
      * exponential backoff, which can hold the head of that chain for hours with every later run blocked behind it.
      * Cancelling the chain drops those queued runs (not outbox items), and pruning clears them from WorkManager's DB.
+     *
+     * Only the head is cancelled, which cancels everything chained behind it in one pass. `cancelUniqueWork` would walk
+     * the rest of the chain again for every run in it, and on a phone with thousands of queued runs that one
+     * transaction keeps WorkManager's database busy long enough to stall every other sync.
      */
-    fun retireLegacyWork() {
-        workManager.cancelUniqueWork(OutboxWorker.LEGACY_UNIQUE_NAME)
+    suspend fun retireLegacyWork() {
+        val chainHead = WorkQuery.Builder.fromUniqueWorkNames(listOf(OutboxWorker.LEGACY_UNIQUE_NAME))
+            .addStates(listOf(WorkInfo.State.ENQUEUED, WorkInfo.State.RUNNING))
+            .build()
+        workManager.getWorkInfosFlow(chainHead).first().forEach { workManager.cancelWorkById(it.id) }
         workManager.pruneWork()
     }
 
