@@ -15,6 +15,7 @@
 - **OpenAPI schema**: `/openapi.json` is served only with `DEBUG=true`, like `/docs`.
 - **AI exercise suggestions**: a worker slower than the dashboard's 2.75 s budget is no longer cancelled. Core still answers with the rule-based list, finishes the AI call in the background and serves it from the cache on the next request; one user has at most one such call running.
 - **One-click production start**: `start_PROD.bat` starts Docker, the LLM proxy, the production stack and the Cloudflare tunnel, checks both public hostnames and restarts the tunnel if it stops.
+- **Profile links on the web**: the emergency card nudges and the report sharing dialog open the profile page; the locale was added twice and led to a missing page.
 - **Seed admin removal**: `delete_seed_admin.py --confirm` removes the account's role grants first; the foreign key rejected the deletion of every admin before.
 - **Meal photo model**: AI worker images and the setup scripts fetch the YOLO checkpoint from the `h-nam01/FoodDetector` repository, pinned to a commit and checked against the same SHA-256, because the Google Drive file is gone.
 
