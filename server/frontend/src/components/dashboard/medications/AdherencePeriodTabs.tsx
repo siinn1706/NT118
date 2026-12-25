@@ -1,6 +1,5 @@
 "use client";
 
-import * as React from "react";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 export type AdherencePeriod = "7d" | "30d" | "90d";

@@ -10,14 +10,8 @@ import { serverGet } from "@/lib/server-get";
 import type {
   AggregationPoint,
   AggregationResponse,
-  ComparisonPoint,
-  ComparisonResponse,
-  GoalProgressPoint,
-  GoalProgressResponse,
-  PeriodComparisonResponse,
   MetricType,
   AggregationPeriod,
-  ReportPeriod,
 } from "@/types/api";
 
 export async function getAggregatedMetrics(
@@ -30,44 +24,5 @@ export async function getAggregatedMetrics(
   if (dateFrom) url += `&date_from=${dateFrom}`;
   if (dateTo) url += `&date_to=${dateTo}`;
   const json = await serverGet<AggregationResponse>(url);
-  return json?.data ?? [];
-}
-
-export async function getMultiMetricComparison(
-  metrics: MetricType[],
-  period: ReportPeriod = "30d"
-): Promise<ComparisonPoint[]> {
-  const json = await serverGet<ComparisonResponse>(
-    `/api/v1/analytics/compare?metrics=${metrics.join(",")}&period=${period}`
-  );
-  return json?.data ?? [];
-}
-
-export async function getGoalProgress(
-  metric: MetricType,
-  target: number,
-  period: ReportPeriod = "30d"
-): Promise<GoalProgressPoint[]> {
-  const json = await serverGet<GoalProgressResponse>(
-    `/api/v1/analytics/goal-progress?metric=${metric}&target=${target}&period=${period}`
-  );
-  return json?.data ?? [];
-}
-
-export async function getPeriodComparison(
-  metric: MetricType,
-  period: ReportPeriod = "30d"
-): Promise<PeriodComparisonResponse["data"] | null> {
-  const json = await serverGet<PeriodComparisonResponse>(
-    `/api/v1/analytics/period-comparison?metric=${metric}&period=${period}`
-  );
-  return json?.data ?? null;
-}
-
-// Calories come from meals, not health_metrics
-export async function getMealCalorieProgress(days: number = 7): Promise<GoalProgressPoint[]> {
-  const json = await serverGet<GoalProgressResponse>(
-    `/api/v1/analytics/meal-calories?days=${days}&target=2000`
-  );
   return json?.data ?? [];
 }

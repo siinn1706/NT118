@@ -5,7 +5,7 @@
  *
  * Read-only profile summary for admin user detail.
  * Groups: Identity | Account | Timeline
- * NO PHI: no vitals, diagnoses, or medical_record fields rendered. (R8.7)
+ * NO PHI: no vitals, diagnoses, or medical_record fields rendered.
  */
 
 import * as React from "react";

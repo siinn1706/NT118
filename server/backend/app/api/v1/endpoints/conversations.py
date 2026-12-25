@@ -35,7 +35,7 @@ from app.models.core import (
     User,
     UserPreference,
 )
-from app.services.ai_chat_orchestrator import get_concurrency_guard, get_rate_limiter
+from app.services.ai_chat_orchestrator import _normalize_locale, get_concurrency_guard, get_rate_limiter
 from app.services.ai_chat_stream import (
     AttachmentAccessDeniedError,
     AttachmentNotFoundError,
@@ -53,10 +53,8 @@ from app.services.ai_chat_stream import (
 from app.services.medical_safety import MedicalSafetyLevel, classify_by_rules
 from app.schemas.chat import (
     AddMembersBody,
-    AttachmentDTO,
     AttachmentResponseDTO,
     ChatAttachmentUploadResponse,
-    ConversationDTO,
     ConversationListResponse,
     ConversationSettingsBody,
     CreateAiConversationBody,
@@ -126,27 +124,16 @@ def _chat_image_display_name(filename: str | None, mime_type: str) -> str:
     return safe
 
 
-def _normalize_chat_locale(value: object) -> str | None:
-    if not isinstance(value, str):
-        return None
-    locale = value.strip().lower()
-    if locale.startswith("en"):
-        return "en"
-    if locale.startswith("vi"):
-        return "vi"
-    return None
-
-
 async def _resolve_chat_locale(db: AsyncSession, current_user: User) -> str:
     profile = getattr(current_user, "profile", None)
-    profile_locale = _normalize_chat_locale(getattr(profile, "preferred_language", None))
+    profile_locale = _normalize_locale(getattr(profile, "preferred_language", None))
     if profile_locale:
         return profile_locale
 
     result = await db.execute(
         select(UserPreference.locale).where(UserPreference.user_id == current_user.id)
     )
-    pref_locale = _normalize_chat_locale(result.scalar_one_or_none())
+    pref_locale = _normalize_locale(result.scalar_one_or_none())
     return pref_locale or "vi"
 
 
@@ -813,7 +800,7 @@ async def stream_message(
         except AttachmentNotFoundError as exc:
             raise _http_error(404, "CHAT_ATTACHMENT_NOT_FOUND", str(exc)) from exc
 
-    locale = _normalize_chat_locale(body.locale) or await _resolve_chat_locale(db, current_user)
+    locale = _normalize_locale(body.locale) or await _resolve_chat_locale(db, current_user)
 
     # Persist the user message immediately (durable even if streaming dies).
     try:

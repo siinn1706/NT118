@@ -5,32 +5,10 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Pencil } from "lucide-react";
-
-interface OnboardingDataLite {
-  fullName?: string;
-  dateOfBirth?: string;
-  gender?: "male" | "female" | "other";
-  bloodType?: string;
-  heightCm?: number;
-  weightKg?: number;
-  phone?: string;
-  address?: string;
-  emergencyContacts?: Array<{
-    name: string;
-    email?: string;
-    phone: string;
-    relationship: string;
-  }>;
-  medicalInfo?: {
-    allergies?: string;
-    chronicConditions?: string;
-    currentMedications?: string;
-    notes?: string;
-  };
-}
+import type { OnboardingData } from "./onboarding-types";
 
 interface OnboardingReviewProps {
-  data: OnboardingDataLite;
+  data: OnboardingData;
   onEditStep: (stepIndex: number) => void;
   consent: boolean;
   onConsentChange: (next: boolean) => void;

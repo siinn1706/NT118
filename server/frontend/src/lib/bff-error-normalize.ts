@@ -8,7 +8,7 @@
  *   null / unknown                         — fallback with status-derived code
  *
  * Used by direct-fetch auth routes (those that don't go through coreProxy)
- * so Core 429 bodies are normalized before being returned to the browser (RT-12).
+ * so Core 429 bodies are normalized before being returned to the browser.
  */
 
 function codeForStatus(status: number): string {

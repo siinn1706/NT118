@@ -305,7 +305,6 @@ async def create_meal(
     name: str | None = None
     logged_at: datetime.datetime | None = None
     image_url: str | None = None
-    job_id: str | None = None
     nutrition_result: dict | None = None
     multipart_notes: dict | None = None
     committed = False
@@ -369,7 +368,7 @@ async def create_meal(
         )
 
         # If image was uploaded, commit PENDING meal BEFORE enqueuing Celery so
-        # a fast worker can never read an uncommitted row (RT#9).
+        # a fast worker can never read an uncommitted row.
         if image_url:
             meal.status = MealStatusEnum.PENDING
             meal.job_id = pre_job_id
@@ -685,7 +684,7 @@ async def analyze_meal_photo(
         content_type=content_type,
     )
 
-    # Create and commit PENDING meal BEFORE enqueuing Celery (RT#9)
+    # Create and commit PENDING meal BEFORE enqueuing Celery
     pre_job_id = str(uuid.uuid4())
     meal = await meal_svc.create_meal(
         db=db,

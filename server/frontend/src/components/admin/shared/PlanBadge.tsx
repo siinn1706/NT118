@@ -1,7 +1,6 @@
 "use client";
 
 // PlanBadge.tsx — plan code display badge with i18n label lookup
-// Requirements: 11.5, 13.4
 
 import React from "react";
 import { useTranslations } from "next-intl";
@@ -28,7 +27,7 @@ interface PlanBadgeProps {
  * Renders a localized plan label inside a `Badge`.
  *
  * - Known codes use `--admin-plan-*` CSS tokens for tier-specific coloring.
- * - Unknown codes (or explicit `variant="warning"`) use the destructive style (R13.4).
+ * - Unknown codes (or explicit `variant="warning"`) use the destructive style.
  * - When `children` are provided they override the derived label.
  */
 export function PlanBadge({
@@ -38,7 +37,7 @@ export function PlanBadge({
 }: PlanBadgeProps) {
   const t = useTranslations("admin.subscriptions.planLabels");
 
-  // Resolve label: i18n key → fallback to raw code (Validation D6)
+  // Resolve label: i18n key → fallback to raw code
   const resolvedLabel = children ?? (code !== undefined
     ? (() => { try { return t(code as Parameters<typeof t>[0]); } catch { return code; } })()
     : "");

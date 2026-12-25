@@ -13,7 +13,6 @@ from __future__ import annotations
 import datetime
 import uuid
 
-import pytest
 
 try:
     from zoneinfo import ZoneInfo
@@ -101,7 +100,7 @@ def test_weekly_with_explicit_mask_picks_only_those_weekdays():
 
 def test_weekly_without_mask_defaults_to_every_day():
     """Legacy weekly rows must not silently degrade to one weekday per week."""
-    # weekday_mask=None — simulates a legacy row before B7.
+    # weekday_mask=None — simulates a legacy row.
     reminder = _make_reminder(
         repeat=ReminderRepeatEnum.WEEKLY,
         time_of_day=datetime.time(8, 0),

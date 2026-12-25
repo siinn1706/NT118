@@ -1,4 +1,4 @@
-"""B7 P10 — i18n strings and view-model builder for the WeasyPrint health report.
+"""i18n strings and view-model builder for the WeasyPrint health report.
 
 Kept inline (rather than mirroring next-intl) because the PDF template is a
 small, slow-changing surface. Any change here should be cross-checked with

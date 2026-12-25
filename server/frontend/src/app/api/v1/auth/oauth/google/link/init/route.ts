@@ -1,5 +1,5 @@
 /**
- * Google OAuth — link initiation (B7 P3).
+ * Google OAuth — link initiation.
  *
  * Triggered from "Settings → Linked Accounts → Add Google" while the user is
  * already authenticated. Distinct from `/api/v1/auth/oauth/google/route.ts`

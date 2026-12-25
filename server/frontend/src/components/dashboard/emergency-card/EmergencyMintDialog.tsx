@@ -36,9 +36,9 @@ interface EmergencyMintDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   completenessScore: number;
-  /** M6 — surfaced inside the low-completeness override warning. */
+  /** Surfaced inside the low-completeness override warning. */
   missingCriticalFields: string[];
-  /** U4 — personalized preview of what will be exposed. Optional so the
+  /** Personalized preview of what will be exposed. Optional so the
    * dialog still works in isolation (e.g. unit tests). */
   cardPreview?: {
     full_name?: string | null;
@@ -147,7 +147,7 @@ export function EmergencyMintDialog({
 
           <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-800/40 dark:bg-amber-950/30 dark:text-amber-300">
             <p className="font-semibold">{t("exposedTitle")}</p>
-            {/* U4 — personalize the exposed-data preview when the parent */}
+            {/* Personalize the exposed-data preview when the parent */}
             {/* passes the current card. Falls back to the static bullets */}
             {/* (e.g., unit tests, first-visit before card is loaded). */}
             {cardPreview ? (
@@ -212,7 +212,7 @@ export function EmergencyMintDialog({
                   <ShieldAlert className="size-3" aria-hidden />
                   {t("lowCompletenessTitle", { score: completenessScore })}
                 </span>
-                {/* M6 — surface which critical fields are missing so the */}
+                {/* Surface which critical fields are missing so the */}
                 {/* owner doesn't have to leave the dialog to find out. */}
                 {missingCriticalFields.length > 0 && (
                   <ul className="mt-1 list-disc pl-4">

@@ -1,4 +1,4 @@
-"""Contract tests for the Pre-Visit Brief endpoints (P3).
+"""Contract tests for the Pre-Visit Brief endpoints.
 
 Focuses on the BFF-facing surface: auth, schema validation, and route
 registration. Deeper service-layer behavior is covered by the safety
@@ -81,7 +81,7 @@ async def authed_client():
 
 
 def test_all_thirteen_endpoints_are_registered():
-    """Plan §10.2 promises ~13 endpoints. This pins the count so any drop
+    """The feature has 13 endpoints. This pins the count so any drop
     surfaces as a test failure rather than a silent regression.
     """
     paths = sorted(

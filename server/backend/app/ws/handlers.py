@@ -23,7 +23,7 @@ ACCEPTED LIMITATION — In-process WS presence state (#6):
   Redis-backed presence store (e.g. HSET healthos:presence:<user_id> ...).
   For the current single-worker student deployment this is an acceptable trade-off.
 
-ACCEPTED LIMITATION — DoS amplification (Red Team F4):
+ACCEPTED LIMITATION — DoS amplification:
   The global-cap check at connect() runs AFTER auth, so unauthenticated
   flooders consume auth work before being counted.  Acceptable for the
   current single-worker student deployment (JWT symmetric, Redis localhost).
@@ -300,7 +300,7 @@ class ConnectionManager:
         except asyncio.CancelledError:
             pass
         except Exception as exc:
-            # M12: Log heartbeat exceptions instead of silently swallowing
+            # Log heartbeat exceptions instead of silently swallowing
             log.debug("Heartbeat ended: %s", exc)
 
 

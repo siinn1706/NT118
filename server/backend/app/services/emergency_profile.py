@@ -82,7 +82,7 @@ from app.services.qr_render import render_qr_data_url
 @dataclass(frozen=True)
 class MintPreflight:
     """Lightweight summary used by the mint endpoint before any render or
-    insert work. M4 — extracted from `get_owner_view` so the mint hot path
+    insert work. Extracted from `get_owner_view` so the mint hot path
     doesn't pay for the tokens list + access logs query it doesn't need.
     """
 
@@ -166,7 +166,7 @@ def _split_free_text(value: Optional[str]) -> list[str]:
 def _compute_age(dob: Optional[datetime.date]) -> Optional[int]:
     """Compute integer age in years from DOB. Returns None if DOB missing.
 
-    M5 — uses UTC to avoid a server-local-clock dependency. Off-by-one
+    Uses UTC to avoid a server-local-clock dependency. Off-by-one
     near midnight in user-local time is acceptable for an emergency card
     (and unavoidable without per-user timezone resolution).
     """
@@ -358,7 +358,7 @@ def derive_card(
         communication_notes = emergency_profile.communication_notes
     fields_returned[EmergencyCardFieldEnum.COMMUNICATION.value] = bool(communication_notes)
 
-    # L2 — pick the most recent of (emergency_profile.updated_at,
+    # Pick the most recent of (emergency_profile.updated_at,
     # profile.updated_at). Both columns may be missing on legacy rows;
     # we use `getattr` rather than the prior confusing `.user is not None`
     # predicate which had nothing to do with timestamp freshness.
@@ -537,7 +537,7 @@ async def count_active_tokens(db: AsyncSession, user_id: uuid.UUID) -> int:
 def prepare_token_secret() -> tuple[str, str, str]:
     """Pure function — generate `(plaintext, digest, share_url)` without any DB.
 
-    H5 — split out from `mint_token` so the endpoint can render the QR + PDF
+    Split out from `mint_token` so the endpoint can render the QR + PDF
     BEFORE the DB write. If render fails, no token row is ever inserted,
     avoiding orphan tokens on render-failure retries.
     """
@@ -563,7 +563,7 @@ async def mint_token(
     Caller must call `db.commit()` (we only `flush()` to surface DB errors
     inside the transaction). The endpoint composes the final response.
 
-    H3 — TOCTOU fix: we acquire a `SELECT … FOR UPDATE` lock on the owner's
+    TOCTOU guard: we acquire a `SELECT … FOR UPDATE` lock on the owner's
     `users` row before counting active tokens, so two concurrent mints from
     the same owner serialize and the cap is enforced exactly. Matches the
     row-lock pattern used by the avatar/profile updates in `users.py`.
@@ -650,7 +650,7 @@ async def lookup_active_token(
     `eager-loads` no relationships — the endpoint queries the user / profile
     / medication_plans separately so we can early-return on soft-delete.
     """
-    # L7 — `secrets.token_urlsafe(32)` always yields exactly 43 chars.
+    # `secrets.token_urlsafe(32)` always yields exactly 43 chars.
     # Anything outside [32, 64] is obviously a bad token; reject before
     # paying for the SHA-256 + DB lookup. The buffer (32..64) absorbs any
     # future entropy bump (e.g., switch to token_urlsafe(40) = 54 chars).
@@ -831,7 +831,7 @@ async def mint_preflight(db: AsyncSession, *, user: User) -> MintPreflight:
     """Cheap pre-mint check — derives the card and runs completeness scoring
     without touching the tokens table or access logs.
 
-    M4 — replaces the prior `get_owner_view()` call from the mint endpoint
+    Replaces the prior `get_owner_view()` call from the mint endpoint
     (which pulled in tokens + access logs that the mint flow doesn't need).
     """
     user_, profile, plans, emergency_profile = await load_card_source_data(db, user.id)
@@ -912,19 +912,10 @@ def to_access_log_dto(row: EmergencyAccessLog) -> EmergencyAccessLogDTO:
     )
 
 
-def build_share_url_for_token(plaintext_token: str) -> str:
-    return _build_share_url(plaintext_token)
-
-
 def render_qr_for_share_url(share_url: str) -> str:
     """Render the QR for a given share URL. Pure function, no DB.
 
     Kept separate from `prepare_token_secret` so the endpoint can render
-    BEFORE the DB insert (H5 atomicity fix).
+    BEFORE the DB insert.
     """
     return render_qr_data_url(share_url)
-
-
-def render_qr_for_token(plaintext_token: str) -> str:
-    """Convenience wrapper kept for backward compatibility."""
-    return render_qr_data_url(_build_share_url(plaintext_token))

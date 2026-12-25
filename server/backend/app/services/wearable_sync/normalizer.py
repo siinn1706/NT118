@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import datetime
 import logging
-import uuid
 from dataclasses import dataclass
 from typing import Any, Iterable
 
@@ -190,28 +189,6 @@ def normalize_google_health(
         accepted.append(row)
 
     return NormalizeReport(accepted=accepted, dropped=dropped)
-
-
-def normalize_health_connect(
-    payload: Iterable[dict[str, Any]],
-    *,
-    record_type: str,
-    source_app: str | None = None,
-) -> NormalizeReport:
-    """Reserved for future use.
-
-    As of this commit the mobile app already POSTs HC data in
-    ``HealthIngestBatch`` shape directly to ``/v1/devices/{id}/ingest``,
-    so the inbound payload is already a ``HealthRecordIn``. This
-    function is left as a placeholder so the Celery task and any
-    future server-side HC ingestion (e.g., re-import of an archived
-    HC export) share a single normalize entry point.
-    """
-    raise NotImplementedError(
-        "normalize_health_connect: mobile clients should post directly "
-        "to /v1/devices/{id}/ingest with HealthIngestBatch shape. "
-        "Server-side HC normalization is not yet needed."
-    )
 
 
 # ─────────────────────────────────────────────────────────────────────

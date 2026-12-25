@@ -214,7 +214,7 @@ class EmergencyShareToken(Base):
         server_default=text("0"),
     )
 
-    # F4 — no `delete-orphan` cascade. Access logs SHOULD survive when a
+    # No `delete-orphan` cascade. Access logs SHOULD survive when a
     # token row is hard-deleted (their `token_id` is then SET NULL by the
     # DB FK). The relationship is read-only-ish from the token side; we
     # only use it for reverse-navigation in tests and admin tooling.
@@ -235,7 +235,7 @@ class EmergencyShareToken(Base):
 class EmergencyAccessLog(Base):
     """Append-only audit row for every public hit on `/v1/public/emergency/{token}`.
 
-    F4 (review fix, migration 027) — both FKs use `ON DELETE SET NULL` so
+    Both FKs use `ON DELETE SET NULL` so
     rows survive both token revocation/deletion AND user purge. The
     `(user_id, accessed_at)` index continues to back the owner audit view;
     purged rows simply have `user_id IS NULL` and become unjoinable.

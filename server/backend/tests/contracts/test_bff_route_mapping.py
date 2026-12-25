@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from .device_scope import is_allowed_bff_route_drift, is_pending_stub_path
+from .device_scope import is_pending_stub_path
 from .repo_paths import CONTRACT_PATH, SERVER_ROOT, skip_module_unless_present
 from .route_extractor import extract_routes
 
@@ -70,12 +70,11 @@ def _path_matches_contract(path: str, contract_paths: set[str]) -> bool:
 def test_bff_route_mapping() -> None:
     """All BFF Core call sites must reference paths declared in the contract."""
     contract_paths = _load_contract_paths()
-    call_sites = extract_routes(_BFF_DIR, mode="bff")
+    call_sites = extract_routes(_BFF_DIR)
 
     errors: list[str] = []
     null_paths: list[str] = []
     stub_paths: list[str] = []
-    allowed_drift_paths: list[str] = []
 
     for site in call_sites:
         core_path = site["corePath"]
@@ -93,13 +92,6 @@ def test_bff_route_mapping() -> None:
             )
             continue
 
-        if is_allowed_bff_route_drift(core_path):
-            allowed_drift_paths.append(
-                f"{site['file']}:{site['line']} [{site['callPattern']}] "
-                f"calls exact allowlisted route drift `{core_path}`"
-            )
-            continue
-
         if not _path_matches_contract(core_path, contract_paths):
             errors.append(
                 f"{site['file']}:{site['line']} [{site['callPattern']}] "
@@ -113,12 +105,6 @@ def test_bff_route_mapping() -> None:
             f"\n[WARN] {len(stub_paths)} BFF stub route(s) calling pending Core path(s):\n"
             + "\n".join(f"  {e}" for e in stub_paths)
             + "\n  → Remove from PENDING_STUB_BFF_PATHS once Core endpoint is implemented."
-        )
-    if allowed_drift_paths:
-        print(
-            f"\n[WARN] {len(allowed_drift_paths)} BFF route(s) use exact drift allowlist entries:\n"
-            + "\n".join(f"  {e}" for e in allowed_drift_paths)
-            + "\n  → Remove by 2026-06-15 after Core contract entries land."
         )
     if null_paths:
         messages.append(

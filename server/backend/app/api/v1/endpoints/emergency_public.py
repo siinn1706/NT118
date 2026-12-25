@@ -12,7 +12,6 @@ Failure-mode policy: every "you cannot see this card" reason returns the
 """
 from __future__ import annotations
 
-import logging
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request, Response, status
@@ -27,7 +26,6 @@ from app.models.audit import AuditEventTypeEnum
 from app.models.core import NotificationKindEnum
 from app.schemas.common import ErrorResponse
 from app.schemas.emergency import (
-    PublicEmergencyCardDTO,
     PublicEmergencyCardResponse,
 )
 from app.services import emergency_profile as emergency_svc
@@ -35,8 +33,6 @@ from app.services import notifications as notif_svc
 from app.services.emergency_profile import TOKEN_SANITY_CAP_READS
 from app.services.notification_text import notification_text, recipient_locale
 from app.services.security_logging import log_security_event
-
-logger = logging.getLogger(__name__)
 
 
 # Per-IP rate limit: at most 30 reads per 5 minutes per truncated IP.
@@ -135,7 +131,7 @@ async def get_public_emergency_card(
         # Master kill switch — overrides any active token.
         raise _gone()
 
-    # M2 — no card_short_id on the anonymous payload. Owner-side queries
+    # No card_short_id on the anonymous payload. Owner-side queries
     # still see the full token UUID; the public viewer does not.
     card, fields_returned = emergency_svc.derive_card(
         user=user,
@@ -152,7 +148,7 @@ async def get_public_emergency_card(
         fields_returned=fields_returned,
     )
 
-    # H1 — per-token sanity cap. Fires exactly once when access_count crosses
+    # Per-token sanity cap. Fires exactly once when access_count crosses
     # TOKEN_SANITY_CAP_READS so the owner gets one notification (not a flood).
     # We do NOT hard-revoke the token — the user might have a genuinely
     # heavily-scanned card (multi-hospital long-term patient). The audit row

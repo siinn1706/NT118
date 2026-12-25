@@ -27,5 +27,3 @@ export const METRIC_COLORS = {
   spo2:      "#6DE7F7", // chart-3 teal
   glucose:   "#E3B79A", // chart-5 warm peach
 } as const;
-
-export type MetricKey = keyof typeof METRIC_COLORS;

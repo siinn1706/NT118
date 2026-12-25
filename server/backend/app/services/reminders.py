@@ -1,11 +1,10 @@
 from __future__ import annotations
 
 import datetime
-import logging
 import uuid
 from typing import Iterable, Optional
 
-from sqlalchemy import and_, delete, select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -23,18 +22,6 @@ from app.services.reminder_recurrence import (
     compute_next_n,
     derive_next_occurrence_at,
 )
-
-logger = logging.getLogger(__name__)
-
-
-def _parse_time(value: str) -> str:
-    for fmt in ("%H:%M", "%H:%M:%S"):
-        try:
-            parsed = datetime.datetime.strptime(value, fmt).time()
-            return parsed.strftime("%H:%M")
-        except ValueError:
-            continue
-    raise ValueError("time must be in HH:MM or HH:MM:SS format")
 
 
 def _parse_time_object(value: str) -> datetime.time:
@@ -263,7 +250,7 @@ async def delete_reminder(
     return True
 
 
-# ─── B7 P5 — occurrence operations ───────────────────────────────────────
+# ─── Occurrence operations ───────────────────────────────────────
 
 
 async def _resolve_target_occurrence(

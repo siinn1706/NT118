@@ -1,7 +1,7 @@
 """Tests for `app.tasks.medications.compute_medication_signals`.
 
 Covers the high-priority review gaps:
-  * Threshold crossing (review H6) — supply that jumps past a bucket still
+  * Threshold crossing — supply that jumps past a bucket still
     fires the appropriate alert; subsequent runs at the same supply do not
     re-fire.
   * `last_refill_alert_threshold` is reset by `log_refill` so a new supply
@@ -146,7 +146,7 @@ async def test_refill_threshold_crossing_8_to_5_to_2(temp_user):
     assert await _refill_notif_count(user_id, plan.id) == 0
     assert await _last_threshold(plan.id) is None
 
-    # Drop supply to 5 (review H6 — 5 ∉ {7,3,1,0} but the user is below the
+    # Drop supply to 5 (5 ∉ {7,3,1,0} but the user is below the
     # 7-day threshold so it should fire).
     async with AsyncSessionLocal() as db:
         await med_svc.log_refill(
@@ -178,8 +178,7 @@ async def test_refill_threshold_crossing_8_to_5_to_2(temp_user):
 
 
 async def test_refill_audit_log_recorded(temp_user):
-    """Every auto-fired refill notification gets a matching AuditLog entry
-    (review M14 + P2-audit-auto-notif)."""
+    """Every auto-fired refill notification gets a matching AuditLog entry."""
     user_id = temp_user
     async with AsyncSessionLocal() as db:
         plan = await med_svc.create_plan(
@@ -202,8 +201,7 @@ async def test_refill_audit_log_recorded(temp_user):
 
 
 async def test_refill_notification_link_starts_with_dashboard(temp_user):
-    """Auto-fired notifications must survive the link allowlist
-    (review M13 + P2-audit-auto-notif). The literal `/dashboard/medications/{id}`
+    """Auto-fired notifications must survive the link allowlist. The literal `/dashboard/medications/{id}`
     path passes; this guards against future link-format edits silently
     breaking the contract."""
     user_id = temp_user
@@ -233,7 +231,7 @@ async def test_refill_notification_link_starts_with_dashboard(temp_user):
 
 async def test_refill_skipped_when_no_rate_bearing_reminder(temp_user):
     """A plan whose only reminders are `once` has rate=0; refill projection
-    is skipped (review H7 — `_doses_per_day` returns 0.0)."""
+    is skipped (`_doses_per_day_for_plan` returns 0.0)."""
     user_id = temp_user
     async with AsyncSessionLocal() as db:
         plan = await med_svc.create_plan(

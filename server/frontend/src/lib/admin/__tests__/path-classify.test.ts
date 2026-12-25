@@ -1,20 +1,14 @@
 // path-classify.test.ts — unit + property tests for path-classify.ts
-// Tests implemented in tasks 6.3–6.5
 import { describe, it, expect } from "vitest";
 import * as fc from "fast-check";
 import {
   isAdminPath,
   isDashboardPath,
   buildLoginRedirect,
-  isKnownLocale,
-  stripLocale,
 } from "../path-classify";
 
-// Feature: admin-console, Property 15: Admin path classification is robust to URL noise
-describe("Property 15: Admin path classification is robust to URL noise", () => {
+describe("Admin path classification is robust to URL noise", () => {
   /**
-   * Validates: Requirements 5.1, 5.8
-   *
    * For all (suffix, trailingSlash, query, fragment) combinations:
    *   - Build pathname = "/admin" + suffix + (trailingSlash ? "/" : "") + (query ? "?foo=1" : "") + (fragment ? "#bar" : "")
    *   - isAdminPath(pathname) returns true iff suffix === "" OR suffix starts with "/"
@@ -138,15 +132,13 @@ describe("Property 15: Admin path classification is robust to URL noise", () => 
 });
 
 /**
- * Property 16: Unauthenticated redirect target
+ * Unauthenticated redirect target
  *
  * For any (locale, pathname) pair, buildLoginRedirect(locale, pathname)
  * must equal `/${locale}/login?from=${encodeURIComponent(pathname)}`.
- *
- * Validates: Requirements 5.3
  */
 describe("buildLoginRedirect", () => {
-  it("Property 16: Unauthenticated redirect target", () => {
+  it("Unauthenticated redirect target", () => {
     fc.assert(
       fc.property(
         fc.string({ minLength: 1, maxLength: 10 }),
@@ -162,11 +154,10 @@ describe("buildLoginRedirect", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Property 17: Admin-on-dashboard redirect target
-// Validates: Requirements 5.5
+// Admin-on-dashboard redirect target
 // ---------------------------------------------------------------------------
 
-describe("isDashboardPath — Property 17: Admin-on-dashboard redirect target", () => {
+describe("isDashboardPath — Admin-on-dashboard redirect target", () => {
   // -------------------------------------------------------------------------
   // Example tests: paths that MUST return true
   // -------------------------------------------------------------------------
@@ -224,8 +215,7 @@ describe("isDashboardPath — Property 17: Admin-on-dashboard redirect target", 
   // -------------------------------------------------------------------------
   // Property test 17a: any /dashboard path (with optional noise) returns true
   // -------------------------------------------------------------------------
-  it("Property 17a: any /dashboard path (with optional noise) returns true", () => {
-    // **Validates: Requirements 5.5**
+  it("any /dashboard path (with optional noise) returns true", () => {
     const dashboardSuffix = fc.oneof(
       // Exact match variants
       fc.constant(""),
@@ -256,8 +246,7 @@ describe("isDashboardPath — Property 17: Admin-on-dashboard redirect target", 
   // -------------------------------------------------------------------------
   // Property test 17b: paths that do NOT start with /dashboard return false
   // -------------------------------------------------------------------------
-  it("Property 17b: paths that do NOT start with /dashboard return false", () => {
-    // **Validates: Requirements 5.5**
+  it("paths that do NOT start with /dashboard return false", () => {
     const nonDashboardPath = fc.oneof(
       // Root
       fc.constant("/"),
@@ -281,8 +270,7 @@ describe("isDashboardPath — Property 17: Admin-on-dashboard redirect target", 
   // Property test 17c: consistent with the normalise-then-check definition
   // for arbitrary strings
   // -------------------------------------------------------------------------
-  it("Property 17c: isDashboardPath is consistent with the normalise-then-check definition for arbitrary strings", () => {
-    // **Validates: Requirements 5.5**
+  it("isDashboardPath is consistent with the normalise-then-check definition for arbitrary strings", () => {
     fc.assert(
       fc.property(
         fc.stringMatching(/^\/[!-~]{0,60}/),

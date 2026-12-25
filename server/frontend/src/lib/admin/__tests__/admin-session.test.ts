@@ -1,6 +1,4 @@
 // admin-session.test.ts — unit + property tests for admin-session.ts
-// Task 3.2: Property 12 — isAdmin is a pure function of roles and permissions
-// Validates: Requirements 4.4
 
 import { describe, it, expect } from "vitest";
 import * as fc from "fast-check";
@@ -51,10 +49,10 @@ const nonArrayInput = fc.oneof(
 );
 
 // ---------------------------------------------------------------------------
-// Property 12: isAdmin is a pure function of roles and permissions
+// isAdmin is a pure function of roles and permissions
 // ---------------------------------------------------------------------------
 
-describe("isAdmin — Property 12: pure function of roles and permissions", () => {
+describe("isAdmin — pure function of roles and permissions", () => {
   // -------------------------------------------------------------------------
   // Correctness: returns true iff roles includes "admin" OR
   //              permissions includes "admin.access"

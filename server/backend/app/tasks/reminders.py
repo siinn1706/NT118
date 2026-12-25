@@ -1,4 +1,4 @@
-"""B7 P5 — Celery beat tasks for reminders.
+"""Celery beat tasks for reminders.
 
 Two beat-scheduled jobs:
 
@@ -99,7 +99,7 @@ def materialize_reminders_horizon() -> dict:
 def fire_due_occurrences() -> dict:
     """Convert due `pending|snoozed` occurrences into `fired` + a Notification row.
 
-    B7 review P1-1 — atomic claim. Two concurrent beat workers (HA misconfig
+    Atomic claim. Two concurrent beat workers (HA misconfig
     or a slow run that overlaps the next minute's tick) used to both select
     the same rows and insert duplicate notifications. The previous
     `IntegrityError` handler was dead code because Notification has no unique
@@ -120,7 +120,7 @@ def fire_due_occurrences() -> dict:
         # standard Postgres "queue" pattern: concurrent workers skip rows
         # already locked by a peer rather than waiting on them.
         #
-        # Defense-in-depth (Medication Hub review H5): join `Reminder` and
+        # Defense-in-depth: join `Reminder` and
         # require `is_active=True`. Pause already cancels pending occurrences
         # to SKIPPED before commit, but any drift between a reminder's state
         # and its occurrences (partial failure, manual DB edit, race against
@@ -158,13 +158,19 @@ def fire_due_occurrences() -> dict:
 
         # Stage 3: load the freshly-claimed rows + their parent reminders so
         # we can insert one Notification each. We re-select to get the live
-        # tuples (and parent eagerly).
+        # tuples.
         claimed = db.execute(
             select(ReminderOccurrence).where(ReminderOccurrence.id.in_(claimed_ids))
         ).scalars().all()
+        reminders = {
+            reminder.id: reminder
+            for reminder in db.execute(
+                select(Reminder).where(Reminder.id.in_([occ.reminder_id for occ in claimed]))
+            ).scalars()
+        }
         record_reminder_fire("claimed")
         for occ in claimed:
-            reminder = db.get(Reminder, occ.reminder_id)
+            reminder = reminders.get(occ.reminder_id)
             if reminder is None:
                 record_reminder_fire("skipped")
                 continue
@@ -188,5 +194,5 @@ def fire_due_occurrences() -> dict:
     return {"fired": fired_count}
 
 
-# B7 review P2-4 — beat schedule is registered once in `app/tasks/__init__.py`
+# Beat schedule is registered once in `app/tasks/__init__.py`
 # (single source of truth). Don't mutate `celery_app.conf.beat_schedule` here.

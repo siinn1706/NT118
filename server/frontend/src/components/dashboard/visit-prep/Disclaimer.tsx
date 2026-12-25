@@ -6,8 +6,6 @@ import { useTranslations } from "next-intl";
 /**
  * The single source of truth for the safety disclaimer rendered above every
  * routing card and on every print copy. Locked copy — do not parameterize.
- * (See plan §3 — "every routing card renders a fixed disclaimer pulled from
- * a single i18n key".)
  */
 export function VisitPrepDisclaimer() {
   const t = useTranslations("dashboard.visitPrep");

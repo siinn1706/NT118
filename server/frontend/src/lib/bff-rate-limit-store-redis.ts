@@ -6,7 +6,7 @@
  * durability semantics (analytics cache vs. security gate).
  *
  * Key invariant: incrWithWindow is atomic via a Lua script that also returns
- * the actual PTTL so callers can compute a real Retry-After value (RT-14).
+ * the actual PTTL so callers can compute a real Retry-After value.
  * Uses sendCommand to invoke Redis EVAL without triggering JS-eval lint rules.
  */
 import { createClient } from "redis";
@@ -81,9 +81,4 @@ export async function ping(): Promise<boolean> {
   } catch {
     return false;
   }
-}
-
-/** Reset module-level client — used in test teardown only. */
-export function __resetClientForTests(): void {
-  client = null;
 }

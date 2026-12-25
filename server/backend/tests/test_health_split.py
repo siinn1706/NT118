@@ -1,4 +1,4 @@
-"""Tests for Phase 1: /health liveness + /health/ready readiness split."""
+"""Tests for the /health liveness + /health/ready readiness split."""
 from __future__ import annotations
 
 import asyncio

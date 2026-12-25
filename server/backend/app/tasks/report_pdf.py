@@ -1,6 +1,6 @@
-"""B7 P10 — Celery task that renders a HealthReport snapshot as PDF.
+"""Celery task that renders a HealthReport snapshot as PDF.
 
-B7 review P1-9: the task receives only `(user_id, request_id)` and rebuilds
+The task receives only `(user_id, request_id)` and rebuilds
 the snapshot inside the worker (via `services/insights.get_health_report`)
 through a fresh async session. The previous design serialised the entire
 snapshot through the broker — a real risk for 90-day reports — and
@@ -22,7 +22,7 @@ from typing import Any
 
 from sqlalchemy import select
 
-from app.adapters.database import AsyncSessionLocal, get_sync_db_context
+from app.adapters.database import get_sync_db_context
 from app.adapters.storage import sha256_hex, upload_file
 from app.core.config import settings
 from app.core.metrics import time_pdf_render
@@ -274,7 +274,7 @@ def render_health_report_pdf(self, user_id: str, request_id: str) -> dict:
         db.flush()
 
         try:
-            # B7 review P1-9 — rebuild the snapshot in the worker so the
+            # Rebuild the snapshot in the worker so the
             # broker payload stays tiny (just two UUIDs).
             report_snapshot = asyncio.run(
                 _build_snapshot_async(

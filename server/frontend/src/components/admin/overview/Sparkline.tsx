@@ -1,7 +1,5 @@
 "use client";
 
-import * as React from "react";
-
 interface SparklineProps {
   /** Data points (0–N). Empty or null renders a flat line. */
   data: number[] | null | undefined;

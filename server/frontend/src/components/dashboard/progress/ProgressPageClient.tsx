@@ -69,7 +69,6 @@ export function ProgressPageClient({
   // Without a height we cannot derive BMI. Returning [] (instead of mapping
   // every reading to bmi: 0) prevents the chart and "Today's insight" card
   // from drawing a fake flat-zero line that reads as a real measurement.
-  // See plan §B2 — "BMI plotted as 0 when height is missing".
   const bmiHistory = useMemo(
     () =>
       hasHeight

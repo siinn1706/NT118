@@ -1,8 +1,6 @@
 /**
  * PlansTable example tests
  *
- * Validates: Requirements 9.6, 12.6
- *
  * Asserts that when the seeded four-plan list [free, basic, family, professional]
  * is passed to PlansTable, exactly four data rows are rendered in sort_order
  * ascending order.

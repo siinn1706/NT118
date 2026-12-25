@@ -28,7 +28,6 @@ import datetime
 import hashlib
 import hmac
 import logging
-import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request, status
@@ -45,7 +44,6 @@ from app.models.audit import AuditEventTypeEnum
 from app.models.core import ConnectedDevice, User, WearableProviderEnum
 from app.schemas.common import ErrorResponse
 from app.schemas.devices import ConnectedDeviceDTO, ConnectedDeviceResponse
-from app.services import devices as device_svc
 from app.services.audit import audit
 from app.services.wearable_sync import google_health, oauth_state
 from app.services.wearable_sync.token_crypto import (

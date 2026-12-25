@@ -1,5 +1,5 @@
 /**
- * BFF — Stretch P5 PDF download.
+ * BFF — Visit brief PDF download.
  *
  * GET /api/v1/visit-briefs/{id}/pdf?locale=en|vi
  *   → GET /v1/visit-briefs/{id}/pdf

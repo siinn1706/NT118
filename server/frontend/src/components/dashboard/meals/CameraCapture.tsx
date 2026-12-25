@@ -161,8 +161,7 @@ export function CameraCapture() {
       }
     } catch {
       // Camera permission denied or unavailable — fall back to upload.
-      // (UX plan §I `permissionDenied` state would render a richer banner;
-      // for now we silently degrade so the user can still log a meal.)
+      // We silently degrade so the user can still log a meal.
       setCaptureMode("upload");
       fileInputRef.current?.click();
     }
@@ -230,7 +229,7 @@ export function CameraCapture() {
     try {
       const file = dataUrlToFile(imageDataUrl, "meal.jpg");
 
-      // B7 P7 — if offline, persist the photo in IndexedDB and surface a
+      // If offline, persist the photo in IndexedDB and surface a
       // "queued" terminal state so the user can navigate away. The queue
       // flushes automatically when the connection recovers.
       if (typeof navigator !== "undefined" && navigator.onLine === false) {
@@ -262,7 +261,7 @@ export function CameraCapture() {
 
       if (!res.ok) {
         // Map well-known upstream errors onto the proper terminal states so the
-        // user sees the right copy + recovery action (UX plan §I).
+        // user sees the right copy + recovery action.
         if (res.status === 415 || res.status === 422) {
           setStep("unsupportedImage");
           toast.error(t("unsupportedImageTitle"), {

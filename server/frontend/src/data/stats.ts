@@ -2,7 +2,7 @@ import { Stat } from "@/types";
 
 /**
  * Marketing stats. Values are intentionally soft / qualitative until each
- * claim has a citable source (UX plan §B2 — "Trust-critical health framing").
+ * claim has a citable source.
  *
  * Replace with hard numbers ONLY when:
  *   - the metric is sourced from a measured analytics surface, AND

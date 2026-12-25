@@ -1,13 +1,4 @@
-// BFF TODO: PATCH /api/v1/reminders/:id
-//   Trigger: User toggles done checkbox
-//   Request: { done: boolean }
-//   Response: Reminder
-//   Fallback: Optimistic toggle in local state
-
-// BFF TODO: DELETE /api/v1/reminders/:id
-//   Trigger: User clicks delete button
-//   Response: 204
-//   Fallback: Optimistic remove from local state
+// PATCH and DELETE /api/v1/reminders/:id: proxy to Core /v1/reminders/:id.
 
 import { NextRequest } from "next/server";
 import { coreProxy } from "@/lib/core-api-proxy";

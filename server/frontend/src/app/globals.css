@@ -3,7 +3,6 @@
 @import "shadcn/tailwind.css";
 @import "@dayflow/blossom-color-picker/styles.css";
 @import "@twallpaper/react/css";
-/* @plugin "@tailwindcss/typography"; */
 
 @custom-variant dark (&:is(.dark *));
 
@@ -251,12 +250,6 @@ html {
   100% { background-color: transparent; }
 }
 
-/* Indeterminate bar sweep used by the shared <Progress indeterminate /> primitive. */
-@keyframes progress-indeterminate {
-  0%   { transform: translateX(-100%); }
-  100% { transform: translateX(300%); }
-}
-
 /* Utility class consumed by MessageList when highlightedId matches a row.
    Without this, the @keyframes block above never fires and the jump-to-reply
    affordance silently does nothing. */
@@ -274,18 +267,15 @@ html {
 
   /* ── Borders ──────────────────────────────────────── */
   --admin-border: #E2E8F0;
-  --admin-border-strong: #CBD5E1;
   --admin-divider: #E2E8F0;
 
   /* ── Text ─────────────────────────────────────────── */
   --admin-fg: #0F172A;
   --admin-fg-muted: #475569;
   --admin-fg-subtle: #94A3B8;
-  --admin-fg-on-brand: #FFFFFF;
 
   /* ── Brand ────────────────────────────────────────── */
   --admin-brand: #1A4474;
-  --admin-brand-hover: #163A63;
   --admin-brand-soft: rgba(26, 68, 116, 0.12);
   --admin-on-brand: #FFFFFF;
 
@@ -314,22 +304,12 @@ html {
   --admin-plan-pro: #7C3AED;
   --admin-plan-enterprise: #B45309;
 
-  /* ── Density sizing ───────────────────────────────── */
-  --admin-row-height-compact: 2.5rem;
-  --admin-row-height-comfortable: 3.25rem;
-  --admin-cell-px-compact: 0.75rem;
-  --admin-cell-px-comfortable: 1rem;
-
   /* ── Header ───────────────────────────────────────── */
   --admin-header-height: 4rem;
   --admin-header-shadow: 0 1px 0 0 var(--admin-border);
 
-  /* ── Focus ────────────────────────────────────────── */
-  --admin-focus-ring: 0 0 0 2px var(--admin-brand);
-
   /* ── Legacy aliases (preserved for backward compat) ─ */
   --admin-active: #41BCE6;
-  --admin-layout-density: compact;
 }
 
 .dark {
@@ -341,18 +321,15 @@ html {
 
   /* ── Borders ──────────────────────────────────────── */
   --admin-border: #1E2D45;
-  --admin-border-strong: #2A3F5F;
   --admin-divider: #1E2D45;
 
   /* ── Text ─────────────────────────────────────────── */
   --admin-fg: #E2E8F0;
   --admin-fg-muted: #94A3B8;
   --admin-fg-subtle: #475569;
-  --admin-fg-on-brand: #FFFFFF;
 
   /* ── Brand ────────────────────────────────────────── */
   --admin-brand: #7EC8D8;
-  --admin-brand-hover: #93D0DE;
   --admin-brand-soft: rgba(126,200,216,0.15);
   --admin-on-brand: #0B1220;
 
@@ -381,22 +358,12 @@ html {
   --admin-plan-pro: #A78BFA;
   --admin-plan-enterprise: #FBBF24;
 
-  /* ── Density sizing ───────────────────────────────── */
-  --admin-row-height-compact: 2.5rem;
-  --admin-row-height-comfortable: 3.25rem;
-  --admin-cell-px-compact: 0.75rem;
-  --admin-cell-px-comfortable: 1rem;
-
   /* ── Header ───────────────────────────────────────── */
   --admin-header-height: 4rem;
   --admin-header-shadow: 0 1px 0 0 var(--admin-border);
 
-  /* ── Focus ────────────────────────────────────────── */
-  --admin-focus-ring: 0 0 0 2px var(--admin-brand);
-
   /* ── Legacy aliases (preserved for backward compat) ─ */
   --admin-active: #7EC8D8;
-  --admin-layout-density: compact;
 }
 
 /* Admin tabular numerics utility */
@@ -404,21 +371,6 @@ html {
   .admin-tabular {
     font-variant-numeric: tabular-nums;
   }
-}
-
-/* Motion design tokens — single source of truth for chat / progress /
-   achievement micro-interactions. Components must reference these tokens
-   instead of inlining magic ms / cubic-bezier values so we can globally tune
-   the system feel. */
-:root {
-  --motion-duration-instant: 90ms;
-  --motion-duration-fast: 160ms;
-  --motion-duration-base: 240ms;
-  --motion-duration-slow: 360ms;
-  --motion-duration-celebrate: 600ms;
-  --motion-ease-standard: cubic-bezier(0.2, 0, 0, 1);
-  --motion-ease-emphasized: cubic-bezier(0.2, 0, 0.2, 1.4);
-  --motion-ease-decelerate: cubic-bezier(0, 0, 0, 1);
 }
 
 /* Accessibility: Disable animations for users who prefer reduced motion */

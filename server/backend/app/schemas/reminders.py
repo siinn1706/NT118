@@ -19,12 +19,12 @@ class ReminderDTO(BaseModel):
     repeat: str
     done: bool
     note: Optional[str] = None
-    # B7 — schedule extensions (all optional for back-compat with legacy rows).
+    # Schedule extensions (all optional for back-compat with legacy rows).
     tzid: str = "Asia/Ho_Chi_Minh"
     weekday_mask: Optional[int] = None
     day_of_month: Optional[int] = None
     next_occurrence_at: Optional[datetime.datetime] = None
-    # Medication Hub (review P3-linked-chip) — exposes the FK so the FE can
+    # Medication Hub — exposes the FK so the FE can
     # render a "Linked to medication" chip and route the user to the plan
     # detail page. Always None for ad-hoc reminders.
     medication_plan_id: Optional[uuid.UUID] = None
@@ -36,7 +36,7 @@ class ReminderCreateBody(BaseModel):
     time: str = Field(min_length=1, max_length=16, pattern=r"^\d{2}:\d{2}$")
     repeat: str = Field(default="once", pattern="^(once|daily|weekly|monthly)$")
     note: Optional[str] = Field(default=None, max_length=2000)
-    # B7 schedule fields — opt-in, all default to "use the legacy daily-style behavior".
+    # Schedule fields — opt-in, all default to "use the legacy daily-style behavior".
     tzid: Optional[str] = Field(default=None, max_length=64)
     weekday_mask: Optional[int] = Field(default=None, ge=0, le=127)
     day_of_month: Optional[int] = Field(default=None, ge=-1, le=31)

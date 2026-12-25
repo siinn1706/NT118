@@ -12,7 +12,6 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import type { HealthStatus, ReportCategory, TrendDirection } from "@/types/api";
-import { formatDate } from "@/lib/format-utils";
 
 // ─── Status helpers ──────────────────────────────────────────────────────────
 
@@ -32,21 +31,7 @@ export function statusBadgeVariant(status: HealthStatus): "destructive" | "outli
   }
 }
 
-export function statusBgColor(status: HealthStatus): string {
-  switch (status) {
-    case "critical": return "bg-destructive/10 border-destructive/20";
-    case "warning":  return "bg-amber-50 border-amber-200 dark:bg-amber-950/20 dark:border-amber-800/40";
-    default:         return "bg-emerald-50 border-emerald-200 dark:bg-emerald-950/20 dark:border-emerald-800/40";
-  }
-}
-
 // ─── Trend helpers ───────────────────────────────────────────────────────────
-
-export function trendArrow(trend: TrendDirection, higherIsBetter = true): string {
-  if (trend === "stable") return "→";
-  const up = trend === "improving" ? higherIsBetter : !higherIsBetter;
-  return up ? "↑" : "↓";
-}
 
 export function trendColor(trend: TrendDirection): string {
   if (trend === "stable") return "text-muted-foreground";
@@ -75,20 +60,4 @@ const CATEGORY_META: Record<ReportCategory, CategoryMeta> = {
 
 export function getCategoryMeta(category: ReportCategory): CategoryMeta {
   return CATEGORY_META[category];
-}
-
-// ─── Date formatting ────────────────────────────────────────────────────────
-
-export function formatReportDate(isoDate: string, locale = "vi"): string {
-  try {
-    return formatDate(isoDate, locale);
-  } catch {
-    return isoDate;
-  }
-}
-
-export function formatPeriodLabel(period: string, labels?: Record<string, string>): string {
-  if (labels) return labels[period] ?? period;
-  const fallback: Record<string, string> = { "7d": "7 days", "30d": "30 days", "90d": "90 days" };
-  return fallback[period] ?? period;
 }

@@ -3,8 +3,6 @@
  *
  * BFF route handler — validates the user-id segment, enforces admin session,
  * then forwards to Core's /v1/admin/users/{id}.
- *
- * Requirements: 1.3, 3.3, 3.9, 3.10, 3.12
  */
 
 import { NextRequest, NextResponse } from "next/server";
@@ -22,7 +20,7 @@ export async function GET(
   // ── 2. Resolve dynamic segment ───────────────────────────────────────────
   const { id } = await params;
 
-  // ── 3. Validate id length (R1.3) ─────────────────────────────────────────
+  // ── 3. Validate id length ────────────────────────────────────────────────
   if (id.length < 1 || id.length > 64) {
     return NextResponse.json(
       { error: { code: "NOT_FOUND" } },

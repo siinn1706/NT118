@@ -11,9 +11,7 @@ import type {
   QuestionTemplate,
   SymptomEntry,
   TriageOutcome,
-  VisitBrief,
   VisitBriefDetail,
-  VisitBriefStatus,
   VisitType,
 } from "@/types/api";
 
@@ -49,47 +47,12 @@ const JSON_HEADERS = { "Content-Type": "application/json" };
 
 // ─── Briefs ─────────────────────────────────────────────────────────────────
 
-export async function listBriefs(opts: {
-  status?: VisitBriefStatus | null;
-  page?: number;
-  perPage?: number;
-} = {}): Promise<{ data: VisitBrief[]; meta: { page: number; per_page: number; total: number } }> {
-  const params = new URLSearchParams();
-  if (opts.status) params.set("status", opts.status);
-  params.set("page", String(opts.page ?? 1));
-  params.set("per_page", String(opts.perPage ?? 50));
-  const res = await fetch(`/api/v1/visit-briefs?${params.toString()}`, {
-    credentials: "include",
-    cache: "no-store",
-  });
-  const text = await res.text();
-  let body: { data?: VisitBrief[]; meta?: { page: number; per_page: number; total: number }; error?: { code?: string; message?: string } } = {};
-  if (text) {
-    try {
-      body = JSON.parse(text);
-    } catch {
-      body = {};
-    }
-  }
-  if (!res.ok) {
-    throw new VisitPrepApiError(
-      res.status,
-      body.error?.code ?? `HTTP_${res.status}`,
-      body.error?.message ?? `Request failed (${res.status})`,
-    );
-  }
-  return {
-    data: body.data ?? [],
-    meta: body.meta ?? { page: 1, per_page: 50, total: body.data?.length ?? 0 },
-  };
-}
-
 export async function createBrief(payload: {
   visit_type: VisitType;
   title?: string | null;
   attach_to_appointment_id?: string | null;
   /** When set, BE clones symptoms + question_set from the source brief
-   *  and bumps `revision`. See review fix T1. */
+   *  and bumps `revision`. */
   clone_from_brief_id?: string | null;
 }): Promise<VisitBriefDetail> {
   const res = await fetch("/api/v1/visit-briefs", {
@@ -97,14 +60,6 @@ export async function createBrief(payload: {
     credentials: "include",
     headers: JSON_HEADERS,
     body: JSON.stringify(payload),
-  });
-  return unwrap<VisitBriefDetail>(res);
-}
-
-export async function getBrief(id: string): Promise<VisitBriefDetail> {
-  const res = await fetch(`/api/v1/visit-briefs/${encodeURIComponent(id)}`, {
-    credentials: "include",
-    cache: "no-store",
   });
   return unwrap<VisitBriefDetail>(res);
 }
@@ -248,17 +203,6 @@ export async function attachToAppointment(
       headers: JSON_HEADERS,
       body: JSON.stringify({ appointment_id: appointmentId }),
     },
-  );
-  return unwrap<AppointmentBriefLink>(res);
-}
-
-export async function detachFromAppointment(
-  briefId: string,
-  linkId: string,
-): Promise<AppointmentBriefLink> {
-  const res = await fetch(
-    `/api/v1/visit-briefs/${encodeURIComponent(briefId)}/attach/${encodeURIComponent(linkId)}`,
-    { method: "DELETE", credentials: "include" },
   );
   return unwrap<AppointmentBriefLink>(res);
 }

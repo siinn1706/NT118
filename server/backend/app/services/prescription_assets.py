@@ -1,4 +1,4 @@
-"""Prescription assets service (B7 P4).
+"""Prescription assets service.
 
 Upload, list, signed-URL mint, and soft-delete operations. Authorization is
 "appointment owner only" today; future doctor role would extend this without
@@ -22,7 +22,8 @@ from app.adapters.storage import (
     upload_file,
 )
 from app.core.config import settings
-from app.models.core import Appointment, PrescriptionAsset, User
+from app.models.core import PrescriptionAsset, User
+from app.services.appointment_assets import _get_owned_appointment
 from app.services.upload_security import sanitize_response_filename
 
 logger = logging.getLogger(__name__)
@@ -48,20 +49,6 @@ class AssetMimeNotAllowed(ValueError):
     def __init__(self, mime: str):
         self.mime = mime
         super().__init__(f"Unsupported mime type: {mime}")
-
-
-async def _get_owned_appointment(
-    db: AsyncSession,
-    user_id: uuid.UUID,
-    appointment_id: uuid.UUID,
-) -> Optional[Appointment]:
-    result = await db.execute(
-        select(Appointment).where(
-            Appointment.id == appointment_id,
-            Appointment.user_id == user_id,
-        )
-    )
-    return result.scalar_one_or_none()
 
 
 def _key_for(user_id: uuid.UUID, appointment_id: uuid.UUID, asset_id: uuid.UUID, mime: str) -> str:

@@ -1,5 +1,5 @@
 /**
- * BFF — Soft-delete a prescription asset (B7 P4).
+ * BFF — Soft-delete a prescription asset.
  *
  * DELETE /api/v1/appointments/{id}/prescription/assets/{assetId}
  *   → DELETE /v1/appointments/{id}/prescription/assets/{assetId}

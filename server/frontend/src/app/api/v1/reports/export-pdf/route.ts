@@ -1,5 +1,5 @@
 /**
- * BFF — Request a PDF report render (B7 P10).
+ * BFF — Request a PDF report render.
  *
  * POST /api/v1/reports/export-pdf → POST /v1/reports/export-pdf
  */

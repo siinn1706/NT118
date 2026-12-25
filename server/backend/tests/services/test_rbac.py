@@ -119,7 +119,7 @@ async def test_has_permission_through_admin_role(pg_db):
 
 
 async def test_has_role_excludes_soft_deleted(pg_db):
-    """Soft-deleted user with retained user_roles row must NOT pass has_role (Red Team #1)."""
+    """Soft-deleted user with retained user_roles row must NOT pass has_role."""
     db, ids = pg_db
     await _ensure_defaults(db)
     u = await _create_user(db)
@@ -155,7 +155,7 @@ async def test_is_admin_user(pg_db):
 
 
 async def test_grant_role_idempotent_single_audit_row(pg_db):
-    """grant_role twice: one user_roles row, one audit_log row (Red Team #11)."""
+    """grant_role twice: one user_roles row, one audit_log row."""
     db, ids = pg_db
     await _ensure_defaults(db)
     u = await _create_user(db)

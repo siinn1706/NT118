@@ -7,21 +7,10 @@
 
 // Canonical ApiError contract lives in `./api-error.ts`. We re-export here
 // so existing `@/types/api` imports keep working without duplicate shapes.
-export type { ApiError, ApiFieldError, ApiErrorResponse as ErrorResponse } from "./api-error";
-
-export interface PaginationMeta {
-  page: number;
-  per_page: number;
-  total: number;
-}
+export type { ApiError } from "./api-error";
 
 export interface DataResponse<T> {
   data: T;
-}
-
-export interface PaginatedResponse<T> {
-  data: T[];
-  meta: PaginationMeta;
 }
 
 // ─── Users ─────────────────────────────────────────────────────────
@@ -203,18 +192,6 @@ export type MetricType =
   | "blood_pressure_systolic"
   | "blood_pressure_diastolic";
 
-export type WearableSource = "manual" | "apple_health" | "google_fit" | "garmin" | "fitbit";
-
-export interface HealthMetric {
-  id: string;
-  user_id: string;
-  metric_type: MetricType;
-  value: number;
-  unit: string;
-  recorded_at: string;
-  source: WearableSource;
-}
-
 // ─── Analytics ─────────────────────────────────────────────────────
 
 export type AggregationPeriod = "daily" | "weekly" | "monthly";
@@ -229,55 +206,6 @@ export interface AggregationPoint {
 
 export interface AggregationResponse {
   data: AggregationPoint[];
-}
-
-export interface ComparisonPoint {
-  date: string;
-  values: Record<string, number | null>;
-}
-
-export interface ComparisonResponse {
-  data: ComparisonPoint[];
-}
-
-export interface GoalProgressPoint {
-  date: string;
-  value: number;
-  target: number;
-  progress_percent: number;
-}
-
-export interface GoalProgressResponse {
-  data: GoalProgressPoint[];
-}
-
-export interface PeriodStats {
-  period: "current" | "previous";
-  avg_value: number;
-  min_value: number;
-  max_value: number;
-  total_value: number;
-  count: number;
-  trend: "improving" | "declining" | "stable";
-}
-
-export interface PeriodComparisonResponse {
-  data: {
-    current: PeriodStats;
-    previous: PeriodStats;
-    change_percent: number;
-  };
-}
-
-// ─── Devices ────────────────────────────────────────────────────────
-
-export type WearableProvider = "apple_health" | "google_fit" | "garmin" | "fitbit";
-
-export interface ConnectedDevice {
-  id: string;
-  provider: WearableProvider;
-  connected_at: string;
-  last_synced_at?: string;
 }
 
 // ─── Appointments ────────────────────────────────────────────────────
@@ -455,33 +383,6 @@ export interface RiskPredictionSummary {
   disclaimer: string;
 }
 
-// ─── Notifications ──────────────────────────────────────────────────
-
-export interface Notification {
-  id: string;
-  title: string;
-  body: string;
-  read: boolean;
-  created_at: string;
-}
-
-// ─── Plans ──────────────────────────────────────────────────────────
-
-export interface Plan {
-  id: string;
-  name: string;
-  price_usd: number;
-  features?: string[];
-}
-
-// ─── WebSocket events ────────────────────────────────────────────────
-
-export interface WsEvent<T = unknown> {
-  event: string;
-  payload: T;
-  timestamp: string;
-}
-
 // ─── Chat ────────────────────────────────────────────────────────────
 
 export type ConversationType = "direct" | "group" | "ai";
@@ -510,9 +411,7 @@ export type MessageStatus =
  * `sender_display_name` (a user could spoof their name to contain "ai").
  */
 export type MessageSenderKind = "user" | "ai" | "system";
-export type ConversationTab = "all" | "strangers";
 export type StrangerRequestStatus = "pending" | "accepted" | "rejected" | "blocked";
-export type ChatThemeType = "gradient" | "pattern";
 
 export interface ChatParticipant {
   user_id: string;
@@ -622,19 +521,6 @@ export interface StrangerRequest {
   created_at: string;
 }
 
-// ─── Group management request DTOs ─────────────────────────────────────────
-export interface AddMembersRequest { user_ids: string[] }
-export interface SetMemberRoleRequest { role: "admin" | "member" }
-export interface UpdateGroupMetadataRequest { title?: string; avatar_url?: string }
-export interface TransferOwnershipRequest { new_owner_id: string }
-
-export interface ChatTheme {
-  id: string;
-  name: string;
-  type: ChatThemeType;
-  url: string;
-}
-
 /** Gradient layer — pure CSS, no image files */
 export interface ChatGradient {
   id: string;           // "none" | "grad-*"
@@ -651,37 +537,6 @@ export interface ChatPattern {
   filename: string;
   /** Whether a light-mode (black-stroke) variant exists in /patterns/light/. */
   hasLight: boolean;
-}
-
-export type ChatWsEventType =
-  | "chat.message.sent"
-  | "chat.message.edited"
-  | "chat.message.recalled"
-  | "chat.message.reacted"
-  | "chat.message.pinned"
-  | "chat.message.unpinned"
-  | "chat.message.read"
-  | "chat.typing"
-  | "conversation.updated"
-  | "user.status";
-
-export interface ChatWsEvent<T = unknown> extends WsEvent<T> {
-  event: ChatWsEventType;
-}
-
-export interface SendMessagePayload {
-  conversation_id: string;
-  content: string;
-  type: MessageType;
-  reply_to_id?: string;
-}
-
-export interface EditMessagePayload {
-  content: string;
-}
-
-export interface ReactMessagePayload {
-  emoji: string;
 }
 
 // ─── Reports ─────────────────────────────────────────────────────────
@@ -812,13 +667,6 @@ export interface AutoShareSettings {
   default_recipients: ShareRecipient[];
   default_channels: ShareChannel[];
   countdown_seconds: number; // delay before auto-sending
-}
-
-// ─── User Preferences ────────────────────────────────────────────────
-
-export interface UserPreference {
-  theme_mode: "system" | "light" | "dark";
-  accent_color: string | null;
 }
 
 // ─── Pre-Visit Brief (Visit Prep) ──────────────────────────────────────

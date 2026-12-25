@@ -1,10 +1,10 @@
-"""Pydantic schemas for the Chat feature — request bodies, DTOs, and WS event payloads."""
+"""Pydantic schemas for the Chat feature — request bodies and DTOs."""
 from __future__ import annotations
 
 import datetime
 import re
 import uuid
-from typing import Annotated, Any, Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -244,70 +244,6 @@ class UserLookupResult(BaseModel):
 class UserLookupResponse(BaseModel):
     data: list[UserLookupResult]
 
-
-# ──────────────────────────────────────────────────────────────────────────────
-# WebSocket event envelope & payloads
-# ──────────────────────────────────────────────────────────────────────────────
-
-class WsEventEnvelope(BaseModel):
-    """Base envelope for all WS events sent by the server."""
-    event: str
-    payload: dict[str, Any]
-    timestamp: str  # ISO 8601
-
-
-# Client → Server event bodies (parsed from incoming WS JSON)
-
-class WsSendMessage(BaseModel):
-    conversation_id: uuid.UUID
-    client_message_id: str | None = None
-    content: str = Field(..., min_length=1, max_length=4096)
-    content_type: MessageContentType = "text"
-    reply_to_id: uuid.UUID | None = None
-    attachments: list[AttachmentDTO] | None = Field(None, max_length=10)
-
-
-class WsEditMessage(BaseModel):
-    conversation_id: uuid.UUID
-    message_id: uuid.UUID
-    content: str = Field(..., min_length=1, max_length=4096)
-
-
-class WsDeleteMessage(BaseModel):
-    conversation_id: uuid.UUID
-    message_id: uuid.UUID
-    delete_for_everyone: bool = False
-
-
-class WsReactMessage(BaseModel):
-    conversation_id: uuid.UUID
-    message_id: uuid.UUID
-    emoji: str
-
-
-class WsPinMessage(BaseModel):
-    conversation_id: uuid.UUID
-    message_id: uuid.UUID
-
-
-class WsMarkRead(BaseModel):
-    conversation_id: uuid.UUID
-    last_read_message_id: uuid.UUID
-
-
-class WsTyping(BaseModel):
-    conversation_id: uuid.UUID
-    is_typing: bool
-
-
-class WsJoinConversation(BaseModel):
-    conversation_id: uuid.UUID
-
-
-class WsConvSync(BaseModel):
-    conversation_id: uuid.UUID
-    after_message_id: uuid.UUID | None = None
-    limit: int = Field(default=50, ge=1, le=100)
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Standardized API Responses

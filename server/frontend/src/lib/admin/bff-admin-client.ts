@@ -10,8 +10,6 @@
  *
  * This is browser-only code (client components). Do not import in server
  * components or API route handlers.
- *
- * Requirements: 3.11, 10.2, 10.3, 10.4
  */
 
 // ── In-memory cache map ────────────────────────────────────────────────────
@@ -72,7 +70,7 @@ function _getLocaleFromPathname(pathname: string): string {
 
 /**
  * Clears admin caches and redirects to /{locale}/login?from=<encoded pathname>.
- * Called on 401 responses (R10.2).
+ * Called on 401 responses.
  */
 function handleAuthRedirect(): void {
   clearAdminCaches();
@@ -84,7 +82,7 @@ function handleAuthRedirect(): void {
 
 /**
  * Redirects to /{locale}/admin/forbidden.
- * Called on 403 responses (R10.3).
+ * Called on 403 responses.
  */
 function handleForbiddenRedirect(): void {
   const pathname = window.location.pathname;

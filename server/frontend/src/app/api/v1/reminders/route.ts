@@ -1,12 +1,4 @@
-// BFF TODO: GET /api/v1/reminders
-//   Trigger: Client-side load on /dashboard/reminders
-//   Request: { type?: "medicine" | "appointment" | "exercise" }
-//   Response: { data: Reminder[] }
-
-// BFF TODO: POST /api/v1/reminders
-//   Trigger: User submits AddReminderDialog
-//   Request: { type: string; title: string; time: string; repeat?: string; note?: string }
-//   Response: Reminder
+// GET and POST /api/v1/reminders: proxy to Core /v1/reminders.
 
 import { NextRequest } from "next/server";
 import { coreProxy } from "@/lib/core-api-proxy";

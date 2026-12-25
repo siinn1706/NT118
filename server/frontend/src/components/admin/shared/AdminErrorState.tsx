@@ -1,6 +1,5 @@
 "use client";
 
-import * as React from "react";
 import { useTranslations } from "next-intl";
 import { RefreshCcw, ServerCrash } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -13,7 +12,7 @@ export interface AdminErrorStateProps {
   onRetry: () => void;
   /**
    * Number of retries remaining. When ≤ 0 the retry button is replaced by a
-   * "Please reload the page" message (Requirement 10.5).
+   * "Please reload the page" message.
    */
   retriesLeft: number;
   /**
@@ -31,8 +30,6 @@ export interface AdminErrorStateProps {
  * - When `retriesLeft <= 0` the retry button is replaced by a reload prompt.
  * - Respects `prefers-reduced-motion` via Tailwind's `motion-safe:` modifier.
  * - Uses only design tokens — no hard-coded colors or spacing.
- *
- * Validates: Requirements 10.4, 10.5, 11.1, 11.2
  */
 export function AdminErrorState({
   reason,

@@ -7,9 +7,7 @@ locale picks which to display.
 """
 from __future__ import annotations
 
-import logging
 import unicodedata
-import uuid
 from typing import Optional
 
 from sqlalchemy import func, or_, select
@@ -17,8 +15,6 @@ from sqlalchemy.sql.elements import ColumnElement
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.core import Ingredient
-
-logger = logging.getLogger(__name__)
 
 
 MAX_PER_PAGE = 100
@@ -84,15 +80,3 @@ async def search_ingredients(
         )
     ).scalars().all()
     return list(rows), total
-
-
-async def get_by_id(db: AsyncSession, ingredient_id: uuid.UUID) -> Optional[Ingredient]:  # idor-ok: ingredients are shared catalog rows with no user ownership
-    return (
-        await db.execute(select(Ingredient).where(Ingredient.id == ingredient_id))
-    ).scalar_one_or_none()
-
-
-async def get_by_slug(db: AsyncSession, slug: str) -> Optional[Ingredient]:
-    return (
-        await db.execute(select(Ingredient).where(Ingredient.slug == slug))
-    ).scalar_one_or_none()

@@ -268,35 +268,6 @@ async def get_meal_ingredients(
     return rows
 
 
-async def update_meal_result(
-    db: AsyncSession,
-    meal_id: uuid.UUID,
-    nutrition_result: dict,
-) -> Meal | None:
-    """Update meal with nutrition analysis result.
-    
-    INTERNAL: called only by Celery task, not exposed via API.
-    """
-    meal = (await db.execute(select(Meal).where(Meal.id == meal_id))).scalar_one_or_none()
-    if meal is None:
-        return None
-    meal.status = MealStatusEnum.ANALYZED
-    existing_nutrition = meal.nutrition_result if isinstance(meal.nutrition_result, dict) else {}
-    merged_result = dict(nutrition_result)
-    if (
-        "notes" not in nutrition_result
-        and isinstance(existing_nutrition, dict)
-        and "notes" in existing_nutrition
-    ):
-        merged_result["notes"] = existing_nutrition["notes"]
-
-    meal.nutrition_result = merged_result
-    await db.flush()
-    # Pass a sentinel user_id=None bypass: fetch directly by meal id only
-    result = await db.execute(select(Meal).where(Meal.id == meal_id))
-    return result.scalar_one_or_none()
-
-
 async def get_meal_analysis_status(
     db: AsyncSession,
     user_id: uuid.UUID,

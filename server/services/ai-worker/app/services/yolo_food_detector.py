@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import importlib.util
-import logging
 import threading
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
 from pathlib import Path
@@ -12,7 +11,6 @@ from PIL import Image
 
 from app.core.config import settings
 
-_LOGGER = logging.getLogger(__name__)
 _MODEL_LOCK = threading.Lock()
 _CLASS_DB_LOCK = threading.Lock()
 _YOLO_MODEL: Any | None = None

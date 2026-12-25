@@ -1,10 +1,9 @@
-"""Tests for Phase 2: X-Request-ID middleware."""
+"""Tests for the X-Request-ID middleware."""
 from __future__ import annotations
 
 import asyncio
 import re
 
-import pytest
 from fastapi.testclient import TestClient
 
 

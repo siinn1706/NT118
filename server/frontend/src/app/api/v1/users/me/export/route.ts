@@ -1,5 +1,5 @@
 /**
- * BFF — Account data export request (B7 P8).
+ * BFF — Account data export request.
  *
  * POST /api/v1/users/me/export → POST /v1/users/me/export
  */

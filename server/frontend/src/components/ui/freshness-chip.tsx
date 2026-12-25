@@ -40,7 +40,7 @@ function relativeTimeShort(iso: string, now: number): string {
 }
 
 /**
- * Tiered freshness indicator. Tiers (per UX plan section K):
+ * Tiered freshness indicator. Tiers:
  *   live       <15 minutes
  *   recent     <6 hours
  *   stale      <48 hours

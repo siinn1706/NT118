@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, Callable
+from typing import Any
 from uuid import UUID, uuid4
 
 from app.schemas.events import EventEnvelope, EventMetadata
@@ -13,12 +13,11 @@ class EventEmitter:
 
     Usage:
         emitter = EventEmitter()
-        emitter.emit(
+        frame = emitter.emit_to_ws(
             event_type="chat.message.sent",
             payload={"message_id": "..."},
             user_id=user_id,
             correlation_id=correlation_id,
-            publish_fn=publish_to_websocket
         )
     """
 
@@ -45,33 +44,6 @@ class EventEmitter:
             payload=payload,
             metadata=metadata,
         )
-
-    def emit(
-        self,
-        event_type: str,
-        payload: dict[str, Any],
-        user_id: UUID | None = None,
-        correlation_id: UUID | None = None,
-        publish_fn: Callable[[dict[str, Any]], Any] | None = None,
-    ) -> EventEnvelope:
-        """Emit an event with standardized envelope.
-
-        Args:
-            event_type: The event type (e.g., "chat.message.sent")
-            payload: The event-specific payload data
-            user_id: Optional user ID for the event
-            correlation_id: Optional correlation ID for tracing
-            publish_fn: Optional function to publish the event
-
-        Returns:
-            The created EventEnvelope
-        """
-        envelope = self.create_envelope(event_type, payload, user_id, correlation_id)
-
-        if publish_fn:
-            publish_fn(envelope.model_dump(mode="json"))
-
-        return envelope
 
     def emit_to_ws(
         self,

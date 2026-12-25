@@ -1,16 +1,9 @@
-import { getTranslations, getLocale } from "next-intl/server";
+import { getTranslations } from "next-intl/server";
 import { Link } from "@/navigation";
 import { Bot, Sparkles, Info } from "lucide-react";
 import { ConfidenceChip } from "@/components/ui/confidence-chip";
 import type { DashboardSummary } from "@/lib/dashboard-data";
 import type { DataSlice } from "@/types/data-slice";
-
-export interface AiInsight {
-  text: string;
-  category?: string;
-  /** Model confidence in [0, 1]. Omit when unknown. */
-  confidence?: number | null;
-}
 
 interface AiInsightWidgetProps {
   summary: DataSlice<DashboardSummary>;
@@ -32,10 +25,9 @@ function resolveInsightText(
 
 // Server Component
 export async function AiInsightWidget({ summary }: AiInsightWidgetProps) {
-  const [t, tInsights, locale] = await Promise.all([
+  const [t, tInsights] = await Promise.all([
     getTranslations("dashboard.ai"),
     getTranslations("dashboard.risk.insights"),
-    getLocale(),
   ]);
   const insight = summary.status === "success" ? summary.data?.aiInsight : null;
   const hasError =

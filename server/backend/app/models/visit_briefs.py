@@ -1,6 +1,6 @@
 """Pre-Visit Brief models.
 
-Five additive tables (Phase 1 of the Pre-Visit Question Builder feature):
+Five additive tables behind the Pre-Visit Question Builder:
 
   * `visit_briefs`           — header / lifecycle (draft / finalized / archived)
   * `symptom_entries`        — one or more concerns per brief (1..5)
@@ -34,7 +34,6 @@ from sqlalchemy import (
     Index,
     Integer,
     String,
-    Text,
     UniqueConstraint,
     func,
     text,
@@ -66,15 +65,6 @@ class VisitBriefStatusEnum(str, Enum):
     ARCHIVED = "archived"
 
 
-class VisitTypeEnum(str, Enum):
-    GP_ROUTINE = "gp_routine"
-    SPECIALIST = "specialist"
-    FOLLOW_UP = "follow_up"
-    MENTAL_HEALTH = "mental_health"
-    URGENT_WALKIN = "urgent_walkin"
-    PEDIATRIC_CAREGIVER = "pediatric_caregiver"
-
-
 class ConcernCategoryEnum(str, Enum):
     """Coarse symptom buckets — drives template suggestions and a subset of
     triage rules. Deliberately small; we do not enumerate diseases."""
@@ -88,13 +78,6 @@ class ConcernCategoryEnum(str, Enum):
     NEURO = "neuro"
     CARDIO = "cardio"   # chest pain / palpitations / shortness-of-breath
     OTHER = "other"
-
-
-class DurationUnitEnum(str, Enum):
-    HOURS = "hours"
-    DAYS = "days"
-    WEEKS = "weeks"
-    MONTHS = "months"
 
 
 class TriageBucketEnum(str, Enum):

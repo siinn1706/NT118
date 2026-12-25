@@ -47,7 +47,6 @@ from app.schemas.visit_briefs import (
     AppointmentBriefLinkResponse,
     AttachBriefBody,
     ConcernCategoryLiteral,
-    QuestionItem,
     QuestionSetDTO,
     QuestionSetReplaceBody,
     QuestionSetResponse,
@@ -87,7 +86,7 @@ router = APIRouter(prefix="/visit-briefs", tags=["Visit Briefs"])
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Rate limits — review fix M5.
+# Rate limits.
 # Both helpers follow the same INCR + TTL pattern used by reports.py so we
 # stay consistent with the existing per-user rate-limit story.
 # ─────────────────────────────────────────────────────────────────────────────
@@ -478,7 +477,7 @@ async def route_now(
     db: Annotated[AsyncSession, Depends(get_db)],
     redis: Annotated[Redis, Depends(get_redis)],
 ) -> TriageOutcomeResponse:
-    # Review fix M5 — bound triage-recompute spam at 60/hour/user. The endpoint
+    # Bound triage-recompute spam at 60/hour/user. The endpoint
     # writes one append-only row per call; without a limit a script can fill
     # the table cheaply.
     await _enforce_route_now_rate_limit(redis, current_user.id)
@@ -492,7 +491,7 @@ async def route_now(
     except BriefNotFound as exc:
         raise _http_404("BRIEF_NOT_FOUND", "Visit brief not found.") from exc
     except BriefNotEditable as exc:
-        # Review fix L3 — archived briefs can't be re-triaged.
+        # Archived briefs can't be re-triaged.
         raise _http_409("BRIEF_NOT_EDITABLE", str(exc)) from exc
     await db.commit()
     return TriageOutcomeResponse(data=TriageOutcomeDTO.model_validate(outcome))
@@ -626,7 +625,7 @@ async def finalize_brief(
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Stretch P5 — Synchronous PDF download (WeasyPrint)
+# Synchronous PDF download (WeasyPrint)
 # ─────────────────────────────────────────────────────────────────────────────
 
 
@@ -648,7 +647,7 @@ async def download_pdf(
     redis: Annotated[Redis, Depends(get_redis)],
     locale: str = Query(default="en", pattern="^(en|vi)$"),
 ) -> Response:
-    # Review fix M5 — WeasyPrint is CPU-heavy and synchronous; cap per-user.
+    # WeasyPrint is CPU-heavy and synchronous; cap per-user.
     await _enforce_pdf_rate_limit(redis, current_user.id)
     try:
         brief, _ = await svc.get_brief(

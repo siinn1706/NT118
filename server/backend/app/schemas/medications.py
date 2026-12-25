@@ -17,7 +17,7 @@ from __future__ import annotations
 import datetime
 import re
 import uuid
-from typing import Any, Optional
+from typing import Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -27,7 +27,6 @@ from app.schemas.common import DataResponse
 _TIME_RE = re.compile(r"^\d{2}:\d{2}$")
 _VALID_FORMS = {"tablet", "capsule", "liquid", "injection", "drops", "other"}
 _VALID_REPEATS = {"once", "daily", "weekly", "monthly"}
-_VALID_STATUSES = {"active", "paused", "completed", "cancelled"}
 
 
 def _canonicalize_dose_times(times: list[str]) -> list[str]:
@@ -300,21 +299,6 @@ class MedicationImportResult(BaseModel):
     skipped: list[MedicationImportSkipped]
 
 
-class MedicationStatusFilter(BaseModel):
-    """Helper for tighter Query() typing — not currently used but kept for parity."""
-
-    status: Optional[str] = None
-
-    @field_validator("status")
-    @classmethod
-    def _check(cls, v: Optional[str]) -> Optional[str]:
-        if v is None or v == "all":
-            return v
-        if v not in _VALID_STATUSES:
-            raise ValueError(f"status must be one of {sorted(_VALID_STATUSES)} or 'all'")
-        return v
-
-
 # ── Response envelopes ──
 class MedicationPlanResponse(DataResponse[MedicationPlanDTO]):
     ...
@@ -365,6 +349,5 @@ __all__ = [
     "MedicationPlanResponse",
     "MedicationPlanUpdateBody",
     "MedicationRefillBody",
-    "MedicationStatusFilter",
     "_canonicalize_dose_times",
 ]

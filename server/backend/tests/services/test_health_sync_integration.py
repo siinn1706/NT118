@@ -4,14 +4,14 @@ dev Postgres. These exercise the bits unit tests can't:
   * The partial unique index `uq_health_metrics_external_id` actually
     prevents duplicates.
   * `INSERT ... ON CONFLICT DO UPDATE WHERE` correctly applies the
-    "newer wins" rule and rejects stale NULL incoming versions (H2).
-  * The `xmax = 0` insert/update accounting (M3) returns honest counts.
+    "newer wins" rule and rejects stale NULL incoming versions.
+  * The `xmax = 0` insert/update accounting returns honest counts.
   * Tombstones (`is_deleted=true`) are written on deletion AND are
-    invisible to the analytics queries (H1).
-  * The `consecutive_failures >= 5` threshold (H5) flips device status
+    invisible to the analytics queries.
+  * The `consecutive_failures >= 5` threshold flips device status
     only on the fifth failure.
   * `permissions.update_permissions` correctly classifies revoke /
-    re-grant / unchanged transitions (H3).
+    re-grant / unchanged transitions.
 
 Run only when a Postgres DB at `settings.database_url` is reachable.
 The medication lifecycle suite uses the same pattern.
@@ -266,7 +266,7 @@ async def test_older_version_is_rejected(temp_user_and_device):
 
 
 async def test_null_incoming_version_does_not_overwrite_real_version(temp_user_and_device):
-    """H2 fix: an incoming row with NULL external_version must NOT win
+    """An incoming row with NULL external_version must NOT win
     against a row that has a real version (no matter how stale we'd
     otherwise treat it)."""
     user_id, device_id = temp_user_and_device
@@ -299,7 +299,7 @@ async def test_null_incoming_version_does_not_overwrite_real_version(temp_user_a
 
 
 async def test_existing_null_version_can_be_repaired(temp_user_and_device):
-    """The matching half of H2 — a row that already lacks a version
+    """The matching half of the rule above — a row that already lacks a version
     SHOULD accept any incoming row to "upgrade" its provenance."""
     user_id, device_id = temp_user_and_device
     async with AsyncSessionLocal() as db:
@@ -323,7 +323,7 @@ async def test_existing_null_version_can_be_repaired(temp_user_and_device):
 
 
 async def test_dedicated_deletion_marks_row_and_hides_from_list(temp_user_and_device):
-    """H1 + M7: HealthDeletionIn flips is_deleted=true AND list_health_metrics
+    """HealthDeletionIn flips is_deleted=true AND list_health_metrics
     no longer surfaces the row."""
     user_id, device_id = temp_user_and_device
     async with AsyncSessionLocal() as db:
@@ -445,7 +445,7 @@ async def test_tokens_persist_in_sync_state(temp_user_and_device):
 
 
 async def test_mark_failed_does_not_clobber_token(temp_user_and_device):
-    """M2 fix — the failure path must NOT erase a previously-stored
+    """The failure path must NOT erase a previously-stored
     token, otherwise the next sync wastes a 14-day bootstrap."""
     user_id, device_id = temp_user_and_device
     # Step 1: write a healthy token.
@@ -476,7 +476,7 @@ async def test_mark_failed_does_not_clobber_token(temp_user_and_device):
 
 
 async def test_consecutive_failures_threshold(temp_user_and_device):
-    """H5 fix — first 4 failures keep status at 'partial'; the 5th flips
+    """First 4 failures keep status at 'partial'; the 5th flips
     to 'error'."""
     user_id, device_id = temp_user_and_device
     for attempt in range(1, 5):

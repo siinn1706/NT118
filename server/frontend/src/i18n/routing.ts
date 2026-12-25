@@ -4,5 +4,3 @@ export const routing = defineRouting({
   locales: ["vi", "en"],
   defaultLocale: "vi",
 });
-
-export type Locale = (typeof routing.locales)[number];

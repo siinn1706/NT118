@@ -21,7 +21,7 @@ interface EmergencyAccessLogTableProps {
   initialLogs: EmergencyAccessLog[];
 }
 
-// L9 — broaden the UA matcher to cover Android WebView, AOSP browser,
+// Broaden the UA matcher to cover Android WebView, AOSP browser,
 // in-hospital tablet identifiers, and the common "Mobile/15E148 Safari"
 // suffix. We keep this inline (no UA-parser dependency) — the table
 // only needs human-readable hints, not perfect identification.

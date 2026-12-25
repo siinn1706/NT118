@@ -94,7 +94,7 @@ export function DevicesPageClient({ initialDevices = EMPTY_DEVICES }: DevicesPag
   const [connectErrorProvider, setConnectErrorProvider] = useState<DeviceProvider | null>(null);
   const [hcExplainerOpen, setHcExplainerOpen] = useState(false);
 
-  // P0 truth fix (UX plan §E): handleSync MUST throw on non-2xx so the
+  // handleSync MUST throw on non-2xx so the
   // DeviceConnectionCard can transition into its error state. Previously a
   // failed POST silently returned and the card flipped to "Sync successful"
   // because no error propagated up the await chain.

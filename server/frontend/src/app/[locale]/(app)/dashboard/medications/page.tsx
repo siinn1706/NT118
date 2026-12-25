@@ -74,7 +74,7 @@ export default function MedicationsHubPage() {
   const [errorState, setErrorState] = React.useState(false);
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [refillBaselineMs] = React.useState(() => Date.now());
-  // Stale-load guard (review M10) — every reload bumps a sequence number; only
+  // Stale-load guard — every reload bumps a sequence number; only
   // the latest one is allowed to commit state, so rapid filter changes can't
   // interleave and leave the UI showing the wrong filter.
   const reloadSeqRef = React.useRef(0);
@@ -167,7 +167,7 @@ export default function MedicationsHubPage() {
       <div className="max-w-[1400px] mx-auto space-y-5 px-4 py-5 sm:px-6 lg:px-8">
         {/* Summary strip — two real tiles. Today's doses live in the panel
             below, so a third "Today's progress" tile would just duplicate
-            (review M11 dropped the `_todayKey: true` placeholder). */}
+            it. */}
         <div className="grid grid-cols-2 gap-3">
           {loading ? (
             <>

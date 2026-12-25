@@ -25,7 +25,7 @@ interface ReportsPageProps {
 }
 
 /**
- * Reports Hub (UX plan §H).
+ * Reports Hub.
  *
  * Server Component shell — fetches the active health report + emergency
  * contacts so we can hand them to <ReportHubWrapper> (which manages the
@@ -92,7 +92,7 @@ export default async function ReportsPage({ params, searchParams }: ReportsPageP
         locale={locale}
       />
 
-      {/* B7 P10 — auto-opens the signed download URL when the user clicks the
+      {/* Auto-opens the signed download URL when the user clicks the
           "Your PDF report is ready" notification (deep-link `?pdf=<id>`). */}
       <Suspense fallback={null}>
         <PdfDownloadHandler />

@@ -89,12 +89,6 @@ export async function resolveAuthUserId(): Promise<string | null> {
   return _cachedUserIdPromise;
 }
 
-/** Async helper for callers that want the resolved key in one go. */
-export async function userKey(bucket: string, suffix?: string): Promise<string> {
-  const uid = await resolveAuthUserId();
-  return userKeySync(uid, bucket, suffix);
-}
-
 /** Force the next `resolveAuthUserId` call to refetch. Call on logout. */
 export function invalidateUserIdCache(): void {
   _cachedUserId = null;
@@ -309,17 +303,3 @@ export async function migrateLegacyKeys(): Promise<MigrationOutcome> {
 
   return outcome;
 }
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Test helper — only exercised from unit tests.
-// ─────────────────────────────────────────────────────────────────────────────
-
-export const __INTERNAL_TEST_HOOKS__ = {
-  APP_PREFIX,
-  STORAGE_VERSION,
-  KEY_PREFIXES_TO_PURGE,
-  INDEXED_DB_NAME_PREFIXES,
-  LEGACY_INDEXED_DB_NAMES,
-  MIGRATION_FLAG_KEY,
-  resetUserIdCache: invalidateUserIdCache,
-};

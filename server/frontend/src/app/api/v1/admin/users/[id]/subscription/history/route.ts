@@ -1,4 +1,4 @@
-// TODO: Core endpoint /v1/admin/users/{id}/subscription/history not yet implemented (Validation D4 — table `subscription_assignments` deferred to follow-up plan).
+// TODO: Core endpoint /v1/admin/users/{id}/subscription/history is not implemented yet (it needs the `subscription_assignments` table).
 
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdminSession } from "@/lib/admin/bff-admin-guard";

@@ -1,4 +1,4 @@
-"""B7 P9 — Celery beat task that hard-purges accounts past their grace window.
+"""Celery beat task that hard-purges accounts past their grace window.
 
 Runs daily at 03:00 UTC. For every user with `purge_at <= now()` and
 `deleted_at IS NOT NULL`:
@@ -20,7 +20,7 @@ from urllib.parse import urlparse
 from app.adapters.database import get_sync_db_context
 from app.adapters.storage import delete_object
 from app.core.config import settings
-from app.core.metrics import record_account_purge, record_export_blob_bytes
+from app.core.metrics import record_account_purge
 from app.models.audit import AuditEventTypeEnum, AuditLog
 from app.models.core import (
     AppointmentAsset,
@@ -74,7 +74,7 @@ def _meal_image_to_bucket_key(image_url: str) -> tuple[str, str] | None:
 
 
 def _collect_user_blobs(db, user_id) -> list[tuple[str, str]]:
-    """B7 review P1-3 — enumerate owned MinIO objects before the FK cascade.
+    """Enumerate owned MinIO objects before the FK cascade.
 
     The FK cascade removes rows but not the underlying bytes — leaving PHI
     in object storage indefinitely. The caller deletes them once the row removal is committed:
@@ -215,5 +215,5 @@ def purge_expired_accounts() -> dict:
     return {"purged": purged, "skipped": skipped, "blobs_deleted": blobs_deleted}
 
 
-# B7 review P2-4 — beat schedule is registered once in `app/tasks/__init__.py`
+# Beat schedule is registered once in `app/tasks/__init__.py`
 # (single source of truth). Don't mutate `celery_app.conf.beat_schedule` here.

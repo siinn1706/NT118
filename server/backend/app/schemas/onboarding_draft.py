@@ -1,13 +1,10 @@
 """Pydantic schemas for the onboarding draft endpoint."""
 from __future__ import annotations
 
-import json
-import uuid
 from datetime import datetime
 from typing import Any
 
 from fastapi import Request
-from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, ConfigDict
 
 

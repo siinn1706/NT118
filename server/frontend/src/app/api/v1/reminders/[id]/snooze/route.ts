@@ -5,7 +5,7 @@
  * Request: { until: string (ISO 8601) }
  * Response: 200 + Reminder
  *
- * Forwards to Core BE /v1/reminders/:id/snooze (planned in sub-plan F §3.2).
+ * Forwards to Core BE /v1/reminders/:id/snooze.
  */
 
 import { NextRequest } from "next/server";

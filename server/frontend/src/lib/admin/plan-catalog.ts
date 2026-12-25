@@ -1,12 +1,9 @@
 // plan-catalog.ts — canonical plan codes and localized labels
-// Implementation: task 2.1
 
 /**
  * Canonical mapping of the four HealthOS subscription plan codes to their
  * localized display names. Used by filters, badges, and validators across
  * the Admin Console.
- *
- * Requirements: 13.1, 13.2, 13.3
  */
 export const PLAN_CATALOG = {
   free:         { vi: "Miễn phí",     en: "Free"         },
@@ -21,8 +18,6 @@ export type PlanCode = keyof typeof PLAN_CATALOG;
 /**
  * Case-sensitive type guard — returns `true` iff `s` is one of the four
  * canonical plan codes.
- *
- * Requirements: 13.1
  */
 export function isKnownPlanCode(s: string): s is PlanCode {
   return Object.prototype.hasOwnProperty.call(PLAN_CATALOG, s);
@@ -31,8 +26,6 @@ export function isKnownPlanCode(s: string): s is PlanCode {
 /**
  * Returns the localized label for a known plan code, or falls through to
  * the raw code string for any unrecognized value.
- *
- * Requirements: 13.2, 13.3
  */
 export function planLabel(code: string, locale: "vi" | "en"): string {
   if (isKnownPlanCode(code)) {

@@ -1,6 +1,4 @@
-// BFF TODO: GET /api/v1/nutrition/suggestions
-//   Trigger: Page load on /dashboard/meals
-//   Response: { data: NutritionSuggestion[] }
+// GET /api/v1/nutrition/suggestions: proxy to Core /v1/nutrition/suggestions.
 
 import { NextRequest } from "next/server";
 import { coreProxy } from "@/lib/core-api-proxy";

@@ -35,7 +35,6 @@ export function ReportHubWrapper({
 
       {/* Quick action buttons */}
       <ReportQuickActions
-        locale={locale}
         onExportPdf={() => setExportOpen(true)}
         onShare={() => setShareOpen(true)}
       />

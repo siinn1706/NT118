@@ -125,7 +125,7 @@ async def connect_device(
         # again) but does NOT preemptively flip to "ok" — that would be
         # dishonest before the next sync proves it works. Use "pending"
         # so the UI can render a neutral "connected, waiting on first
-        # sync" state instead of a green check. (Code review §M5.)
+        # sync" state instead of a green check.
         if existing.last_sync_status == "permission_denied":
             existing.last_sync_status = "pending"
     elif existing.scopes is None and provider == WearableProviderEnum.HEALTH_CONNECT:

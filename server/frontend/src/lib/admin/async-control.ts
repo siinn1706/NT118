@@ -2,7 +2,6 @@
  * async-control.ts
  *
  * Debounce and retry utilities for admin UI async operations.
- * Requirements: 6.4, 7.1, 10.5
  */
 
 /**

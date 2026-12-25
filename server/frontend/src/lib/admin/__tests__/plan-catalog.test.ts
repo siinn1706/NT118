@@ -1,7 +1,4 @@
 // plan-catalog.test.ts — unit + property tests for plan-catalog.ts
-// Tests implemented in task 2.2
-//
-// **Validates: Requirements 13.1, 13.2, 13.3**
 
 import { describe, it, expect } from "vitest";
 import * as fc from "fast-check";
@@ -12,17 +9,15 @@ const VALID_CODES = ["free", "basic", "family", "professional"] as const;
 const LOCALES = ["vi", "en"] as const;
 
 /**
- * Property 32: Plan catalog completeness
+ * Plan catalog completeness
  *
  * Part A (exhaustive example): planLabel(c, l) === PLAN_CATALOG[c][l]
  * for all four codes × {vi, en}.
  *
  * Part B (property): isKnownPlanCode(s) returns true iff
  * s ∈ {free, basic, family, professional} (case-sensitive).
- *
- * **Validates: Requirements 13.1, 13.2, 13.3**
  */
-describe("Property 32: Plan catalog completeness", () => {
+describe("Plan catalog completeness", () => {
   // ── Part A: exhaustive example test ──────────────────────────────────────
 
   describe("planLabel matches PLAN_CATALOG for all codes × locales", () => {

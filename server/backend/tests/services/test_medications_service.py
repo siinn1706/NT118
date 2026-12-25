@@ -34,7 +34,6 @@ from app.services.medications import (
     _make_dedupe_key,
     _next_dose_at,
     _parse_duration_to_end_date,
-    _refresh_refill_projection,
     _spread_default_times,
     _to_dto,
 )
@@ -231,7 +230,7 @@ def _make_reminder(
 
 
 def test_doses_per_day_amortizes_weekly():
-    # Review H7 fix — weekly with mask=0 (legacy lenience = "every day") is
+    # Weekly with mask=0 (legacy lenience = "every day") is
     # 1.0/day; explicit Mon+Thu mask (bits 0+3 = 9) is 2/7 ≈ 0.286/day.
     rems = [
         _make_reminder(repeat=ReminderRepeatEnum.DAILY),

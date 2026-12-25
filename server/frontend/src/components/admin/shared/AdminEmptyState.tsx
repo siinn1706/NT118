@@ -1,6 +1,5 @@
 "use client";
 
-import * as React from "react";
 import { useTranslations } from "next-intl";
 import { Inbox, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -11,7 +10,7 @@ export interface AdminEmptyStateProps {
   message: string;
   /**
    * When `true` AND `onClearFilters` is provided, renders a "Clear filters"
-   * button so the user can reset the current filter set (Requirement 10.6).
+   * button so the user can reset the current filter set.
    */
   hasFilters?: boolean;
   /** Called when the user activates the "Clear filters" button. */
@@ -31,8 +30,6 @@ export interface AdminEmptyStateProps {
  * - When `hasFilters` is true and `onClearFilters` is provided, renders a
  *   "Clear filters" button so the user can widen the result set.
  * - Uses only design tokens — no hard-coded colors or spacing.
- *
- * Validates: Requirements 10.6, 11.1, 11.2
  */
 export function AdminEmptyState({
   message,

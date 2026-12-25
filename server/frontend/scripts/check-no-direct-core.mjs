@@ -9,7 +9,7 @@
  * or the line above it (mirrors `# idor-ok:` from backend/scripts/check_idor.py).
  */
 
-import { readFileSync, readdirSync, statSync } from 'fs';
+import { readFileSync, readdirSync } from 'fs';
 import { resolve, join, relative } from 'path';
 import { posix } from 'path';
 import { fileURLToPath } from 'url';

@@ -5,11 +5,11 @@
  *   const limited = await enforceRateLimit(req, RATE_LIMITS["auth:login"]);
  *   if (limited) return limited;
  *
- * Store selection is lazy (RT-7): decided on first call, not at module load.
- * Production without REDIS_URL → 503 on first call + structured log (RT-4).
+ * Store selection is lazy: decided on first call, not at module load.
+ * Production without REDIS_URL → 503 on first call + structured log.
  * Next.js App Router lazy-evals route modules so module-load throws never fire.
  *
- * IP resolution (RT-3): when IP is unresolvable, fail-OPEN per-request rather
+ * IP resolution: when IP is unresolvable, fail-OPEN per-request rather
  * than collapsing all unresolvable callers into a shared "unknown" bucket.
  */
 import { NextResponse } from "next/server";
@@ -85,7 +85,7 @@ export async function getStoreKind(): Promise<StoreKind> {
   return kind;
 }
 
-// ── IP resolution (RT-3) ─────────────────────────────────────────────────────
+// ── IP resolution ────────────────────────────────────────────────────────────
 
 function resolveClientIp(req: Request): string | null {
   const trustProxy =
@@ -101,7 +101,7 @@ function resolveClientIp(req: Request): string | null {
 
 // ── 429 response (canonical contract) ───────────────────────────────────────
 
-/** Canonical 429 body — byte-equal contract locked in phase-4 tests. */
+/** Canonical 429 body — byte-equal contract locked in the rate-limit contract tests. */
 const RATE_LIMIT_BODY = JSON.stringify({
   error: { code: "RATE_LIMIT_EXCEEDED", message: "Too many requests. Please try again later." },
 });

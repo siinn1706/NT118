@@ -263,11 +263,10 @@ export const TWALLPAPER_COLORS: Record<string, { colors: string[]; tails?: numbe
 };
 
 export const REACTION_EMOJIS = ["❤️", "👍", "😂", "😮", "😢", "😡"] as const;
-export type ReactionEmoji = (typeof REACTION_EMOJIS)[number];
 
 /**
  * Translation keys (under `chat.ai.*`) for AI quick-reply suggestions.
- * Prompts are intentionally educational, NOT diagnostic — see plan §B2.
+ * Prompts are intentionally educational, NOT diagnostic.
  * Resolved by {@link AiQuickReplies} via `useTranslations("chat.ai")`.
  */
 export const AI_QUICK_REPLY_KEYS = [

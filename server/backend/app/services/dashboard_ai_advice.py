@@ -45,20 +45,6 @@ _ALLOWED_ACTION_TYPES = {
     "open_chat",
     "track_vitals",
 }
-_UNSAFE_TEXT_MARKERS = (
-    "diagnose",
-    "prescribe",
-    "change medication",
-    "stop medication",
-    "increase dose",
-    "decrease dose",
-    "chẩn đoán",
-    "kê đơn",
-    "đổi liều",
-    "ngừng thuốc",
-    "tăng liều",
-    "giảm liều",
-)
 
 _DIAGNOSIS_DISCLAIMER_RE = re.compile(
     r"\b(?:khong|not|cannot|can't)\s+(?:(?:the|phai|a)\s+)?(?:chan\s+doan|diagnos\w*)\b",

@@ -196,10 +196,6 @@ export function remove(id: string): void {
   }
 }
 
-export function clear(): void {
-  writeRaw({ schemaVersion: SCHEMA_VERSION, entries: [] });
-}
-
 export interface FlushOptions {
   /**
    * Custom fetcher. Defaults to `window.fetch`. The implementation MUST forward
@@ -312,12 +308,3 @@ function bumpAttempts(entry: QueueEntry, error: string): boolean {
   writeRaw({ ...cur, entries: next });
   return false;
 }
-
-export const __TESTING__ = {
-  STORAGE_BUCKET,
-  SCHEMA_VERSION,
-  MAX_ATTEMPTS,
-  resetScope: () => {
-    _scope = null;
-  },
-};

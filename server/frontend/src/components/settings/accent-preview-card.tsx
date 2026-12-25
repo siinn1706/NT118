@@ -45,5 +45,3 @@ export function AccentPreviewCard({ accentHex }: AccentPreviewCardProps) {
     </div>
   );
 }
-
-export default AccentPreviewCard;

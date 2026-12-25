@@ -83,7 +83,6 @@ for (const v of deprecatedViolations) {
 
 // ── Check 2: find other .env.example / .env.master.example files ──────────────
 
-const EXAMPLE_SEARCH_DIRS = ['frontend', 'mobile', 'infra', 'services'];
 const EXCLUDED_DIRS = new Set(['node_modules', '.next', 'dist', 'build', 'coverage', '.git']);
 
 function findEnvExamples(dir) {
@@ -108,7 +107,6 @@ function findEnvExamples(dir) {
 
 for (const relPath of findEnvExamples('infra').concat(
   findEnvExamples('frontend'),
-  findEnvExamples('mobile'),
   findEnvExamples('services'),
 )) {
   const absPath = join(REPO_ROOT, relPath);

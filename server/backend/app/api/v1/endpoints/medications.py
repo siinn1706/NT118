@@ -49,7 +49,7 @@ _HISTORY_DEFAULT_DAYS = 30
 _HISTORY_MAX_DAYS = 366
 
 
-# Review M16 — per-user Redis token-bucket rate limits. Matches the pattern
+# Per-user Redis token-bucket rate limits. Matches the pattern
 # at `endpoints/reports.py` lines 35-56 (PDF rate limit). Tuned conservatively;
 # real abuse would be programmatic, not human, so even slow limits hurt the
 # attacker without bothering legitimate users.

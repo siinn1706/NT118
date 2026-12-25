@@ -911,22 +911,28 @@ async def add_group_members(
     if current_count + len(new_ids) > GROUP_SIZE_CAP:
         raise ValueError(f"Group cannot exceed {GROUP_SIZE_CAP} members.")
 
-    for uid in new_ids:
-        existing = (await db.execute(
+    members = {
+        member.user_id: member
+        for member in (await db.execute(
             select(ConversationMember).where(
                 and_(
                     ConversationMember.conversation_id == conversation_id,
-                    ConversationMember.user_id == uid,
+                    ConversationMember.user_id.in_(new_ids),
                 )
             )
-        )).scalar_one_or_none()
+        )).scalars()
+    }
+    for uid in new_ids:
+        existing = members.get(uid)
         if existing is None:
-            db.add(ConversationMember(
+            # Kept in `members` so an id listed twice is added once.
+            members[uid] = ConversationMember(
                 conversation_id=conversation_id,
                 user_id=uid,
                 role="member",
                 is_accepted=True,
-            ))
+            )
+            db.add(members[uid])
         elif not existing.is_accepted:
             existing.is_accepted = True
 

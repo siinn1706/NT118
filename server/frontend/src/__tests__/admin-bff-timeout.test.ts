@@ -1,13 +1,11 @@
 /**
  * admin-bff-timeout.test.ts — Property test for upstream timeout/error mapping.
  *
- * Property 9: BFF maps upstream timeout/transport errors to 502
+ * BFF maps upstream timeout/transport errors to 502
  *   - Mock Core (via coreProxy) to simulate timeout (>5 s) or transport error
  *   - Assert BFF returns 502 with the documented body shape
  *     { error: { code: "...", message: "..." } }
  *   - Tested against at least 2 admin routes
- *
- * **Validates: Requirements 3.12**
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -114,18 +112,16 @@ const ADMIN_ROUTES = [
   },
 ] as const;
 
-// ── Property 9: BFF maps upstream timeout/transport errors to 502 ─────────────
+// ── BFF maps upstream timeout/transport errors to 502 ─────────────────────────
 
 /**
- * **Property 9: BFF maps upstream timeout/transport errors to 502**
+ * **BFF maps upstream timeout/transport errors to 502**
  *
  * For all admin BFF routes r, when the upstream Core_Backend does not respond
  * within 5 seconds or returns a transport error, the BFF SHALL respond with
  * HTTP 502 and the documented body shape { error: { code: "...", message: "..." } }.
- *
- * **Validates: Requirements 3.12**
  */
-describe("Property 9: BFF maps upstream timeout/transport errors to 502", () => {
+describe("BFF maps upstream timeout/transport errors to 502", () => {
   beforeEach(() => {
     vi.resetModules();
     requireAdminSessionMock.mockReset();

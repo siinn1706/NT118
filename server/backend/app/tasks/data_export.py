@@ -1,4 +1,4 @@
-"""B7 P8 — Celery task that builds a user's data export tarball.
+"""Celery task that builds a user's data export tarball.
 
 Streams every owned table into JSON Lines files inside an in-memory tarball,
 uploads to MinIO, then inserts an in-app notification ("Export ready").
@@ -17,7 +17,6 @@ Sensitive bits like password hashes are deliberately omitted.
 from __future__ import annotations
 
 import datetime
-import gzip
 import io
 import json
 import logging

@@ -12,7 +12,7 @@ Naming convention matches the existing repo:
   *  `XxxResponse`       — `DataResponse[XxxDTO]` envelope
   *  `XxxListResponse`   — paginated envelope
 
-Caps mirror the service-layer enforcement noted in the plan §5.3:
+Caps mirror the service-layer enforcement:
 
   *  Max 5 symptoms per brief, 10 questions per question_set.
   *  `concern_text` 1..500, free-text fields up to 1000 chars.
@@ -123,21 +123,6 @@ class SymptomEntryUpdateBody(BaseModel):
 # ─────────────────────────────────────────────────────────────────────────────
 # Triage outcome
 # ─────────────────────────────────────────────────────────────────────────────
-
-
-class MatchedSignal(BaseModel):
-    """One entry in `TriageOutcome.matched_signals`.
-
-    `severity` maps to TRIAGE_BUCKET_SEVERITY in the engine; copy_key is the
-    i18n key the FE renders. We keep raw signal text short and PHI-free —
-    never the user's entire concern_text.
-    """
-
-    rule_id: str
-    signal: str
-    severity: int
-    copy_key: str
-    bucket: TriageBucketLiteral
 
 
 class TriageOutcomeDTO(BaseModel):
@@ -282,7 +267,7 @@ class VisitBriefCreateBody(BaseModel):
     title: Optional[str] = Field(default=None, max_length=255)
     # Optional convenience: pre-attach to an upcoming appointment in one call.
     attach_to_appointment_id: Optional[uuid.UUID] = None
-    # Review fix T1 — "Create new revision" flow. When set, the new brief
+    # "Create new revision" flow. When set, the new brief
     # copies symptoms + question_set from the source brief (scoped by user)
     # and starts at `source.revision + 1`. Source remains untouched.
     clone_from_brief_id: Optional[uuid.UUID] = None

@@ -1,5 +1,5 @@
 /**
- * BFF — OAuth Linked Accounts (B7 P3).
+ * BFF — OAuth Linked Accounts.
  *
  * DELETE /api/v1/auth/oauth/links/{linkId} → DELETE /v1/auth/oauth/links/{linkId}
  *   Unlink a provider; refused with 409 if it is the last sign-in method.

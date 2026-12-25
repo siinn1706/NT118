@@ -220,7 +220,7 @@ python -m venv .venv
 
 ## Environment
 
-Use `infra/env/.env.master` as the single local/deploy source of truth. Generated files such as `backend/.env`, `frontend/.env.local`, service worker `.env` files, Docker compose env files, and `mobile/.env` are overwritten by the renderer:
+Use `infra/env/.env.master` as the single local/deploy source of truth. Generated files such as `backend/.env`, `frontend/.env.local`, service worker `.env` files, and Docker compose env files are overwritten by the renderer:
 
 ```bash
 node infra/scripts/render-env.mjs --target all

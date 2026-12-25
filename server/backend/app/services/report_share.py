@@ -19,7 +19,6 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters import email_client, sms_client
-from app.core.config import settings
 from app.models.core import Notification, User
 from app.schemas.report_share import ShareRecipient, ShareReportRequest, ShareResultItem
 
@@ -66,7 +65,7 @@ def _t(locale: str, key: str) -> str:
 
 
 def _smtp_ready() -> bool:
-    return bool(settings.smtp_host and settings.smtp_user and settings.smtp_password)
+    return email_client.is_smtp_configured()
 
 
 def _compose_email(name: str, message: str | None, locale: str, with_pdf: bool) -> tuple[str, str]:

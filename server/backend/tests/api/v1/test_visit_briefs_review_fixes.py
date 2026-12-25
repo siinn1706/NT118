@@ -1,12 +1,12 @@
-"""Contract + unit tests for the review-fix batch.
+"""Contract + unit tests for Pre-Visit Brief limits, schema and triage rules.
 
 Covers:
-  * F14 (M5) — rate limit on /route-now and /pdf returns 429 after the cap.
-  * F17 (L3) — /route-now refuses archived briefs as 409.
-  * F10 (T1) — schema accepts `clone_from_brief_id` (Pydantic Literal etc.).
-  * F13 (M7) — _ensure_pre_visit_reminder writes `tzid="UTC"` on the row.
-  * F1 (S1) — new urgent rule `ur-mental-default-anything` is registered.
-  * F8 (T2) — new urgent rule `ur-meds-overuse` is registered.
+  * Rate limit on /route-now and /pdf returns 429 after the cap.
+  * /route-now refuses archived briefs as 409.
+  * Schema accepts `clone_from_brief_id` (Pydantic Literal etc.).
+  * _ensure_pre_visit_reminder writes `tzid="UTC"` on the row.
+  * New urgent rule `ur-mental-default-anything` is registered.
+  * New urgent rule `ur-meds-overuse` is registered.
 
 These are intentionally lightweight: the safety scenarios YAML covers the
 behavioural depth; this file pins the contract surface (status codes,
@@ -131,7 +131,7 @@ async def appointment_brief_state():
     await engine.dispose()
 
 
-# ─── F14 — rate limit returns 429 after the cap ──────────────────────────────
+# ─── Rate limit returns 429 after the cap ──────────────────────────────
 
 
 @pytest.mark.asyncio
@@ -174,7 +174,7 @@ async def test_pdf_rate_limit_returns_429_after_cap():
     assert exc.value.status_code == 429
 
 
-# ─── F10 — clone_from_brief_id schema accepts UUID, defaults to None ─────────
+# ─── clone_from_brief_id schema accepts UUID, defaults to None ─────────
 
 
 def test_visit_brief_create_body_accepts_clone_from_brief_id():
@@ -232,7 +232,7 @@ async def test_create_attached_brief_reuses_existing_active_draft(
     assert active_links[0].visit_brief_id == first_id
 
 
-# ─── F1 + F8 — new urgent rules are registered ───────────────────────────────
+# ─── New urgent rules are registered ───────────────────────────────
 
 
 def test_mental_default_promoted_to_urgent_bucket():
@@ -248,7 +248,7 @@ def test_meds_overuse_rule_registered_as_urgent():
     assert "ur-meds-overuse" in rule_ids
 
 
-# ─── F13 — auto-reminder writes tzid=UTC ─────────────────────────────────────
+# ─── Auto-reminder writes tzid=UTC ─────────────────────────────────────
 
 
 class _SessionStub:
@@ -281,7 +281,7 @@ class _SessionStub:
 
 @pytest.mark.asyncio
 async def test_auto_reminder_uses_utc_tzid():
-    """Review fix M7: the reminder beat treats `time_of_day` against
+    """The reminder beat treats `time_of_day` against
     `tzid` — storing UTC time-of-day with the default tzid would mis-fire."""
     db = _SessionStub()
     user_id = uuid.uuid4()

@@ -6,7 +6,7 @@ in well under a second. Rendering it inside the request thread is simpler
 and gives the owner an instant download — no MinIO, no signed URLs, no
 polling.
 
-F5 — the public surface is now async-friendly: callers should prefer
+The public surface is async-friendly: callers should prefer
 `render_wallet_card_data_url_async()` which offloads the synchronous
 WeasyPrint call to a thread pool via `asyncio.to_thread`, freeing the
 event loop. The sync entry points are kept for non-async callers and
@@ -23,7 +23,7 @@ import asyncio
 import base64
 import logging
 from pathlib import Path
-from typing import Any, Optional
+from typing import Optional
 
 from app.schemas.emergency import PublicEmergencyCardDTO
 from app.templates.emergency.i18n import i18n_for
@@ -116,11 +116,6 @@ def render_wallet_card_data_url(
     return f"data:application/pdf;base64,{encoded}"
 
 
-def _coerce_card_dict(value: Any) -> PublicEmergencyCardDTO:
-    """Helper for callers holding a plain dict (e.g. from a Celery payload)."""
-    return PublicEmergencyCardDTO.model_validate(value)
-
-
 async def render_wallet_card_data_url_async(
     *,
     card: PublicEmergencyCardDTO,
@@ -130,7 +125,7 @@ async def render_wallet_card_data_url_async(
 ) -> Optional[str]:
     """Async wrapper that runs the synchronous WeasyPrint render in a thread.
 
-    F5 — the underlying `write_pdf()` call is CPU-bound and blocks the
+    The underlying `write_pdf()` call is CPU-bound and blocks the
     asyncio event loop for the duration. By offloading to `asyncio.to_thread`
     we free the loop to handle other requests concurrently. The thread pool
     is the default `concurrent.futures.ThreadPoolExecutor` so we are bound

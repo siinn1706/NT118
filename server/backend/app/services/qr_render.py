@@ -20,10 +20,6 @@ logger = logging.getLogger(__name__)
 # scans reliably on most phone cameras at arm's length when printed at 4×4 cm.
 _QR_BOX_SIZE: Final = 8
 _QR_BORDER: Final = 2
-# Error correction level "Q" (25%) is the sweet spot for emergency cards —
-# survives typical wear on a laminated wallet card without ballooning the
-# size to the "H" (30%) tier.
-_QR_ERROR_CORRECTION_LEVEL: Final = "Q"
 
 
 def render_qr_png_bytes(payload: str) -> bytes:
@@ -43,6 +39,9 @@ def render_qr_png_bytes(payload: str) -> bytes:
 
     qr = qrcode.QRCode(
         version=None,  # Auto-fit to payload length.
+        # Error correction level "Q" (25%) is the sweet spot for emergency cards —
+        # survives typical wear on a laminated wallet card without ballooning the
+        # size to the "H" (30%) tier.
         error_correction=ERROR_CORRECT_Q,
         box_size=_QR_BOX_SIZE,
         border=_QR_BORDER,

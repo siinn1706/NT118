@@ -1,7 +1,4 @@
 // AdminEmptyState.test.tsx — property-based tests for AdminEmptyState component
-// Feature: admin-console, Property 31: Empty-state rendering with optional clear-filters
-//
-// **Validates: Requirements 10.6**
 
 import { describe, it, expect, vi } from "vitest";
 import * as fc from "fast-check";
@@ -10,21 +7,18 @@ import { render, screen } from "@testing-library/react";
 import { AdminEmptyState } from "../AdminEmptyState";
 
 /**
- * Property 31: Empty-state rendering with optional clear-filters
+ * Empty-state rendering with optional clear-filters
  *
  * For any list endpoint response with zero items, the corresponding admin
  * page SHALL render the empty state with descriptive text. When any filter
  * is applied (`hasFilters === true` AND `onClearFilters` is provided), the
  * empty state SHALL include a clear-filters control; when no filter is
  * applied (or `onClearFilters` is absent), it SHALL NOT include that control.
- *
- * **Validates: Requirements 10.6**
  */
-describe("Property 31: Empty-state rendering with optional clear-filters", () => {
+describe("Empty-state rendering with optional clear-filters", () => {
   // ── Part A: descriptive text always renders ───────────────────────────────
 
   it("always renders the descriptive message regardless of filter state (fc.boolean × fc.boolean)", () => {
-    // Feature: admin-console, Property 31: Empty-state rendering with optional clear-filters
     fc.assert(
       fc.property(
         fc.string({ minLength: 1 }),
@@ -53,7 +47,6 @@ describe("Property 31: Empty-state rendering with optional clear-filters", () =>
   // ── Part B: clear-filters control renders iff hasFilters AND callback provided ──
 
   it("renders 'Clear filters' button iff hasFilters===true AND onClearFilters is a function", () => {
-    // Feature: admin-console, Property 31: Empty-state rendering with optional clear-filters
     fc.assert(
       fc.property(
         fc.string({ minLength: 1 }),

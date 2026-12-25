@@ -95,7 +95,7 @@ export default async function PublicEmergencyPage({ params }: PublicCardPageProp
           icon={AlertTriangle}
           title={t("goneTitle")}
           body={t("goneBody")}
-          /* U5 — tiny actionable hint for responders even when we cannot */
+          /* Tiny actionable hint for responders even when we cannot */
           /* show patient data: emergency-number reminder. */
           footnote={t("emergencyNumberHint")}
         />

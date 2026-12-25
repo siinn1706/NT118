@@ -4,7 +4,7 @@
  * Trigger: User chooses to skip the next occurrence of a recurring reminder.
  * Response: 200 + Reminder
  *
- * Forwards to Core BE /v1/reminders/:id/skip (planned in sub-plan F §3.2).
+ * Forwards to Core BE /v1/reminders/:id/skip.
  */
 
 import { NextRequest } from "next/server";

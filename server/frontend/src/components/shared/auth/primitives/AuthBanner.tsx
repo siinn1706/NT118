@@ -1,6 +1,5 @@
 "use client";
 
-import * as React from "react";
 import { Banner, type BannerProps } from "@/components/shared/state/Banner";
 
 /**

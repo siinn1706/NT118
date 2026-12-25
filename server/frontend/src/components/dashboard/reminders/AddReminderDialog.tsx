@@ -35,7 +35,7 @@ export interface Reminder {
   note?: string;
   /** Optional FK to an appointment, set by the BE when this reminder was auto-created. */
   appointment_id?: string;
-  /** B7 — schedule extensions returned by Core BE. */
+  /** Schedule extensions returned by Core BE. */
   tzid?: string;
   weekday_mask?: number | null;
   day_of_month?: number | null;
@@ -78,7 +78,7 @@ export function AddReminderDialog({
   const [time, setTime] = useState("");
   const [repeat, setRepeat] = useState<ReminderRepeat>("daily");
   const [note, setNote] = useState("");
-  // B7 — schedule extensions; defaults keep the form behaving like the legacy version.
+  // Schedule extensions; defaults keep the form behaving like the legacy version.
   const [weekdayMask, setWeekdayMask] = useState<number>(0);
   const [dayOfMonth, setDayOfMonth] = useState<number>(1);
   const [tzid, setTzid] = useState<string>(() => detectBrowserTzid());

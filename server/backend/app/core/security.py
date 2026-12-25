@@ -55,7 +55,7 @@ def create_access_token(
     payload: dict[str, Any] = {
         "sub": str(subject),
         # `iat` lets `get_current_user` compare against `users.tokens_invalidated_at`
-        # so we can revoke every device's session in one stroke (B7 P1-5).
+        # so we can revoke every device's session in one stroke.
         "iat": now,
         "exp": expire,
         "iss": settings.auth_issuer,
@@ -230,7 +230,7 @@ async def get_current_user(
     if is_active_ban(user):
         raise _account_banned_exception(user)
 
-    # B7 P1-5 — global per-user JWT cutoff. Any token with `iat <
+    # Global per-user JWT cutoff. Any token with `iat <
     # users.tokens_invalidated_at` is rejected. Tokens issued before this
     # function existed (no `iat` claim) bypass the check by design — they
     # remain valid until natural expiry.
@@ -248,7 +248,7 @@ async def get_current_user(
                 },
             )
 
-    # B7 P9 — refuse access to soft-deleted accounts. The /restore endpoint
+    # Refuse access to soft-deleted accounts. The /restore endpoint
     # opts out via `get_current_user_for_restore` below.
     if user.deleted_at is not None:
         raise HTTPException(

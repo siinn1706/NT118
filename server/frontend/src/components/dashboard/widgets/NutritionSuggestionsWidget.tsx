@@ -154,4 +154,3 @@ function NutritionSuggestionsWidget({ suggestions }: NutritionSuggestionsWidgetP
 }
 
 export { NutritionSuggestionsWidget };
-export default NutritionSuggestionsWidget;

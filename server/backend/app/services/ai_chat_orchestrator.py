@@ -31,7 +31,6 @@ from sqlalchemy.orm import selectinload
 from app.adapters.database import AsyncSessionLocal
 from app.core.config import settings
 from app.models.core import (
-    ConversationTypeEnum,
     Message,
     MessageContentTypeEnum,
     User,
@@ -351,22 +350,6 @@ async def build_chat_request_payload(
         bot_id,
         **kwargs,
     )
-
-
-async def _persist_system_fallback(
-    db: AsyncSession,
-    conversation_id: uuid.UUID,
-    bot_id: uuid.UUID,
-    text: str,
-) -> MessageDTO:
-    msg_dto = await chat_svc.send_message(
-        db,
-        conversation_id=conversation_id,
-        sender_id=bot_id,
-        content=text,
-        content_type="system",
-    )
-    return msg_dto
 
 
 async def _persist_and_broadcast_emergency_reply(
@@ -817,22 +800,3 @@ def _format_worker_error_message(detail: dict[str, Any]) -> str:
     if code == "AI_SAFETY_BLOCKED":
         return "Tôi không thể trả lời câu hỏi này. Vui lòng diễn đạt lại."
     return "Trợ lý AI tạm thời không phản hồi. Vui lòng thử lại sau."
-
-
-# ── Test seam ───────────────────────────────────────────────────────────────
-
-async def _send_message_for_tests(  # pragma: no cover - re-export
-    db: AsyncSession,
-    *,
-    conversation_id: uuid.UUID,
-    sender_id: uuid.UUID,
-    content: str,
-    content_type: str = "text",
-) -> MessageDTO:
-    return await chat_svc.send_message(
-        db,
-        conversation_id=conversation_id,
-        sender_id=sender_id,
-        content=content,
-        content_type=content_type,
-    )

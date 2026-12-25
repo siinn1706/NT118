@@ -6,8 +6,6 @@
  *   const deny = await requireAdminSession(request);
  *   if (deny) return deny;
  *   // … proceed with coreProxy(…)
- *
- * Requirements: 3.9, 3.10
  */
 
 import { cookies } from "next/headers";

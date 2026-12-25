@@ -2,8 +2,6 @@
  * proxy-admin-fixture.test.ts
  *
  * Property-based tests for admin proxy fixture helpers.
- *
- * **Validates: Requirements 1.8**
  */
 
 import * as fc from "fast-check";
@@ -11,14 +9,12 @@ import { describe, it, expect } from "vitest";
 import { isKnownLocale } from "@/lib/admin/path-classify";
 import { routing } from "@/i18n/routing";
 
-// ── Property 3: Locale gating ─────────────────────────────────────────────────
+// ── Locale gating ─────────────────────────────────────────────────────────────
 //
 // For all strings `s`, `isKnownLocale(s, routing.locales)` SHALL return true
 // iff `s ∈ routing.locales`.
-//
-// **Validates: Requirements 1.8**
 
-describe("Property 3: Locale gating", () => {
+describe("Locale gating", () => {
   it("isKnownLocale returns true iff s is in routing.locales (arbitrary strings)", () => {
     fc.assert(
       fc.property(fc.string(), (s) => {

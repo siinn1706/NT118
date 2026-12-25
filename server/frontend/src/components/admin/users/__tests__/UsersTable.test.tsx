@@ -1,21 +1,16 @@
 /**
  * UsersTable.test.tsx
  *
- * Feature: admin-console
- * Task 18.3 — Property test for Ban/Unban enable rules
- *
- * Property 22: Ban / Unban enable rules
+ * Property test for Ban/Unban enable rules
  *   - Ban button is enabled iff row.status !== "banned" AND row.user_id !== sessionUserId
  *   - Unban button is enabled iff row.status === "banned"
- *
- * **Validates: Requirements 7.4, 7.7, 8.3**
  */
 
 import { describe, it, expect, vi } from "vitest";
 import * as fc from "fast-check";
 import { render, screen, fireEvent } from "@testing-library/react";
 
-import { UsersTable, type UserRow } from "../UsersTable";
+import type { UserRow } from "../UsersTable";
 import { UserRowActions } from "../user-row-actions";
 
 // ── Module mocks ──────────────────────────────────────────────────────────────
@@ -130,15 +125,13 @@ const arbitrarySessionUserId = fc.option(
   { nil: null },
 );
 
-// ── Property 22: Ban / Unban enable rules ─────────────────────────────────────
+// ── Ban / Unban enable rules ──────────────────────────────────────────────────
 
-describe("Property 22: Ban / Unban enable rules", () => {
+describe("Ban / Unban enable rules", () => {
   /**
    * Ban button is enabled iff:
-   *   row.status !== "banned"  (R7.4)
-   *   AND row.user_id !== sessionUserId  (R7.7)
-   *
-   * **Validates: Requirements 7.4, 7.7, 8.3**
+   *   row.status !== "banned"
+   *   AND row.user_id !== sessionUserId
    */
   it("Ban button is enabled iff status !== 'banned' AND user_id !== sessionUserId", () => {
     fc.assert(
@@ -163,9 +156,7 @@ describe("Property 22: Ban / Unban enable rules", () => {
   });
 
   /**
-   * Unban button is enabled iff row.status === "banned" (R7.4).
-   *
-   * **Validates: Requirements 7.4, 8.3**
+   * Unban button is enabled iff row.status === "banned".
    */
   it("Unban button is enabled iff status === 'banned'", () => {
     fc.assert(
@@ -190,8 +181,6 @@ describe("Property 22: Ban / Unban enable rules", () => {
 
   /**
    * Both properties hold simultaneously for the same (row, sessionUserId) pair.
-   *
-   * **Validates: Requirements 7.4, 7.7, 8.3**
    */
   it("Ban and Unban enable rules hold simultaneously for any (row, sessionUserId)", () => {
     fc.assert(

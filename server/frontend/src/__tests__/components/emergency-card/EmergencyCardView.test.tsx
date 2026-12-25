@@ -1,7 +1,7 @@
 /**
  * EmergencyCardView — render contract tests.
  *
- * T-12 (review fix plan) — verify the visual contract:
+ * Verify the visual contract:
  *   * Empty allergies + NKDA off → no allergies banner.
  *   * Empty allergies + NKDA on → NKDA banner present.
  *   * Long allergy list does not crash / overflow text.

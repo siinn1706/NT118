@@ -30,7 +30,7 @@ interface EmergencyMintResultDialogProps {
   onClose: () => void;
 }
 
-// H6 — auto-close the result dialog after 5 minutes so the plaintext
+// Auto-close the result dialog after 5 minutes so the plaintext
 // token + share URL don't sit in a stale tab forever. The owner can
 // still re-mint if they need the value again.
 const AUTO_CLOSE_MS = 5 * 60 * 1000;
@@ -45,7 +45,7 @@ export function EmergencyMintResultDialog({
     AUTO_CLOSE_MS / 1000
   );
 
-  // H6 — countdown + auto-close. Resets on each open.
+  // Countdown + auto-close. Resets on each open.
   React.useEffect(() => {
     if (!result) return;
     const interval = window.setInterval(() => {
@@ -64,7 +64,7 @@ export function EmergencyMintResultDialog({
     if (!result) return;
     try {
       await navigator.clipboard.writeText(result.share_url);
-      // L10 — keep "Copied" visible until the user closes the dialog or
+      // Keep "Copied" visible until the user closes the dialog or
       // copies again. No more 2s timer that leaves the user wondering.
       setCopied(true);
       toast.success(t("copiedToast"));

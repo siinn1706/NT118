@@ -1,5 +1,5 @@
 /**
- * Per-route rate-limit contract tests (RT-2, RT-6, RT-14).
+ * Per-route rate-limit contract tests.
  * Drives enforceRateLimit directly against every RATE_LIMITS entry so that
  * each route's config, bucket isolation, and Retry-After accuracy are verified.
  */
@@ -79,7 +79,7 @@ describe.each(Object.entries(RATE_LIMITS))("route(%s)", (_routeKey, opts) => {
     expect(retryAfter).toBeLessThanOrEqual(opts.windowSeconds);
   });
 
-  it("Retry-After reflects elapsed time, not hardcoded windowSeconds (RT-14)", async () => {
+  it("Retry-After reflects elapsed time, not hardcoded windowSeconds", async () => {
     const req = makeReq("10.1.0.5");
     for (let i = 0; i < opts.max; i++) {
       await enforceRateLimit(req, opts);
@@ -94,7 +94,7 @@ describe.each(Object.entries(RATE_LIMITS))("route(%s)", (_routeKey, opts) => {
   });
 });
 
-// ── Bucket isolation (RT-2) ──────────────────────────────────────────────────
+// ── Bucket isolation ─────────────────────────────────────────────────────────
 
 describe("bucket isolation across routes", () => {
   it("exhausting one route key does not affect another", async () => {
@@ -112,7 +112,7 @@ describe("bucket isolation across routes", () => {
     expect(otpResult).toBeNull();
   });
 
-  it("auth:login allows exactly 10 then blocks on 11th (RT-2 boundary)", async () => {
+  it("auth:login allows exactly 10 then blocks on 11th", async () => {
     const req = makeReq("10.2.0.2");
     const opts = RATE_LIMITS["auth:login"]; // max: 10
 
@@ -133,9 +133,9 @@ describe("bucket isolation across routes", () => {
   });
 });
 
-// ── Refresh principal isolation (RT-6) ───────────────────────────────────────
+// ── Refresh principal isolation ──────────────────────────────────────────────
 
-describe("refresh principal isolation (RT-6)", () => {
+describe("refresh principal isolation", () => {
   it("61 requests with same token → blocked after max=60", async () => {
     const req = makeReq("10.3.0.1");
     const token = "static-refresh-token";

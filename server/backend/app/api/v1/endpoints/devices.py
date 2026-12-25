@@ -347,7 +347,7 @@ async def ingest_health_data(
 
     try:
         # `commit=False` defers durability to the explicit `db.commit()`
-        # at the bottom — see code-review §M4. Without that, the audit
+        # at the bottom. Without that, the audit
         # helpers' implicit commits made the "single transaction"
         # guarantee for rows + tokens cosmetic.
         await audit(

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 
 const cookiesMock = vi.hoisted(() => vi.fn());
 const assertSameOriginMock = vi.hoisted(() => vi.fn());
@@ -112,7 +112,7 @@ describe("coreProxy with dual auth (cookie + bearer)", () => {
     );
 
     const { coreProxy } = await import("@/lib/core-api-proxy");
-    const response = await coreProxy(req, "/v1/meals");
+    await coreProxy(req, "/v1/meals");
 
     expect(fetchMock).toHaveBeenCalled();
     const [, options] = fetchMock.mock.calls[0];

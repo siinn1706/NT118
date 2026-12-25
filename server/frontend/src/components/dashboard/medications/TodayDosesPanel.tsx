@@ -70,7 +70,7 @@ export function TodayDosesPanel({ limit, variant = "card", fill = false }: Today
   const done = doses.filter((d) => d.status === "done").length;
   const pending = doses.length - done;
 
-  // Per-occurrence rollback (review M1). The previous implementation
+  // Per-occurrence rollback. The previous implementation
   // snapshot the entire `doses` array, so a failure on dose A while dose B
   // was already optimistically flipped would wipe B's update on rollback.
   // We now revert ONLY the failing occurrence (functional update keyed by

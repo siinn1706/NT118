@@ -1,8 +1,8 @@
 """Object Storage adapter — MinIO / AWS S3 via boto3.
 
-B7 standardizes the signed URL surface area: short-lived GET / PUT helpers,
-optional `Content-Disposition`/`Content-Type` overrides, and a SHA-256 utility
-shared by the prescription, export, and PDF pipelines.
+Standardizes the signed URL surface area: a short-lived GET helper, optional
+`Content-Disposition`/`Content-Type` overrides, and a SHA-256 utility shared by
+the prescription, export, and PDF pipelines.
 """
 from __future__ import annotations
 
@@ -26,8 +26,6 @@ logger = logging.getLogger(__name__)
 # Default expiry windows (seconds). Short-lived URLs are the safer default for
 # anything that touches PHI; long expiries should be opted in explicitly.
 DEFAULT_GET_EXPIRY_S = 300       # 5 minutes — prescription assets, report PDFs.
-DEFAULT_PUT_EXPIRY_S = 600       # 10 minutes — single-shot upload window.
-DEFAULT_EXPORT_EXPIRY_S = 300    # 5 minutes — re-issued each click.
 PROTECTED_BUCKET_AUTOCREATE_ENVS = {"production", "staging"}
 
 
@@ -119,14 +117,6 @@ def presign_storage_url(url: str | None, expires_s: int = DEFAULT_GET_EXPIRY_S) 
     return get_presigned_get_url(bucket=bucket, key=key, expires_s=expires_s)
 
 
-def get_presigned_url(bucket: str, key: str, expires: int = 3600) -> str:
-    """Backwards-compatible alias of `get_presigned_get_url`.
-
-    Kept for older call sites; new code should use the explicit GET/PUT helpers.
-    """
-    return get_presigned_get_url(bucket, key, expires_s=expires)
-
-
 def get_presigned_get_url(
     bucket: str,
     key: str,
@@ -149,26 +139,6 @@ def get_presigned_get_url(
     return client.generate_presigned_url(
         "get_object",
         Params=params,
-        ExpiresIn=expires_s,
-    )
-
-
-def get_presigned_put_url(
-    bucket: str,
-    key: str,
-    content_type: str,
-    expires_s: int = DEFAULT_PUT_EXPIRY_S,
-) -> str:
-    """Generate a short-lived presigned PUT URL for a one-shot direct upload.
-
-    The ``ContentType`` is bound into the signature so the client cannot upload
-    a file with a different MIME — this protects the prescription / export
-    pipelines from MIME spoofing on direct uploads.
-    """
-    client = get_storage_client()
-    return client.generate_presigned_url(
-        "put_object",
-        Params={"Bucket": bucket, "Key": key, "ContentType": content_type},
         ExpiresIn=expires_s,
     )
 

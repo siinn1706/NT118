@@ -97,7 +97,6 @@ def _make_mobile_portrait() -> Image.Image:
     return img
 
 
-import os
 from pathlib import Path
 
 # (name, description, detection_required)

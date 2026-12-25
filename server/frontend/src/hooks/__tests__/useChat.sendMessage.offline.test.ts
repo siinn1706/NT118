@@ -96,7 +96,7 @@ describe("useMessages.sendMessage — error codes", () => {
     };
 
     // Initial messages load (GET) returns empty list; sendMessage POST returns confirmed DTO.
-    (bffFetch as Mock).mockImplementation((url: string, opts?: { method?: string }) => {
+    (bffFetch as Mock).mockImplementation((_url: string, opts?: { method?: string }) => {
       if (opts?.method === "POST") {
         return Promise.resolve({ data: confirmedMessage });
       }

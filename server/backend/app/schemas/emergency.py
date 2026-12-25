@@ -1,6 +1,6 @@
 """Pydantic schemas for the Emergency Health Card feature.
 
-The DTO design enforces the privacy contract from the plan §3:
+The DTO design enforces the privacy contract:
 
   * `PublicEmergencyCardDTO` is the wire format for the unauthenticated
     `/v1/public/emergency/{token}` route. It deliberately omits email,
@@ -113,7 +113,7 @@ class PublicEmergencyCardDTO(BaseModel):
 
     # Provenance / freshness — useful for responders to gauge staleness.
     last_updated_at: Optional[datetime.datetime] = None
-    # M2 — `card_short_id` was removed from the public DTO. It was a stable
+    # `card_short_id` was removed from the public DTO. It was a stable
     # token-UUID prefix that allowed coffee-shop scanners to correlate two
     # patients' cards across hospitals. Owner-side payloads keep the full
     # token UUID; the public/anonymous viewer no longer gets a stable handle.
@@ -162,7 +162,7 @@ class EmergencyProfileUpdate(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def _drop_unknown_visibility_keys(cls, data: object) -> object:
-        """M1 — silently drop unknown keys from `field_visibility`.
+        """Silently drop unknown keys from `field_visibility`.
 
         Pydantic's `dict[Literal, bool]` validation accepts unknown keys in
         practice on permissive configs; we want defence-in-depth so a

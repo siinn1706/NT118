@@ -1,7 +1,7 @@
 /**
  * GET /api/v1/_health/rate-limit
  *
- * Returns the current rate-limit backend status for deploy gating (RT-4).
+ * Returns the current rate-limit backend status for deploy gating.
  * Open endpoint — backend choice (redis/memory/none) is safe to disclose.
  * No PII, no secrets in response.
  */

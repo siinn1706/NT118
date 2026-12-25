@@ -1,8 +1,7 @@
 """Canonical OpenAPI diff function — shared by diff script and contract tests.
 
-Compares two OpenAPI dicts path-by-path and emits Finding tuples.
-Known temporary drift is filtered by exact category/method/path/detail entries;
-all other findings are what the drift gate enforces.
+Compares two OpenAPI dicts path-by-path and emits Finding tuples. Every finding
+fails the drift gate.
 
 Import as::
 
@@ -13,7 +12,6 @@ from __future__ import annotations
 from typing import NamedTuple
 
 from .device_scope import CANONICAL_ERROR_CODES
-from .openapi_drift_allowlist import is_allowed_openapi_drift
 
 HTTP_METHODS = frozenset({"get", "put", "post", "delete", "options", "head", "patch", "trace"})
 
@@ -124,20 +122,3 @@ def diff(live_schema: dict, committed_schema: dict) -> list[Finding]:
                 _compare_operation(path, method, live_methods.get(method), committed_methods.get(method))
             )
     return findings
-
-
-def non_device_findings(findings: list[Finding]) -> list[Finding]:
-    return [finding for finding in findings if not _is_allowed_drift(finding)]
-
-
-def allowed_openapi_drift_findings(findings: list[Finding]) -> list[Finding]:
-    return [finding for finding in findings if _is_allowed_drift(finding)]
-
-
-def _is_allowed_drift(finding: Finding) -> bool:
-    return is_allowed_openapi_drift(
-        finding.category,
-        finding.path,
-        finding.method,
-        finding.detail,
-    )

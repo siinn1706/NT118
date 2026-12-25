@@ -1,5 +1,5 @@
 /**
- * BFF — Mark a reminder occurrence done (B7 P5).
+ * BFF — Mark a reminder occurrence done.
  *
  * POST /api/v1/reminders/{id}/done → POST /v1/reminders/{id}/done
  */

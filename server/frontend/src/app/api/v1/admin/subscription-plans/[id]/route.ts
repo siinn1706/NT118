@@ -4,8 +4,6 @@
  * Both handlers enforce an admin session check before forwarding to Core.
  * PATCH additionally validates the request body against planPatchSchema and
  * returns 400 on validation failure without forwarding to Core.
- *
- * Requirements: 3.7, 3.8, 3.9, 3.10, 3.12
  */
 
 import { NextRequest, NextResponse } from "next/server";

@@ -9,7 +9,7 @@ export interface SubscriptionPatchBody {
 
 /**
  * Cancel preserves current plan_code and expires_at — only flips status.
- * Service runs to end of paid period (Validation D2).
+ * Service runs to end of paid period.
  */
 export function buildCancelPayload(current: UserSubscription): SubscriptionPatchBody {
   return {
@@ -21,7 +21,7 @@ export function buildCancelPayload(current: UserSubscription): SubscriptionPatch
 
 /**
  * Extend by N days. Base = current.expires_at UNLESS sub is null/canceled,
- * in which case base = now. Status forced to "active" (Validation D3).
+ * in which case base = now. Status forced to "active".
  */
 export function buildExtendPayload(
   current: UserSubscription | null,
@@ -38,7 +38,7 @@ export function buildExtendPayload(
   };
 }
 
-/** Reset to free plan, clear expiry (Validation D3). */
+/** Reset to free plan, clear expiry. */
 export function buildResetToFreePayload(): SubscriptionPatchBody {
   return { plan_code: "free", status: "active", expires_at: null };
 }

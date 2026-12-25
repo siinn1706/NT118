@@ -10,11 +10,6 @@ import {
 } from "@/types/api-error";
 
 /**
- * Notification types
- */
-export type NotificationType = "success" | "error" | "warning" | "info";
-
-/**
  * Notification options
  */
 interface NotificationOptions {
@@ -201,23 +196,4 @@ export function useNotification() {
     dismissAll,
     promise,
   };
-}
-
-/**
- * Inline validation helper
- * Maps API field errors to form fields
- */
-export function mapFieldErrors(
-  fieldErrors: Record<string, string>,
-  fieldMapping: Record<string, string>
-): Record<string, string> {
-  const result: Record<string, string> = {};
-
-  for (const [apiField, errorMessage] of Object.entries(fieldErrors)) {
-    // Map API field name to form field name
-    const formField = fieldMapping[apiField] || apiField;
-    result[formField] = errorMessage;
-  }
-
-  return result;
 }

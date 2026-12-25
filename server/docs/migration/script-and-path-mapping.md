@@ -54,7 +54,6 @@ This guide maps old startup workflows to the current standardized scripts.
 | Before | After | Notes |
 |---|---|---|
 | _(none)_ | `services/ai-worker/` | AI service |
-| _(none)_ | `services/queue-worker/` | Async/Celery service |
 | _(none)_ | `services/notification/` | Notification service |
 | _(none)_ | `contracts/openapi/` | API contracts |
 | _(none)_ | `infra/docker/` | Docker compose |
@@ -74,7 +73,6 @@ git pull origin develop
 cp infra/env/backend.env.example backend/.env
 cp infra/env/frontend.env.example frontend/.env.local
 cp infra/env/worker.env.example services/ai-worker/.env
-cp infra/env/worker.env.example services/queue-worker/.env
 cp infra/env/worker.env.example services/notification/.env
 
 # 3. Deterministic dependency setup

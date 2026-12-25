@@ -1,4 +1,4 @@
-// formatting.ts — formatCount, formatVnd, formatIsoDate helpers
+// formatting.ts — formatCount, formatVnd helpers
 
 /** Non-numeric placeholder rendered when a value is unavailable (em dash). */
 export const UNAVAILABLE = "—";
@@ -55,25 +55,4 @@ export function formatVnd(n: number): string {
     i -= 3;
   }
   return `${groups.join(".")}đ`;
-}
-
-/**
- * Validates and returns an ISO 8601 date string.
- * Returns `UNAVAILABLE` ("—") if the string cannot be parsed as a valid date.
- *
- * @param s - The candidate date string.
- * @returns  The original string if valid, or `"—"` if not.
- */
-export function formatIsoDate(s: string): string {
-  if (!s) return UNAVAILABLE;
-  const d = new Date(s);
-  if (isNaN(d.getTime())) return UNAVAILABLE;
-  // Confirm the string round-trips through Date — rejects values like "abc"
-  // that some engines may partially parse.
-  try {
-    d.toISOString();
-    return s;
-  } catch {
-    return UNAVAILABLE;
-  }
 }

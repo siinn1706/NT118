@@ -208,7 +208,7 @@ def _split(
 ) -> tuple[list[_NormalizedRecord], list[str]]:
     """Partition the batch into upserts and deletion external_ids.
 
-    Folds together two sources of tombstones (M7 fix):
+    Folds together two sources of tombstones:
       * Legacy: `HealthRecordIn.is_deleted=true` rows in `records`.
       * Preferred: dedicated `HealthDeletionIn` entries in `deletions`.
 
@@ -483,10 +483,10 @@ async def _record_sync_failure(
     record_type: str,
 ) -> int:
     """Failure path — bumps `consecutive_failures` and `last_attempted_at`
-    WITHOUT touching `changes_token` (M2 fix: a single transient 500 used
+    WITHOUT touching `changes_token` (a single transient 500 used
     to clobber weeks of stable token state, forcing a 14-day bootstrap
     on the next sync). Returns the post-increment failure count so the
-    caller can apply the H5 threshold."""
+    caller can apply `_FAILURE_ERROR_THRESHOLD`."""
     now = datetime.datetime.now(datetime.timezone.utc)
     payload = {
         "id": uuid.uuid4(),
@@ -543,7 +543,7 @@ async def replace_sync_states(
     return await list_sync_states(db, device_id)
 
 
-# Plan §H5 — only flip the device row to a hard "error" once a record
+# Only flip the device row to a hard "error" once a record
 # type has failed this many times in a row. Anything below the threshold
 # stays "partial" so transient network blips don't train users to ignore
 # the only real "you should reconnect" banner.
@@ -557,7 +557,7 @@ async def mark_failed(
     error_code: str,
 ) -> None:
     """Record a failed sync attempt. Bumps `consecutive_failures` per
-    record type (without touching tokens — see M2 fix) and only flips
+    record type (without touching tokens) and only flips
     `device.last_sync_status` to `'error'` once the threshold is crossed.
     The first few failures surface as `'partial'`."""
     if not record_types:

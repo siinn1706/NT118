@@ -26,7 +26,7 @@ export async function GET(req: NextRequest) {
 }
 
 /**
- * B7 P9 — Soft-delete the account (30-day grace period).
+ * Soft-delete the account (30-day grace period).
  *
  * The body must include `confirmation_email` and `password`. The route
  * forwards the request to Core; on success it also clears the local session

@@ -7,7 +7,7 @@
  *
  * The browser submits raw multipart/form-data — we forward it to Core BE as-is
  * (preserving the boundary in Content-Type) using the multipart proxy branch.
- * Cap is 10 MiB to match Core's accepted upload size (UX plan §I).
+ * Cap is 10 MiB to match Core's accepted upload size.
  *
  * GET /api/v1/meals/analyze-photo/:job_id is handled in the [job_id]/ route.
  *

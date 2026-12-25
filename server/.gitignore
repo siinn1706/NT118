@@ -9,22 +9,20 @@ CLAUDE.md
 GEMINI.md
 .github/
 docs/*
-!docs/sync-env-secrets.ps1
 docs/FoodDetector/
 docs/FoodDetector/.git/
 plans/
 guide/
 AGENTS.md
 scripts/
-!mobile/scripts/
-!mobile/scripts/check-route-matrix.mjs
+!backend/scripts/
 !frontend/scripts/
 !services/ai-worker/scripts/
 !services/ai-worker/scripts/**
 .kiro/
 
 
-Node/Next.js
+# Node/Next.js
 node_modules/
 .next/
 frontend/.next/
@@ -48,13 +46,12 @@ coverage/
 # Env files
 .env
 .env.*
-!mobile/.env.example
 !infra/docker/.env.dev.example
 !infra/docker/.env.prod.example
 !infra/env/.env.master.example
 backend/.env
 
-# Internal env backup (docs/sync-env-secrets.ps1)
+# Internal env backup
 docs/secret/
 
 # OS / Editor
@@ -74,6 +71,7 @@ TEST-MANIFEST.md
 
 # Generated OpenAPI dumps (regenerate via backend/scripts/dump_openapi.py)
 contracts/openapi/_generated/*.yaml
+backend/tests/contracts/.last_diff.md
 
 # AI local model cache (downloaded model weights stay outside git)
 services/ai-worker/models/

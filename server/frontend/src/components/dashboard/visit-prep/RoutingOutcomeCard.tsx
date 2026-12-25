@@ -21,7 +21,7 @@ interface Props {
   onRecompute?: () => void;
   isRecomputing?: boolean;
   /** Wires the routine/insufficient-info CTAs straight into the appointment
-   * create sheet instead of the appointments list page (review fix U3). */
+   * create sheet instead of the appointments list page. */
   onBookAppointment?: () => void;
   className?: string;
 }
@@ -149,7 +149,7 @@ export function RoutingOutcomeCard({
 
       {/* Emergency tile sits FIRST inside the emergency variant — we want
           calling help to be the visually dominant action, not a button below
-          the fold (plan §3). */}
+          the fold. */}
       {outcome.bucket === "emergency_now" && (
         <div className="rounded-xl border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-foreground">
           <div className="flex items-center gap-2 font-semibold text-warning">
@@ -177,8 +177,8 @@ export function RoutingOutcomeCard({
       )}
 
       {/* Self-care "watch for these" list — driven by the i18n raw array so
-          translators can add/remove items without touching the component
-          (review fix M2). */}
+          translators can add/remove items without touching the
+          component. */}
       {outcome.bucket === "self_care_with_monitoring" &&
         (() => {
           const raw = t.raw("self_care_with_monitoring.watchItems");
@@ -232,7 +232,7 @@ export function RoutingOutcomeCard({
       {/* CTAs */}
       <div className="flex flex-wrap items-center gap-3 pt-1">
         {outcome.bucket === "routine_gp" || outcome.bucket === "insufficient_info" ? (
-          // Review fix U3: prefer the in-app appointment-create sheet via
+          // Prefer the in-app appointment-create sheet via
           // `onBookAppointment` when the parent provides it (the wizard does);
           // fall back to the appointments page link otherwise (e.g. the
           // standalone print preview).
@@ -256,7 +256,7 @@ export function RoutingOutcomeCard({
           )
         ) : null}
 
-        {/* Review fix S3: insufficient_info gains an actionable secondary
+        {/* insufficient_info gains an actionable secondary
             urgent-care CTA so a vague-but-serious symptom isn't routed only
             to "book a routine appointment". */}
         {outcome.bucket === "insufficient_info" && (
@@ -281,7 +281,7 @@ export function RoutingOutcomeCard({
           </button>
         )}
 
-        {/* Review fix L1: ruleset version footer is QA scaffolding — keep it
+        {/* Ruleset version footer is QA scaffolding — keep it
             visible in dev but hide in production so patients never see
             "Ruleset v1.1.0" on a clinical card. */}
         {IS_DEV && (

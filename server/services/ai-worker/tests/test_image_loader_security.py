@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import socket
 from io import BytesIO
-from typing import Any, Generator
+from typing import Any
 from unittest.mock import patch
 
 import httpx

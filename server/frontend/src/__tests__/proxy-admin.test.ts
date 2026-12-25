@@ -2,16 +2,14 @@
  * proxy-admin.test.ts — Property and example tests for admin proxy guard.
  *
  * Covers:
- *   - Property 18: Admin allow-list pass-through (task 10.5)
- *   - Example tests for admin proxy branches (task 10.6)
- *
- * Validates: Requirements 5.3, 5.4, 5.5, 5.6, 5.8, 12.2, 12.3, 12.4, 12.5
+ *   - Admin allow-list pass-through
+ *   - Example tests for admin proxy branches
  */
 import { NextRequest, NextResponse } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as fc from "fast-check";
 import { SESSION_COOKIE_NAME, META_COOKIE_NAME } from "@/lib/bff-auth-cookie";
-import { PUBLIC_PATHS, PRIVATE_PATHS } from "./proxy-protected-routes.fixture";
+import { PUBLIC_PATHS } from "./proxy-protected-routes.fixture";
 import { routing } from "@/i18n/routing";
 
 // Mock next-intl/middleware so the test never needs a running Next.js server.
@@ -91,18 +89,16 @@ const ADMIN_PATHS = [
   "/admin/forbidden",
 ];
 
-// ── Property 18: Admin allow-list pass-through ────────────────────────────────
+// ── Admin allow-list pass-through ─────────────────────────────────────────────
 
 /**
- * **Property 18: Admin allow-list pass-through**
+ * **Admin allow-list pass-through**
  *
  * For all paths p ∈ (admin paths) ∪ (auth routes) ∪ Route_Fixture.PUBLIC_PATHS
  * under any locale, when an Admin_User targets p, the proxy guard SHALL NOT
  * redirect (i.e., it returns the locale-resolved next response).
- *
- * **Validates: Requirements 5.6**
  */
-describe("Property 18: Admin allow-list pass-through", () => {
+describe("Admin allow-list pass-through", () => {
   beforeEach(() => vi.resetModules());
 
   it("Admin_User accessing admin paths is NOT redirected", async () => {
@@ -187,7 +183,7 @@ describe("Property 18: Admin allow-list pass-through", () => {
   });
 });
 
-// ── Example tests (task 10.6) ─────────────────────────────────────────────────
+// ── Example tests ─────────────────────────────────────────────────────────────
 
 describe("proxy.ts — admin example tests", () => {
   beforeEach(() => vi.resetModules());

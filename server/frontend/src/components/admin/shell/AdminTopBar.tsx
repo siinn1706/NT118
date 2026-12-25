@@ -1,6 +1,5 @@
 "use client";
 
-import * as React from "react";
 import { AdminIdentityMenu } from "./AdminIdentityMenu";
 import { AdminBreadcrumb } from "./AdminBreadcrumb";
 

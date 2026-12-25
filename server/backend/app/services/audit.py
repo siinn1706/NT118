@@ -1,4 +1,4 @@
-"""B7 audit helper — one-line wrapper around `log_security_event`.
+"""Audit helper — one-line wrapper around `log_security_event`.
 
 Centralizes the FastAPI Request → ip_address/user_agent extraction so callers
 can write a single line for any rights/destructive event:

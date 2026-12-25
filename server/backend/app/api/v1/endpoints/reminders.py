@@ -160,7 +160,7 @@ async def delete_reminder(
     await db.commit()
 
 
-# ─── B7 P5 — occurrence endpoints ────────────────────────────────────────
+# ─── Occurrence endpoints ────────────────────────────────────────
 
 
 def _occurrence_dto(occ, reminder) -> ReminderOccurrenceDTO:

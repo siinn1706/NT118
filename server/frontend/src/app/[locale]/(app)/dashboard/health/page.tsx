@@ -60,7 +60,7 @@ function formatLastSync(iso: string | null, noInfo: string, locale: string): str
 
 /**
  * Vital tile that respects data state instead of rendering a literal "--"
- * placeholder when a metric has no reading yet (UX plan §B, P0 truth fix).
+ * placeholder when a metric has no reading yet.
  *
  * - `loading=true` → skeleton.
  * - `failed=true` → says the readings could not be loaded, not that there are none.
@@ -246,7 +246,7 @@ export default function HealthPage() {
       <div className="max-w-[1400px] mx-auto space-y-5 px-4 py-5 sm:px-6 lg:px-8">
       {/* KPI cards — only render metrics we actually have a data source for.
           Temperature & SpO2 tiles were removed until upstream ingestion lands;
-          rendering "--" placeholders for them eroded user trust (UX plan §B). */}
+          rendering "--" placeholders for them eroded user trust. */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <VitalTile
           icon={Heart}

@@ -17,7 +17,7 @@ import type { RiskPredictionSummary } from "@/types/api";
 /**
  * Returns `null` when the model has produced no output at all, so the page
  * can render an explicit "no data" affordance instead of a 0-of-100 ring
- * that visually reads as "worst possible health" (plan §B2).
+ * that visually reads as "worst possible health".
  */
 async function fetchRiskPredictions(): Promise<RiskPredictionSummary | null> {
   const json = await serverGet<{ data?: RiskPredictionSummary }>(

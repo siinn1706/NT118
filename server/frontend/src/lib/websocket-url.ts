@@ -96,6 +96,3 @@ export function resolveWebSocketBase(
     return fallback;
   }
 }
-
-/** @deprecated Use resolveWebSocketBase. Removed 2026-09-01. */
-export const resolveCoreWebSocketBase = resolveWebSocketBase;

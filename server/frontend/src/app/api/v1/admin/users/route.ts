@@ -10,8 +10,6 @@
  *
  * Core returns: { data: AdminUserListItem[], meta: { page, per_page, total } }
  * FE expects:   { data: { users: UserRow[], total, page, page_size } }
- *
- * Requirements: 3.2, 3.9, 3.10, 3.12
  */
 
 import { NextRequest, NextResponse } from "next/server";
@@ -50,7 +48,7 @@ export async function GET(request: NextRequest) {
   const deny = await requireAdminSession(request);
   if (deny) return deny;
 
-  // Validate FE query params (R3.2)
+  // Validate FE query params
   const searchParams = new URL(request.url).searchParams;
   const rawParams = Object.fromEntries(searchParams.entries());
   const parsed = usersListQuerySchema.safeParse(rawParams);

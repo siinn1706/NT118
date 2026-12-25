@@ -1,6 +1,5 @@
 "use client";
 
-import * as React from "react";
 import { cn } from "@/lib/utils";
 import type { Density } from "@/lib/admin/ui-prefs";
 

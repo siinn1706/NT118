@@ -22,8 +22,8 @@ const PROVIDER_THEMES: Record<ProviderId, ProviderTheme> = {
   withings:        { label: "Withings",       color: "#1A8FBF", bg: "bg-[#1A8FBF]/10", Icon: HeartPulse },
   samsung_health:  { label: "Samsung Health", color: "#1428A0", bg: "bg-[#1428A0]/10", Icon: Smartphone },
   // Distinct from the HealthOS brand green so the badge actually reads
-  // as "from Android" rather than blending into chrome (code-review
-  // §L8). #3DDC84 is the official Android brand green used across the
+  // as "from Android" rather than blending into chrome.
+  // #3DDC84 is the official Android brand green used across the
   // Play Store and the Health Connect logo itself.
   health_connect:  { label: "Health Connect", color: "#3DDC84", bg: "bg-[#3DDC84]/10", Icon: Heart },
   manual:          { label: "Manual entry",   color: "#6B7280", bg: "bg-muted",        Icon: Hand },

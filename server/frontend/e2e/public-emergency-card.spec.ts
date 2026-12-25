@@ -68,7 +68,7 @@ test.describe("Public emergency-card route (no auth)", () => {
   });
 
   test("robots meta + X-Robots-Tag header forbid indexing", async ({ page }) => {
-    const response = await page.goto(`/en/e/${BOGUS_TOKEN}`, {
+    await page.goto(`/en/e/${BOGUS_TOKEN}`, {
       waitUntil: "domcontentloaded",
     });
 
@@ -130,13 +130,13 @@ test.describe("Public emergency-card route (no auth)", () => {
     // never 500. The key assertion is that the response is well-formed.
     expect([410, 429]).toContain(final?.status ?? -1);
     if (final?.status === 429) {
-      // F3 — the BFF must propagate the upstream Retry-After header so
+      // The BFF must propagate the upstream Retry-After header so
       // downstream clients (curl scripts, the page fetcher) can honor it.
       expect(final.headers["retry-after"]).toBeDefined();
     }
   });
 
-  test("H2 — page-level response carries no-store + noindex", async ({ page }) => {
+  test("page-level response carries no-store + noindex", async ({ page }) => {
     // The Next.js page (not just the BFF API) must set Cache-Control and
     // X-Robots-Tag headers so CDNs / responder phones don't cache or
     // index revoked cards.
