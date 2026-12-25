@@ -103,7 +103,7 @@ Browser -> Next.js BFF (/api/v1/**) -> Core API (/v1/**) -> PostgreSQL / Redis /
 bash infra/scripts/setup.sh
 ```
 
-This creates `infra/env/.env.master` from the tracked master template, renders all generated `.env` files from it, downloads the AI YOLO model from Google Drive, installs npm deps, creates the Python venv, installs pip deps, and runs DB migrations.
+This creates `infra/env/.env.master` from the tracked master template, renders all generated `.env` files from it, downloads the AI YOLO model (from `AI_YOLO_MIRROR_URL`, by default the `h-nam01/FoodDetector` repository), installs npm deps, creates the Python venv, installs pip deps, and runs DB migrations.
 
 The model download verifies the file against the pinned `AI_YOLO_MODEL_SHA256`. Setup fails fast if the hash is missing — the pinned value lives in `infra/env/.env.master.example`, so a fresh clone passes by default. If you have an older checkout whose `infra/env/.env.master` predates the pinned hash, refresh it before re-running setup:
 

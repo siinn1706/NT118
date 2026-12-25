@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 ConversationType = Literal["direct", "group", "ai"]
 MessageContentType = Literal["text", "image", "file", "audio", "system"]
+MessageStatus = Literal["pending", "streaming", "completed", "stopped", "failed"]
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -114,6 +115,9 @@ class MessageDTO(BaseModel):
     # safety_blocked, streamed. Operator/cost-tracking only; never surfaced
     # to other users in the same conversation.
     ai_metadata: dict | None = None
+    # Lifecycle of an AI reply. `failed` content is an apology, not an answer,
+    # so clients must not offer answer actions (read aloud, reminders) on it.
+    status: MessageStatus = "completed"
     created_at: datetime.datetime
     edited_at: datetime.datetime | None = None
 

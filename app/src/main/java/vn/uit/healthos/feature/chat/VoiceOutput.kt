@@ -74,7 +74,7 @@ class VoiceOutput(
     fun speak(text: String, utteranceId: String = DEFAULT_UTTERANCE_ID): Boolean {
         val engine = tts
         if (released || !ready || engine == null || text.isBlank()) return false
-        val cleaned = text.replace("**", "").replace("*", "").replace("#", "").trim()
+        val cleaned = speakableText(text)
         if (cleaned.isEmpty()) return false
         return engine.speak(cleaned, TextToSpeech.QUEUE_FLUSH, null, utteranceId) == TextToSpeech.SUCCESS
     }

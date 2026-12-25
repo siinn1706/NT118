@@ -145,11 +145,13 @@ class MedsRepository internal constructor(
             is ApiResult.Success -> {
                 val plans = plansRes.data.filter { it.status != "cancelled" }
                 val fetched = plans.take(ADHERENCE_PLAN_LIMIT)
-                    .map { plan -> async { plan.id to (getAdherence(plan.id) as? ApiResult.Success)?.data?.percent } }
+                    .map { plan -> async { (getAdherence(plan.id) as? ApiResult.Success)?.let { plan.id to it.data.percentIfDue } } }
                     .awaitAll()
+                    .filterNotNull()
                 if (tokenStore.current()?.userId == ownerId) {
                     val ids = plans.mapTo(HashSet()) { it.id }
-                    val known = plansStore.current()?.value?.adherence.orEmpty().filterKeys { it in ids }
+                    val answered = fetched.mapTo(HashSet()) { it.first }
+                    val known = plansStore.current()?.value?.adherence.orEmpty().filterKeys { it in ids && it !in answered }
                     val adherence = known + fetched.mapNotNull { (id, percent) -> percent?.let { id to it } }
                     plansStore.put(MedsPlansCache(plans, adherence))
                 }

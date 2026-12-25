@@ -32,6 +32,8 @@ from app.services.reminder_recurrence import DEFAULT_TZID
 _LOGGER = logging.getLogger(__name__)
 _EXERCISE_CACHE_TTL = 3600  # 1 hour
 _EXERCISE_AI_DASHBOARD_TIMEOUT_SECONDS = 2.75
+# The event loop keeps only weak references to tasks; these must outlive their request.
+_exercise_ai_tasks: set[asyncio.Task[list[ExerciseSuggestionDTO]]] = set()
 
 
 def _utc_now() -> datetime.datetime:
@@ -531,6 +533,54 @@ async def _call_ai_worker_exercise(
     return result
 
 
+async def _claim_exercise_generation(cache_key: str) -> bool:
+    """True when no other request is generating this list.
+
+    The claim is left to expire: it outlives one worker call, so a failing
+    worker is asked again at most once per expiry instead of on every load.
+    """
+    from app.adapters.redis_client import get_redis
+
+    try:
+        redis = await get_redis()
+        ttl = int(settings.ai_worker_timeout_seconds) + 15
+        return bool(await redis.set(f"{cache_key}:generating", "1", nx=True, ex=ttl))
+    except Exception as exc:  # noqa: BLE001 - Redis optional
+        _LOGGER.debug("exercise_claim_failed reason=%s", exc)
+        return True
+
+
+async def _generate_exercise_suggestions(
+    user_context: dict, locale: str, cache_key: str
+) -> list[ExerciseSuggestionDTO]:
+    """Ask the AI worker and cache its list, however long the first caller waits."""
+    from app.adapters.redis_client import get_redis
+
+    started = time.perf_counter()
+    suggestions = await _call_ai_worker_exercise(user_context, locale=locale)
+    if not suggestions:
+        raise ValueError("AI returned empty suggestions list")
+    try:
+        redis = await get_redis()
+        payload = [s.model_dump() for s in suggestions]
+        await redis.setex(cache_key, _EXERCISE_CACHE_TTL, json.dumps(payload, default=str))
+    except Exception as exc:  # noqa: BLE001
+        _LOGGER.debug("exercise_cache_write_failed reason=%s", exc)
+    _LOGGER.info(
+        "exercise_ai_success duration_ms=%.1f suggestions=%d locale=%s cache=write_attempted",
+        (time.perf_counter() - started) * 1000.0,
+        len(suggestions),
+        locale,
+    )
+    return suggestions
+
+
+def _finish_exercise_task(task: asyncio.Task[list[ExerciseSuggestionDTO]]) -> None:
+    _exercise_ai_tasks.discard(task)
+    if not task.cancelled() and (exc := task.exception()) is not None:
+        _LOGGER.warning("exercise_ai_failed reason=%s", str(exc) or type(exc).__name__)
+
+
 async def _rule_based_exercise_suggestions(
     db: AsyncSession,
     user_id: uuid.UUID,
@@ -661,9 +711,9 @@ async def get_exercise_suggestions(
     Flow:
     1. Check Redis cache  (TTL = 1 h)
     2. Build RAG context from DB  (health metrics 7d + meals + risk + profile)
-    3. POST to AI worker  → LLM proxy generates personalised JSON
-    4. Store in Redis cache
-    5. On any failure → fall back to rule-based engine
+    3. POST to AI worker in a background task that stores its list in Redis
+    4. Wait briefly for it; a slower or failed call falls back to the
+       rule-based engine, and a later request finds the AI list in the cache
     """
     from app.adapters.redis_client import get_redis
 
@@ -681,6 +731,9 @@ async def get_exercise_suggestions(
         _LOGGER.debug("exercise_cache_read cache=miss locale=%s", normalized_locale)
     except Exception as exc:  # noqa: BLE001 - Redis optional
         _LOGGER.debug("exercise_cache_read_failed reason=%s", exc)
+
+    if not await _claim_exercise_generation(cache_key):
+        return await _rule_based_exercise_suggestions(db, user_id)
 
     # ── 2. Build RAG context ────────────────────────────────────────────────
     try:
@@ -700,47 +753,16 @@ async def get_exercise_suggestions(
         user_context = {}
 
     # ── 3. AI Worker call ───────────────────────────────────────────────────
-    ai_started = time.perf_counter()
-    try:
-        suggestions = await asyncio.wait_for(
-            _call_ai_worker_exercise(user_context, locale=normalized_locale),
-            timeout=_EXERCISE_AI_DASHBOARD_TIMEOUT_SECONDS,
-        )
-        duration_ms = (time.perf_counter() - ai_started) * 1000.0
-        if not suggestions:
-            raise ValueError("AI returned empty suggestions list")
+    task = asyncio.create_task(
+        _generate_exercise_suggestions(user_context, normalized_locale, cache_key)
+    )
+    _exercise_ai_tasks.add(task)
+    task.add_done_callback(_finish_exercise_task)
 
-        # ── 4. Cache ────────────────────────────────────────────────────────
-        try:
-            redis = await get_redis()
-            payload = [s.model_dump() for s in suggestions]
-            await redis.setex(cache_key, _EXERCISE_CACHE_TTL, json.dumps(payload, default=str))
-        except Exception as exc:  # noqa: BLE001
-            _LOGGER.debug("exercise_cache_write_failed reason=%s", exc)
-
-        _LOGGER.info(
-            "exercise_ai_success duration_ms=%.1f suggestions=%d locale=%s cache=write_attempted",
-            duration_ms,
-            len(suggestions),
-            normalized_locale,
-        )
-        return suggestions
-
-    except asyncio.TimeoutError:
-        duration_ms = (time.perf_counter() - ai_started) * 1000.0
-        _LOGGER.warning(
-            "exercise_ai_timeout duration_ms=%.1f timeout_seconds=%.2f locale=%s fallback=rule",
-            duration_ms,
-            _EXERCISE_AI_DASHBOARD_TIMEOUT_SECONDS,
-            normalized_locale,
-        )
-        return await _rule_based_exercise_suggestions(db, user_id)
-    except Exception as exc:  # noqa: BLE001
-        duration_ms = (time.perf_counter() - ai_started) * 1000.0
-        _LOGGER.warning(
-            "exercise_ai_failed reason=%s duration_ms=%.1f locale=%s fallback=rule",
-            exc,
-            duration_ms,
-            normalized_locale,
-        )
-        return await _rule_based_exercise_suggestions(db, user_id)
+    # ── 4. Short wait ───────────────────────────────────────────────────────
+    await asyncio.wait({task}, timeout=_EXERCISE_AI_DASHBOARD_TIMEOUT_SECONDS)
+    if task.done() and not task.cancelled() and task.exception() is None:
+        return task.result()
+    if not task.done():
+        _LOGGER.info("exercise_ai_pending locale=%s fallback=rule", normalized_locale)
+    return await _rule_based_exercise_suggestions(db, user_id)

@@ -154,7 +154,10 @@ class AuthViewModel @Inject constructor(
         }
         usernameCheckJob?.cancel()
         val trimmed = value.trim()
-        if (trimmed.length >= 3) {
+        if (trimmed.length >= 3 && !isValidUsername(trimmed)) {
+            // The server answers "not available" for a malformed name too, which would read as "already taken".
+            _state.update { it.copy(fieldErrors = it.fieldErrors + ("username" to "INVALID_USERNAME")) }
+        } else if (trimmed.length >= 3) {
             usernameCheckJob = viewModelScope.launch {
                 delay(400)
                 when (val res = repository.checkUsernameAvailable(trimmed)) {
@@ -360,8 +363,11 @@ class AuthViewModel @Inject constructor(
         if (s.loading) return
         val errors = mutableMapOf<String, String>()
         if (s.displayName.isBlank()) errors["name"] = "EMPTY"
-        if (s.username.trim().length < 3) errors["username"] = "TOO_SHORT"
-        if (s.usernameAvailable == false) errors["username"] = "TAKEN"
+        when {
+            s.username.trim().length < 3 -> errors["username"] = "TOO_SHORT"
+            !isValidUsername(s.username.trim()) -> errors["username"] = "INVALID_USERNAME"
+            s.usernameAvailable == false -> errors["username"] = "TAKEN"
+        }
         if (!isValidEmail(s.email.trim())) errors["email"] = "INVALID_EMAIL"
         if (s.emailAvailable == false) errors["email"] = "TAKEN"
         if (!s.signUpPasswordChecklist.allSatisfied) errors["signUpPassword"] = "WEAK_PASSWORD"
@@ -660,9 +666,16 @@ class AuthViewModel @Inject constructor(
         }
     }
 
+    /** The server's own rule: it lower-cases the name, then wants 3-30 of a-z, 0-9 and "_", starting with a letter. */
+    private fun isValidUsername(username: String): Boolean = USERNAME_REGEX.matches(username.lowercase())
+
     private fun isValidEmail(email: String): Boolean {
         val at = email.indexOf('@')
         val dot = email.lastIndexOf('.')
         return at > 0 && dot > at + 1 && dot < email.length - 1 && !email.contains(' ')
+    }
+
+    private companion object {
+        val USERNAME_REGEX = Regex("^[a-z][a-z0-9_]{2,29}$")
     }
 }

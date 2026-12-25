@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -113,7 +112,7 @@ fun GlassTextField(
         Modifier.liquidGlass(shape, GlassStyle.Material, tint = errorTint)
     }
 
-    BasicTextField(
+    SyncedBasicTextField(
         value = value,
         onValueChange = onValueChange,
         modifier = modifier
@@ -130,7 +129,7 @@ fun GlassTextField(
         visualTransformation = transformation,
         interactionSource = interactionSource,
         cursorBrush = SolidColor(if (isError) scheme.error else scheme.primary),
-        decorationBox = { innerTextField ->
+        decorationBox = { text, innerTextField ->
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     text = label,
@@ -162,7 +161,7 @@ fun GlassTextField(
                             .padding(vertical = 14.dp, horizontal = 0.dp)
                             .padding(end = if (trailing == null && !isPassword) 12.dp else 0.dp),
                     ) {
-                        if (value.isEmpty() && placeholder != null) {
+                        if (text.isEmpty() && placeholder != null) {
                             Text(
                                 text = placeholder,
                                 style = MaterialTheme.typography.bodyLarge,

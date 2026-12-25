@@ -5,11 +5,13 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.mockwebserver.Dispatcher
@@ -161,6 +163,59 @@ class HomeRepositoryTest {
         assertEquals("Asia/Ho_Chi_Minh", summaryRequest.requestUrl?.queryParameter("tzid"))
         assertEquals(day, baselineDate)
         assertEquals(700, baselineValue)
+    }
+
+    private class FakeExercisesApi(private val answers: List<List<ExerciseSuggestionDto>>) : DashboardApi {
+        var calls = 0
+        override suspend fun getSummary(tzid: String): DataEnvelope<DashboardSummaryDto> = throw IOException("unused")
+        override suspend fun getVitalsExtended(days: Int): DataEnvelope<List<ExtendedVitalPointDto>> = throw IOException("unused")
+        override suspend fun getExerciseSuggestions() = DataEnvelope(answers[calls++])
+    }
+
+    private fun exercise(source: String) =
+        ExerciseSuggestionDto(id = source, title = "$source title", message = "$source message", source = source)
+
+    private suspend fun repositoryShowing(api: DashboardApi, shown: List<ExerciseSuggestionDto>): HomeRepository {
+        val cache = FakeDashboardCacheDao()
+        cache.upsert(
+            DashboardCacheEntity(
+                summaryJson = null,
+                aiAdviceJson = null,
+                exercisesJson = json.encodeToString(ListSerializer(ExerciseSuggestionDto.serializer()), shown),
+                vitalsJson = null,
+                updatedAtMs = 42L,
+            ),
+        )
+        return HomeRepository(
+            api = api,
+            cacheDao = cache,
+            hydrationDao = FakeHydrationDao(),
+            hasPendingOutbox = { _, _ -> false },
+            updateHydrationBaseline = { _, _, _ -> },
+            json = json,
+        )
+    }
+
+    @Test
+    fun aiExercisesReplaceTheRuleBasedOnesOnceTheServerHasThem() = runTest {
+        val api = FakeExercisesApi(listOf(listOf(exercise("rule")), listOf(exercise("ai"))))
+        val repo = repositoryShowing(api, listOf(exercise("rule")))
+
+        repo.awaitAiExercises()
+
+        val cached = repo.observeCached().first()
+        assertEquals(listOf("ai"), cached?.exercises?.map { it.source })
+        assertEquals(42L, cached?.updatedAtMs)
+        assertEquals(2, api.calls)
+    }
+
+    @Test
+    fun aiExercisesAlreadyShownAreNotAskedForAgain() = runTest {
+        val api = FakeExercisesApi(emptyList())
+
+        repositoryShowing(api, listOf(exercise("ai"))).awaitAiExercises()
+
+        assertEquals(0, api.calls)
     }
 
     @Test
